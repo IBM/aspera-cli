@@ -69,19 +69,24 @@ module Aspera
         describe 'errors of the API' do
           let(:analyzer) { Rest::ErrorAnalyzer.instance }
 
-          # @param body [Object] Answer of the API
+          # @param body     [Object]        Answer of the API
+          # @param handlers [Array<String>] Error handlers of the client of the API
           # @return [Rest::CallError] Error raised for the answer
-          def call_error(body, code: '404', message: 'Not Found')
+          def call_error(body, code: '404', message: 'Not Found', handlers: [Orchestrator::Commands::ERROR_HANDLER])
             req = Net::HTTP::Get.new('/aspera/orchestrator/api/export_workflow/130')
             req['host'] = 'example.com'
             http = instance_double(Net::HTTPResponse, code: code, message: message)
-            analyzer.raise_on_error(req, body, http)
+            analyzer.raise_on_error(req, body, http, handlers: handlers)
           rescue Rest::CallError => e
             e
           end
 
-          it 'have a handler registered by the bundle' do
-            expect(analyzer.instance_variable_get(:@error_handlers).map { |handler| handler[:name] }).to(include('Orchestrator'))
+          it 'have a handler registered by the bundle, for the client of the API' do
+            expect { analyzer.assert_handlers([Orchestrator::Commands::ERROR_HANDLER]) }.not_to(raise_error)
+          end
+
+          it 'are not found in the answers of other APIs' do
+            expect(call_error({'error' => {'description' => 'not Orchestrator'}}, code: '200', message: 'OK', handlers: [])).to(be_nil)
           end
 
           it 'removes the backtrace of a Ruby exception returned by Orchestrator' do

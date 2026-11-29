@@ -23,7 +23,7 @@ RSpec.describe(Aspera::JsonRpc::Client) do
       res.body = JSON.generate(state[:body].call(request))
     end
     @thread = Thread.new { @server.start }
-    @api = Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{@server.config[:Port]}")
+    @api = Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{@server.config[:Port]}", errors: [Aspera::JsonRpc::ERROR_HANDLER])
   end
 
   after(:all) do

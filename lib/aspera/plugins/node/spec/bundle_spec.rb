@@ -80,7 +80,14 @@ module Aspera
             req['host'] = 'node.example.com'
             http = instance_double(Net::HTTPResponse, code: '200', message: 'OK')
             body = {'transfer_specs' => [{'transfer_spec' => {'error' => {'code' => 1, 'reason' => 'Forbidden'}}}]}
-            expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, body, http) }.to(raise_error(Rest::CallError, '1: Forbidden'))
+            expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, body, http, handlers: Node::Api::ERROR_HANDLERS) }.to(raise_error(Rest::CallError, '1: Forbidden'))
+          end
+
+          it 'gives the error handlers of the Node API to its clients, and not to other clients' do
+            api = Node::Api.new(base_url: 'https://node.example.com')
+            expect(api.params[:errors]).to(eq(Node::Api::ERROR_HANDLERS))
+            expect(Node::Api.new(**api.params).params[:errors]).to(eq(Node::Api::ERROR_HANDLERS))
+            expect(Rest::Client.new(base_url: 'https://other.example.com').params[:errors]).to(eq([]))
           end
         end
 
@@ -90,8 +97,17 @@ module Aspera
             req['host'] = 'node.example.com'
             http = instance_double(Net::HTTPResponse, code: '400', message: 'Bad Request')
             body = {'message' => 'Top level', 'transfer_specs' => [{'transfer_spec' => {'error' => {'code' => 1, 'reason' => 'Forbidden'}}}]}
-            expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, body, http) }
+            expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, body, http, handlers: Node::Api::ERROR_HANDLERS) }
               .to(raise_error(Rest::CallError, "1: Forbidden\nnode.example.com 400 Bad Request"))
+          end
+
+          it 'are not tried for the answers of other APIs' do
+            req = Net::HTTP::Get.new('/license')
+            req['host'] = 'other.example.com'
+            http = instance_double(Net::HTTPResponse, code: '200', message: 'OK')
+            expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, {'failure' => 'not the Node API'}, http) }.not_to(raise_error)
+            expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, {'failure' => 'invalid license'}, http, handlers: Node::Api::ERROR_HANDLERS) }
+              .to(raise_error(Rest::CallError, 'invalid license'))
           end
         end
 

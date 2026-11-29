@@ -27,7 +27,7 @@ module Aspera
             else
               rest_params[:auth] = {type: :basic, username: agent_params['username'], password: agent_params['password']}
             end
-            node_api = Rest::Client.new(**rest_params)
+            node_api = Rest::Client.new(**rest_params, errors: Api::ERROR_HANDLERS)
             data = node_api.read("ops/transfers/#{transfer_id}") || {'status' => 'unknown'}
             normalize_status(data)
           end
@@ -170,7 +170,7 @@ module Aspera
               password: password
             }
           end
-          @node_api = Rest::Client.new(**rest_params)
+          @node_api = Rest::Client.new(**rest_params, errors: Api::ERROR_HANDLERS)
         end
 
         # used internally to ensure node api is set before using.

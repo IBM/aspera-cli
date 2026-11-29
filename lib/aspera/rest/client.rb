@@ -63,7 +63,8 @@ module Aspera
           auth:           @auth_params.dup,    # Hash
           not_auth_codes: @not_auth_codes.dup, # Array
           redirect_max:   @redirect_max,       # Integer
-          headers:        @headers.dup         # Hash
+          headers:        @headers.dup,        # Hash
+          errors:         @errors              # Array (frozen)
         }
       end
 
@@ -80,12 +81,14 @@ module Aspera
       # @param not_auth_codes [Array]   codes that trigger a refresh/regeneration of bearer token
       # @param redirect_max   [Integer] max redirection allowed
       # @param headers        [Hash]    default headers to include in all calls
+      # @param errors         [Array<String>] Names of the error handlers of the product of the API (`ErrorAnalyzer#add_handler`), tried before the generic ones
       def initialize(
         base_url:,
         auth: {type: :none},
         not_auth_codes: ['401'],
         redirect_max: 0,
-        headers: {}
+        headers: {},
+        errors: []
       )
         Aspera.assert_type(base_url, String)
         # base url with no trailing slashes (note: string may be frozen)
@@ -107,6 +110,8 @@ module Aspera
         @headers = headers.clone
         Aspera.assert_type(@headers, Hash)
         @headers['User-Agent'] ||= Parameters.instance.user_agent
+        @errors = errors.dup.freeze
+        ErrorAnalyzer.instance.assert_handlers(@errors)
         # OAuth object (created on demand)
         @oauth = nil
       end
@@ -193,7 +198,7 @@ module Aspera
           # result_http.body.force_encoding('UTF-8') if result_http.body.is_a?(String)
           # Log.log.debug{"result: body=#{result_http.body}"}
           result_data = parse_response(result_http, mime_type: result_mime, json_opts: json_opts)
-          ErrorAnalyzer.instance.raise_on_error(req, result_data, result_http)
+          ErrorAnalyzer.instance.raise_on_error(req, result_data, result_http, handlers: @errors)
           unless file_saved || save_to.nil?
             raise 'save_to: IO object requires a streaming response' if save_to.respond_to?(:write)
             FileUtils.mkdir_p(File.dirname(save_to))

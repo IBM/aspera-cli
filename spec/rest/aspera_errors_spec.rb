@@ -12,11 +12,12 @@ RSpec.describe(Aspera::Rest::ErrorAnalyzer) do
   # @param code    [String]  HTTP code
   # @param message [String]  HTTP message
   # @param analyzer [Aspera::Rest::ErrorAnalyzer]
+  # @param handlers [Array<String>] Error handlers of the client of the API
   # @return [Aspera::Rest::CallError, nil] Error raised for the response
-  def call_error(body, code: '400', message: 'Bad Request', analyzer: described_class.instance)
+  def call_error(body, code: '400', message: 'Bad Request', analyzer: described_class.instance, handlers: [])
     req = Net::HTTP::Get.new('/api')
     req['host'] = 'example.com'
-    analyzer.raise_on_error(req, body, instance_double(Net::HTTPResponse, code: code, message: message))
+    analyzer.raise_on_error(req, body, instance_double(Net::HTTPResponse, code: code, message: message), handlers: handlers)
   rescue Aspera::Rest::CallError => e
     e
   end
@@ -67,34 +68,44 @@ RSpec.describe(Aspera::Rest::ErrorAnalyzer) do
   describe 'with its own handlers' do
     let(:analyzer) { described_class.send(:new) }
 
-    # @return [Array<String>] Names of the handlers, in the order they are tried
+    # @return [Array<String>] Names of the generic handlers, in the order they are tried
     def names = analyzer.instance_variable_get(:@error_handlers).map { |handler| handler[:name] }
 
-    it 'tries the handlers of a product before the generic ones, in order of addition' do
+    it 'tries the generic handlers in order of addition, and refuses a name added twice' do
       analyzer.add_handler('generic 1', generic: true) { nil }
       analyzer.add_handler('product 1') { nil }
       analyzer.add_handler('generic 2', generic: true) { nil }
-      analyzer.add_handler('product 2') { nil }
-      expect(names).to(eq(['product 1', 'product 2', 'generic 1', 'generic 2']))
+      expect(names).to(eq(['generic 1', 'generic 2']))
+      expect { analyzer.add_handler('product 1') { nil } }.to(raise_error(Aspera::AssertError, /already added/))
     end
 
-    it 'gives the error of the first handler that finds one' do
+    it 'tries the handlers of the product of the API first, in the order of the client, and only for this API' do
       analyzer.add_simple_handler(name: 'b', path: ['b'], generic: true)
       analyzer.add_simple_handler(name: 'a', path: ['a'])
-      expect(call_error({'a' => 'first', 'b' => 'second'}, analyzer: analyzer).message).to(eq("first\nb: second\nexample.com 400 Bad Request"))
+      analyzer.add_simple_handler(name: 'c', path: ['c'])
+      body = {'a' => 'first', 'b' => 'second', 'c' => 'third'}
+      expect(call_error(body, analyzer: analyzer, handlers: %w[c a]).message).to(eq("third\na: first\nb: second\nexample.com 400 Bad Request"))
+      expect(call_error(body, analyzer: analyzer).message).to(eq("second\na: first\nc: third\nexample.com 400 Bad Request"))
+    end
+
+    it 'refuses a client that names a handler not added' do
+      analyzer.add_handler('product', generic: false) { nil }
+      expect { analyzer.assert_handlers(%w[product]) }.not_to(raise_error)
+      expect { analyzer.assert_handlers(%w[product none]) }.to(raise_error(ArgumentError, /no error handler named: none/))
+      expect { Aspera::Rest::Client.new(base_url: 'https://example.com', errors: ['none']) }.to(raise_error(ArgumentError, /none/))
     end
 
     it 'ignores a handler that fails, or that gives no message' do
       allow(Aspera::Log.log).to(receive(:error))
-      analyzer.add_handler('fails') { raise 'bug' }
-      analyzer.add_handler('empty') { {messages: ['', nil]} }
-      analyzer.add_handler('found') { {messages: ['found']} }
+      analyzer.add_handler('fails', generic: true) { raise 'bug' }
+      analyzer.add_handler('empty', generic: true) { {messages: ['', nil]} }
+      analyzer.add_handler('found', generic: true) { {messages: ['found']} }
       expect(call_error({}, analyzer: analyzer).message).to(eq("found\nexample.com 400 Bad Request"))
       expect(Aspera::Log.log).to(have_received(:error).with(no_args))
     end
 
     it 'removes the backtrace of a Ruby exception' do
-      analyzer.add_handler('ruby') { {messages: ["x.rb:1:in 'y': boom (RuntimeError)\n\tfrom /app/x.rb:12:in 'z'"]} }
+      analyzer.add_handler('ruby', generic: true) { {messages: ["x.rb:1:in 'y': boom (RuntimeError)\n\tfrom /app/x.rb:12:in 'z'"]} }
       expect(call_error({}, analyzer: analyzer).message).to(eq("x.rb:1:in 'y': boom (RuntimeError)\nexample.com 400 Bad Request"))
     end
   end

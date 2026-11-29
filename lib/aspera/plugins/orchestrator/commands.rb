@@ -25,6 +25,8 @@ module Aspera
         API_SCHEMA = 'orchestrator'
         STANDARD_PATH = '/aspera/orchestrator'
         TEST_ENDPOINT = 'api/remote_node_ping'
+        # Name of the error handler of the Orchestrator API (registered below), for `Rest::Client.new(errors:)`
+        ERROR_HANDLER = 'Orchestrator'
         # Raw Markdown of the workflow authoring documents
         DOC_BASE_URL = 'https://raw.githubusercontent.com/laurent-martin/aspera-orchestrator-plugins-doc/main/docs'
         # Short link to the development guide: tried first, so that the location of the document can change
@@ -83,7 +85,7 @@ module Aspera
             error = nil
             urls.each do |base_url|
               next unless base_url.match?(%r{^https?://})
-              api = Rest::Client.new(base_url: base_url)
+              api = Rest::Client.new(base_url: base_url, errors: [ERROR_HANDLER])
               data, http = api.read(TEST_ENDPOINT, query: {format: :json}, ret: :both)
               next unless data['remote_orchestrator_info']
               url = http.uri.to_s
@@ -493,7 +495,8 @@ module Aspera
             end
           @api_orch = Rest::Client.new(
             base_url: base_url,
-            auth:     auth_params
+            auth:     auth_params,
+            errors:   [ERROR_HANDLER]
           )
         end
 
@@ -804,7 +807,7 @@ module Aspera
       # The message of an exception of Orchestrator ends with its backtrace (`Exception#full_message`), removed by `ErrorAnalyzer`.
       XML_ERROR_ROOT = /\A<\?xml[^>]*\?>\s*<error[\s>]/
       private_constant :XML_ERROR_ROOT
-      Rest::ErrorAnalyzer.instance.add_handler('Orchestrator') do |context|
+      Rest::ErrorAnalyzer.instance.add_handler(Commands::ERROR_HANDLER) do |context|
         data = context[:data]
         success = Rest::ErrorAnalyzer.success?(context)
         if data.is_a?(String) && data.start_with?('<?xml')

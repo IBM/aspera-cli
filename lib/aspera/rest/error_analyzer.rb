@@ -15,8 +15,9 @@ module Aspera
     # Analyze the response of REST calls, and raise a CallError on error
     #
     # A handler recognizes one shape of error in a response, and returns the error found (see `add_handler`).
-    # The first handler that finds an error gives it: handlers of a product (added by its bundle) are tried first, in order of addition,
-    # then the generic shapes (`generic: true`), in order of addition (most specific first).
+    # The first handler that finds an error gives it: the handlers of the product of the API (added by its bundle, named by its client `Rest::Client.new(errors:)`)
+    # are tried first, in the order of the client, then the generic shapes (`generic: true`), in order of addition (most specific first).
+    # The handlers of a product are not tried for the APIs of other products.
     # A response with a code other than 2XX is an error even if no handler finds one: its message is the HTTP status.
     #
     # @!method self.instance
@@ -49,8 +50,10 @@ module Aspera
       end
 
       def initialize
-        # list of handlers: `name`, `generic`, `block`
+        # Handlers of the generic shapes, in order: `name`, `block`
         @error_handlers = []
+        # Handlers of a product, by name: `name`, `block`
+        @product_handlers = {}
         @log_file = nil
       end
 
@@ -59,11 +62,12 @@ module Aspera
       # @param req  [Net::HTTPRequest]  the HTTP request
       # @param data [Object]            the parsed response body
       # @param http [Net::HTTPResponse] the raw HTTP response
+      # @param handlers [Array<String>] Names of the handlers of the product of the API, tried before the generic ones
       # @raise [CallError] on error
-      def raise_on_error(req, data, http)
+      def raise_on_error(req, data, http, handlers: [])
         Log.log.debug { "raise_on_error #{req.method} #{req.path} #{http.code}" }
         context = {request: req, response: http, data: data}
-        name, error = find_error(context)
+        name, error = find_error(context, handlers.map { |handler| @product_handlers.fetch(handler) } + @error_handlers)
         messages = error.nil? ? [] : error_lines(error, http)
         # add generic information
         messages.push("#{req['host']} #{http.code} #{http.message}") unless self.class.success?(context)
@@ -75,17 +79,28 @@ module Aspera
       end
 
       # Add a handler of a shape of error (done when the code of the API is loaded)
-      # @param name    [String]  Name of the handler (for logs)
-      # @param generic [Boolean] `true` for a shape of error of several products: tried after the others
+      # @param name    [String]  Name of the handler (unique): a client names the handlers of its product (`Rest::Client.new(errors:)`)
+      # @param generic [Boolean] `true` for a shape of error of several products: tried for all APIs, after the handlers of the product
       # @yieldparam context [Hash] `request`, `response`, `data` (parsed body)
       # @yieldreturn [Hash, nil] Error found, `nil` if the response is not of this shape:
       #   `messages` [Array<String>] (empty strings are ignored), `code` (code of error of the product, optional), `details` [Hash] (other fields, optional)
       def add_handler(name, generic: false, &block)
         Aspera.assert(block)
-        handler = {name: name, generic: generic, block: block}
-        index = generic ? nil : @error_handlers.index { |h| h[:generic] }
-        index.nil? ? @error_handlers.push(handler) : @error_handlers.insert(index, handler)
+        Aspera.assert(!@product_handlers.key?(name) && @error_handlers.none? { |h| h[:name].eql?(name) }) { "error handler already added: #{name}" }
+        handler = {name: name, block: block}
+        if generic
+          @error_handlers.push(handler)
+        else
+          @product_handlers[name] = handler
+        end
         nil
+      end
+
+      # @param names [Array<String>] Names of handlers of a product
+      # @raise [ArgumentError] if one is not added
+      def assert_handlers(names)
+        unknown = names - @product_handlers.keys
+        raise ArgumentError, "no error handler named: #{unknown.join(', ')}" unless unknown.empty?
       end
 
       # Add a handler of an error message in a JSON object
@@ -109,10 +124,11 @@ module Aspera
 
       private
 
-      # @param context [Hash] Context given to handlers
+      # @param context  [Hash]        Context given to handlers
+      # @param handlers [Array<Hash>] Handlers to try, in order
       # @return [Array] Name of the handler and error found, or `nil`
-      def find_error(context)
-        @error_handlers.each do |handler|
+      def find_error(context, handlers)
+        handlers.each do |handler|
           error = handler[:block].call(context)
           next if error.nil?
           Aspera.assert_type(error, Hash) { "error of handler #{handler[:name]}" }

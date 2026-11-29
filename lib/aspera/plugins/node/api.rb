@@ -42,6 +42,10 @@ module Aspera
       # Aspera Node API client
       # with gen4 extensions (access keys)
       class Api < Rest::Client
+        # Names of the error handlers of the Node API (registered below), for `Rest::Client.new(errors:)`
+        ERROR_TRANSFER_SPECS = 'node: transfer_specs[].error'
+        ERROR_LICENSE = 'node: license failure'
+        ERROR_HANDLERS = [ERROR_TRANSFER_SPECS, ERROR_LICENSE].freeze
         # Format of node scope : node.<access key>:<scope>
         module Scope
           # Node sub-scopes
@@ -226,8 +230,8 @@ module Aspera
         # @param auth      [String,nil] Rest parameters
         # @param headers   [String,nil] Rest parameters
         def initialize(app_info: nil, add_tspec: nil, **rest_args)
-          # Init Rest
-          super(**rest_args)
+          # Init Rest, with the error handlers of the Node API
+          super(errors: ERROR_HANDLERS, **rest_args.except(:errors))
           @dynamic_key = nil
           @app_info = app_info
           # This is added to transfer spec, for instance to add tags (COS)
@@ -684,7 +688,7 @@ module Aspera
         end
       end
       # Errors of the transfer specs in the answer of `upload_setup` and `download_setup`
-      Rest::ErrorAnalyzer.instance.add_handler('node: transfer_specs[].error') do |context|
+      Rest::ErrorAnalyzer.instance.add_handler(Api::ERROR_TRANSFER_SPECS) do |context|
         data = context[:data]
         next unless data.is_a?(Hash) && data['transfer_specs'].is_a?(Array)
         errors = data['transfer_specs'].filter_map { |res| res.dig(*%w[transfer_spec error]) || res['error'] }.grep(Hash)
@@ -692,7 +696,7 @@ module Aspera
         {messages: errors.map { |err| err.values.join(': ') }}
       end
       # `GET /license` answers code 200 with `failure` (e.g. missing ACL of the node user, invalid license)
-      Rest::ErrorAnalyzer.instance.add_simple_handler(name: 'node: license failure', path: ['failure'], always: true)
+      Rest::ErrorAnalyzer.instance.add_simple_handler(name: Api::ERROR_LICENSE, path: ['failure'], always: true)
     end
   end
 end

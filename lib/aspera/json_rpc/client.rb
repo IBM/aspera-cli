@@ -8,13 +8,14 @@ require_relative '../rest/call_error'
 require_relative '../assert'
 require_relative 'version'
 
-# Error in non-2XX response. Error in 2XX response is raised by the client.
-# JSON-RPC 2.0 error object `{"error":{"code":..,"message":..,"data":..}}`, e.g. IBM Aspera for desktop (`jsonrpsee`)
-Aspera::Rest::ErrorAnalyzer.instance.add_simple_handler(name: 'JSON RPC', path: %w[error message])
-
 module Aspera
   # JSON-RPC 2.0 over HTTP
   module JsonRpc
+    # Name of the error handler of JSON-RPC, for the REST client of the endpoint: `Rest::Client.new(errors: [JsonRpc::ERROR_HANDLER])`
+    ERROR_HANDLER = 'JSON RPC'
+    # Error in non-2XX response. Error in 2XX response is raised by the client.
+    # JSON-RPC 2.0 error object `{"error":{"code":..,"message":..,"data":..}}`, e.g. IBM Aspera for desktop (`jsonrpsee`)
+    Rest::ErrorAnalyzer.instance.add_simple_handler(name: ERROR_HANDLER, path: %w[error message])
     class << self
       # Send a JSON-RPC request
       # @param api    [Rest::Client] Aspera REST object pointing at the JSON-RPC endpoint
@@ -47,7 +48,7 @@ module Aspera
     # Methods are dispatched dynamically via method_missing.
     # Based on BasicObject, so that methods of Object are sent as JSON-RPC requests.
     # Example:
-    #   client = JsonRpc::Client.new(Rest::Client.new(base_url: 'http://127.0.0.1:33024'))
+    #   client = JsonRpc::Client.new(Rest::Client.new(base_url: 'http://127.0.0.1:33024', errors: [JsonRpc::ERROR_HANDLER]))
     #   client.get_info
     #   client.start_transfer(app_id: '...', transfer_spec: {...})
     class Client < BasicObject
