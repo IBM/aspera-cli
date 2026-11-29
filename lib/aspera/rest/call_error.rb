@@ -19,7 +19,17 @@ module Aspera
         @context[:data]
       end
 
-      # @param context [Hash,String] with keys :messages, :request, :response, :data
+      # @return [String, Integer, nil] Code of error of the product (not the HTTP code), e.g. `invalid_grant`, `BXNIM0408E`
+      def error_code
+        @context[:code]
+      end
+
+      # @return [Hash] Other fields of the error in the response, e.g. `internal_message`, `request_id`
+      def details
+        @context[:details] || {}
+      end
+
+      # @param context [Hash, String] Message, or `messages` (lines of the message), and optional `request`, `response`, `data`, `code`, `details`
       def initialize(context)
         context = {messages: [context]} if context.is_a?(String)
         @context = context

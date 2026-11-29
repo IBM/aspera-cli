@@ -5,12 +5,19 @@
 
 require_relative 'call_error'
 require_relative '../log'
+require_relative '../assert'
 require 'singleton'
 require 'net/http'
+require 'json'
 
 module Aspera
   module Rest
-    # analyze error codes returned by REST calls and raise ruby exception
+    # Analyze the response of REST calls, and raise a CallError on error
+    #
+    # A handler recognizes one shape of error in a response, and returns the error found (see `add_handler`).
+    # The first handler that finds an error gives it: handlers of a product (added by its bundle) are tried first, in order of addition,
+    # then the generic shapes (`generic: true`), in order of addition (most specific first).
+    # A response with a code other than 2XX is an error even if no handler finds one: its message is the HTTP status.
     #
     # @!method self.instance
     #   Returns the singleton instance of ErrorAnalyzer
@@ -20,108 +27,134 @@ module Aspera
 
       # Line of the backtrace of a Ruby exception (Exception#full_message), e.g. `\tfrom /app/x.rb:12:in 'y'`
       BACKTRACE_LINE = /^\s+from \S.*:\d+:in /
-      private_constant :BACKTRACE_LINE
+      # Types of the values of fields given as details of an error
+      DETAIL_TYPES = [String, Integer].freeze
+      private_constant :BACKTRACE_LINE, :DETAIL_TYPES
 
       attr_accessor :log_file
 
-      # the singleton object is registered with application specific handlers
-      def initialize
-        # list of handlers
-        @error_handlers = []
-        @log_file = nil
-        add_handler('Type Generic') do |type, context|
-          if !context[:response].code.start_with?('2')
-            # add generic information
-            ErrorAnalyzer.add_error(context, type, "#{context[:request]['host']} #{context[:response].code} #{context[:response].message}")
-          end
+      class << self
+        # @param context [Hash] Context given to handlers
+        # @return [Boolean] `true` if the HTTP code is 2XX
+        def success?(context)
+          context[:response].code.start_with?('2')
+        end
+
+        # @param hash    [Hash]  Object with the message of an error
+        # @param exclude [Array] Keys not to give as details (message, code)
+        # @return [Hash] Fields of `hash` that are details of the error: strings and integers
+        def details(hash, exclude)
+          hash.reject { |k, v| exclude.include?(k) || !DETAIL_TYPES.include?(v.class) }
         end
       end
 
-      # Use this method to analyze a EST result and raise an exception
-      # Analyzes REST call response and raises a CallError exception
-      # if HTTP result code is not 2XX
+      def initialize
+        # list of handlers: `name`, `generic`, `block`
+        @error_handlers = []
+        @log_file = nil
+      end
+
+      # Analyzes the response of a REST call, and raises a CallError if it is an error:
+      # the HTTP code is not 2XX, or a handler finds an error (an API can return an error with code 2XX).
       # @param req  [Net::HTTPRequest]  the HTTP request
       # @param data [Object]            the parsed response body
       # @param http [Net::HTTPResponse] the raw HTTP response
+      # @raise [CallError] on error
       def raise_on_error(req, data, http)
         Log.log.debug { "raise_on_error #{req.method} #{req.path} #{http.code}" }
-        context = {
-          messages: [],
-          request:  req,
-          response: http,
-          data:     data
-        }
-        # multiple error messages can be found
-        # analyze errors from provided handlers
-        # note that there can be an error even if code is 2XX
-        @error_handlers.each do |handler|
-          handler[:block].call(handler[:name], context)
-        rescue StandardError => e
-          Log.log.error { "ERROR in handler:\n#{e.message}\n#{e.backtrace}" }
-        end
-        raise CallError, context unless context[:messages].empty?
+        context = {request: req, response: http, data: data}
+        name, error = find_error(context)
+        messages = error.nil? ? [] : error_lines(error, http)
+        # add generic information
+        messages.push("#{req['host']} #{http.code} #{http.message}") unless self.class.success?(context)
+        return if messages.empty?
+        messages = messages.map { |message| without_backtrace(message) }
+        Log.log.trace1 { "Found error: #{name}: #{messages}" }
+        log_error(name, context, messages)
+        raise CallError, context.merge(messages: messages, code: error&.[](:code), details: error&.[](:details) || {})
       end
 
-      # Add a new error handler (done at application initialization)
-      # @param name  [String] name of error handler (for logs)
-      # @param block [Proc]   processing of response: takes two parameters: `name`, `context`
-      # name is the one provided here
-      # context is built in method raise_on_error
-      # @param before [String, nil] Name of a handler: this one is placed just before it (so that the messages come in a given order). `nil`: placed first.
-      # @raise [ArgumentError] if `before` is not the name of a handler
-      def add_handler(name, before: nil, &block)
-        index = before.nil? ? 0 : @error_handlers.index { |handler| handler[:name].eql?(before) }
-        raise ArgumentError, "no error handler named #{before}" if index.nil?
-        @error_handlers.insert(index, {name: name, block: block})
+      # Add a handler of a shape of error (done when the code of the API is loaded)
+      # @param name    [String]  Name of the handler (for logs)
+      # @param generic [Boolean] `true` for a shape of error of several products: tried after the others
+      # @yieldparam context [Hash] `request`, `response`, `data` (parsed body)
+      # @yieldreturn [Hash, nil] Error found, `nil` if the response is not of this shape:
+      #   `messages` [Array<String>] (empty strings are ignored), `code` (code of error of the product, optional), `details` [Hash] (other fields, optional)
+      def add_handler(name, generic: false, &block)
+        Aspera.assert(block)
+        handler = {name: name, generic: generic, block: block}
+        index = generic ? nil : @error_handlers.index { |h| h[:generic] }
+        index.nil? ? @error_handlers.push(handler) : @error_handlers.insert(index, handler)
         nil
       end
 
-      # Add a simple error handler
-      # Check that key exists and is string under specified path (hash)
-      # Adds other keys as secondary information
-      # @param name   [String]  name of error handler (for logs)
-      # @param always [Boolean] if true, always add error message, even if response code is 2XX
-      # @param path   [Array]   path to error message in response
-      def add_simple_handler(name:, always: false, path:)
-        path.freeze
-        add_handler(name) do |type, context|
-          if context[:data].is_a?(Hash) && (!context[:response].code.start_with?('2') || always)
-            # Log.log.debug{"simple_handler: #{type} #{path} #{path.last}"}
-            # dig and find hash containing error message
-            error_struct = path.length.eql?(1) ? context[:data] : context[:data].dig(*path[0..-2])
-            # Log.log.debug{"found: #{error_struct.class} #{error_struct}"}
-            if error_struct.is_a?(Hash) && error_struct[path.last].is_a?(String)
-              ErrorAnalyzer.add_error(context, type, error_struct[path.last])
-              error_struct.each do |k, v|
-                next if k.eql?(path.last)
-                ErrorAnalyzer.add_error(context, "#{type}(sub)", "#{k}: #{v}") if [String, Integer].include?(v.class)
-              end
-            end
-          end
+      # Add a handler of an error message in a JSON object
+      # Its code is the field `code` of the object containing the message, and its details the other string and integer fields
+      # @param name    [String]      Name of the handler (for logs)
+      # @param path    [Array]       Path of the message in the response
+      # @param code    [String, nil] Key of the code of error, in the object containing the message
+      # @param always  [Boolean]     `true` to find the error even if the response code is 2XX
+      # @param generic [Boolean]     See `add_handler`
+      def add_simple_handler(name:, path:, code: 'code', always: false, generic: false)
+        path = path.dup.freeze
+        add_handler(name, generic: generic) do |context|
+          data = context[:data]
+          next unless data.is_a?(Hash) && (always || !self.class.success?(context))
+          # dig and find hash containing error message
+          error_struct = path.length.eql?(1) ? data : data.dig(*path[0..-2])
+          next unless error_struct.is_a?(Hash) && error_struct[path.last].is_a?(String)
+          {messages: [error_struct[path.last]], code: error_struct[code], details: self.class.details(error_struct, [path.last, code])}
         end
       end
 
-      class << self
-        # Used by handler to add an error description to list of errors
-        # For logging and tracing : collect error descriptions (create file to activate)
-        # @param context [Hash]   the result context, provided to handler
-        # @param type    [String] type of exception, for logging purpose
-        # @param message [String] one error message  to add to list
-        def add_error(context, type, message)
-          # A server in Ruby (e.g. Orchestrator) can return the backtrace of the exception: in debug log only
-          if message.is_a?(String) && message.match?(BACKTRACE_LINE)
-            Log.log.debug { "Error with backtrace: #{message}" }
-            message = message.lines.grep_v(BACKTRACE_LINE).join.strip
-          end
-          context[:messages].push(message)
-          Log.log.trace1 { "Found error: #{type}: #{message}" }
-          log_file = instance.log_file
-          # log error for further analysis (file must exist to activate)
-          return if log_file.nil? || !File.exist?(log_file)
-          File.open(log_file, 'a+') do |f|
-            f.write("\n=#{type}=====\n#{context[:request].method} #{context[:request].path}\n#{context[:response].code}\n" \
-              "#{JSON.generate(context[:data])}\n#{context[:messages].join("\n")}")
-          end
+      private
+
+      # @param context [Hash] Context given to handlers
+      # @return [Array] Name of the handler and error found, or `nil`
+      def find_error(context)
+        @error_handlers.each do |handler|
+          error = handler[:block].call(context)
+          next if error.nil?
+          Aspera.assert_type(error, Hash) { "error of handler #{handler[:name]}" }
+          error = error.merge(messages: Array(error[:messages]).map(&:to_s).reject(&:empty?))
+          return [handler[:name], error] unless error[:messages].empty?
+        rescue StandardError => e
+          Log.log.error { "ERROR in handler #{handler[:name]}:\n#{e.message}\n#{e.backtrace}" }
+        end
+        nil
+      end
+
+      # @param error [Hash]              Error found by a handler
+      # @param http  [Net::HTTPResponse] the raw HTTP response
+      # @return [Array<String>] Lines of the message of the error: messages (with code of error), then details
+      def error_lines(error, http)
+        lines = error[:messages].dup
+        code = error[:code].to_s
+        lines[0] = "#{lines[0]} (#{code})" unless code.empty? || code.eql?(http.code)
+        error[:details]&.each do |key, value|
+          lines.push("#{key}: #{value}") unless error[:messages].include?(value.to_s)
+        end
+        lines
+      end
+
+      # A server in Ruby (e.g. Orchestrator) can return the backtrace of the exception: in debug log only
+      # @param message [String] Message of error
+      # @return [String] Message without the lines of a backtrace
+      def without_backtrace(message)
+        return message unless message.match?(BACKTRACE_LINE)
+        Log.log.debug { "Error with backtrace: #{message}" }
+        message.lines.grep_v(BACKTRACE_LINE).join.strip
+      end
+
+      # Log the error for further analysis (file must exist to activate)
+      # @param name     [String, nil]   Name of the handler that found the error
+      # @param context  [Hash]          Context given to handlers
+      # @param messages [Array<String>] Lines of the message of the error
+      def log_error(name, context, messages)
+        return if @log_file.nil? || !File.exist?(@log_file)
+        File.open(@log_file, 'a+') do |f|
+          f.write("\n=#{name}=====\n#{context[:request].method} #{context[:request].path}\n#{context[:response].code}\n" \
+            "#{JSON.generate(context[:data])}\n#{messages.join("\n")}")
         end
       end
     end

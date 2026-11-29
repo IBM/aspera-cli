@@ -801,42 +801,24 @@ module Aspera
       # - JSON: `{"error":{"action":..,"time":..,"id":..,"description":"message"}}`
       # Work order not started (code 400) or failed (code `on_error_return_code` or `on_failed_return_code` of `initiate`):
       # `{"work_order":{"status_details":..},"missing_parameters":[..]}`
-      # The message of an exception of Orchestrator ends with its backtrace (`Exception#full_message`), removed by `ErrorAnalyzer.add_error`.
+      # The message of an exception of Orchestrator ends with its backtrace (`Exception#full_message`), removed by `ErrorAnalyzer`.
       XML_ERROR_ROOT = /\A<\?xml[^>]*\?>\s*<error[\s>]/
       private_constant :XML_ERROR_ROOT
-      Rest::ErrorAnalyzer.instance.add_handler('Orchestrator', before: 'user_message') do |type, context|
+      Rest::ErrorAnalyzer.instance.add_handler('Orchestrator') do |context|
         data = context[:data]
-        success = context[:response].code.start_with?('2')
+        success = Rest::ErrorAnalyzer.success?(context)
         if data.is_a?(String) && data.start_with?('<?xml')
           # With code 2XX, only the root element `error` is an error
           next if success && !data.match?(XML_ERROR_ROOT)
           parsed = XmlSimple.xml_in(data, {'ForceArray' => false}) rescue nil
-          if parsed.is_a?(Hash) && parsed['content'].is_a?(String)
-            Rest::ErrorAnalyzer.add_error(context, type, parsed['content'].gsub(/\A"|"\z/, ''))
-            parsed.each do |k, v|
-              next if k.eql?('content')
-              Rest::ErrorAnalyzer.add_error(context, "#{type}(sub)", "#{k}: #{v}") if [String, Integer].include?(v.class)
-            end
-          end
-          next
+          next unless parsed.is_a?(Hash) && parsed['content'].is_a?(String)
+          next {messages: [parsed['content'].gsub(/\A"|"\z/, '')], details: Rest::ErrorAnalyzer.details(parsed, ['content'])}
         end
         next unless data.is_a?(Hash)
         error = data['error']
-        if error.is_a?(Hash) && error['description'].is_a?(String)
-          Rest::ErrorAnalyzer.add_error(context, type, error['description'])
-          error.each do |k, v|
-            next if k.eql?('description')
-            Rest::ErrorAnalyzer.add_error(context, "#{type}(sub)", "#{k}: #{v}") if [String, Integer].include?(v.class)
-          end
-          next
-        end
-        next if success
-        work_order = data['work_order']
-        next unless work_order.is_a?(Hash)
-        Rest::ErrorAnalyzer.add_error(context, type, work_order['status_details']) if work_order['status_details'].is_a?(String)
-        data['missing_parameters']&.each do |param|
-          Rest::ErrorAnalyzer.add_error(context, type, "missing parameter: #{param}")
-        end
+        next {messages: [error['description']], details: Rest::ErrorAnalyzer.details(error, ['description'])} if error.is_a?(Hash) && error['description'].is_a?(String)
+        next if success || !data['work_order'].is_a?(Hash)
+        {messages: [data['work_order']['status_details']] + Array(data['missing_parameters']).map { |param| "missing parameter: #{param}" }}
       end
     end
   end

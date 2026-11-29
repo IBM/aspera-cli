@@ -8,33 +8,94 @@ require_relative '../../lib/aspera/rest/aspera_errors'
 require 'net/http'
 
 RSpec.describe(Aspera::Rest::ErrorAnalyzer) do
-  it 'has Aspera handlers registered once on require' do
+  # @param body    [Object]  Parsed body of the response
+  # @param code    [String]  HTTP code
+  # @param message [String]  HTTP message
+  # @param analyzer [Aspera::Rest::ErrorAnalyzer]
+  # @return [Aspera::Rest::CallError, nil] Error raised for the response
+  def call_error(body, code: '400', message: 'Bad Request', analyzer: described_class.instance)
     req = Net::HTTP::Get.new('/api')
     req['host'] = 'example.com'
-    http = instance_double(Net::HTTPResponse, code: '400', message: 'Bad Request')
-    expect { described_class.instance.raise_on_error(req, {'message' => 'boom'}, http) }
-      .to(raise_error(Aspera::Rest::CallError, "boom\nexample.com 400 Bad Request"))
+    analyzer.raise_on_error(req, body, instance_double(Net::HTTPResponse, code: code, message: message))
+  rescue Aspera::Rest::CallError => e
+    e
   end
 
-  it 'gives the message of an answer with field error (and the other fields)' do
-    req = Net::HTTP::Post.new('/token')
-    req['host'] = 'example.com'
-    http = instance_double(Net::HTTPResponse, code: '400', message: 'Bad Request')
-    expect { described_class.instance.raise_on_error(req, {'error' => 'invalid_grant', 'error_description' => 'bad key'}, http) }
-      .to(raise_error(Aspera::Rest::CallError, "invalid_grant\nerror_description: bad key\nbad key\nerror: invalid_grant\nexample.com 400 Bad Request"))
+  it 'has Aspera handlers registered once on require' do
+    expect(call_error({'message' => 'boom'}).message).to(eq("boom\nexample.com 400 Bad Request"))
   end
 
-  it 'has no handler of a specific API (registered by the bundles)' do
+  it 'gives the message of an OAuth error once, with its code' do
+    error = call_error({'error' => 'invalid_grant', 'error_description' => 'bad key'})
+    expect(error.message).to(eq("bad key (invalid_grant)\nexample.com 400 Bad Request"))
+    expect(error.error_code).to(eq('invalid_grant'))
+    expect(error.details).to(eq({}))
+  end
+
+  it 'gives the other fields as details, and not the code equal to the HTTP code' do
+    error = call_error({'error' => {'code' => 404, 'reason' => 'Not Found', 'user_message' => 'Path not found', 'internal_message' => 'Path not found'}}, code: '404', message: 'Not Found')
+    expect(error.message).to(eq("Path not found\nreason: Not Found\nexample.com 404 Not Found"))
+    expect(error.error_code).to(eq(404))
+    expect(error.details).to(eq({'reason' => 'Not Found', 'internal_message' => 'Path not found'}))
+  end
+
+  it 'finds an error with code 200 when the shape is always an error' do
+    body = {'error' => {'code' => 32770, 'user_message' => 'Package creation failed', 'internal_message' => 'Missing metadata'}}
+    expect(call_error(body, code: '200', message: 'OK').message).to(eq("Package creation failed (32770)\ninternal_message: Missing metadata"))
+    expect(call_error({'message' => 'not an error'}, code: '200', message: 'OK')).to(be_nil)
+  end
+
+  it 'gives the HTTP status when no handler finds an error' do
+    expect(call_error('<html/>', code: '502', message: 'Bad Gateway').message).to(eq('example.com 502 Bad Gateway'))
+  end
+
+  it 'gives the errors of the IBM Cloud IAM with their code' do
+    error = call_error({'errorCode' => 'BXNIM0408E', 'errorMessage' => 'Provided refresh token is expired', 'context' => {'requestId' => 'x'}})
+    expect(error.message).to(eq("Provided refresh token is expired (BXNIM0408E)\nexample.com 400 Bad Request"))
+  end
+
+  it 'gives each validation error of a Rails model' do
+    expect(call_error({'errors' => {'name' => ['is missing'], 'url' => ['is invalid']}}).message.lines.map(&:chomp))
+      .to(eq(['name: ["is missing"]', 'url: ["is invalid"]', 'example.com 400 Bad Request']))
+  end
+
+  it 'has the generic handlers registered on require' do
     names = described_class.instance.instance_variable_get(:@error_handlers).map { |handler| handler[:name] }
-    expect(names).to(include('error.user_message', 'error', 'errors{}', 'Type Generic'))  end
+    expect(names).to(include('error.user_message', 'error_description', 'error', 'errors{}'))
+  end
 
-  it 'places a handler before another one, and refuses an unknown name' do
-    analyzer = described_class.send(:new)
-    handlers = -> { analyzer.instance_variable_get(:@error_handlers).map { |handler| handler[:name] } }
-    analyzer.add_handler('a') {}
-    analyzer.add_handler('b', before: 'Type Generic') {}
-    analyzer.add_handler('c') {}
-    expect(handlers.call).to(eq(['c', 'a', 'b', 'Type Generic']))
-    expect { analyzer.add_handler('d', before: 'none') {} }.to(raise_error(ArgumentError, /no error handler named none/))
+  describe 'with its own handlers' do
+    let(:analyzer) { described_class.send(:new) }
+
+    # @return [Array<String>] Names of the handlers, in the order they are tried
+    def names = analyzer.instance_variable_get(:@error_handlers).map { |handler| handler[:name] }
+
+    it 'tries the handlers of a product before the generic ones, in order of addition' do
+      analyzer.add_handler('generic 1', generic: true) { nil }
+      analyzer.add_handler('product 1') { nil }
+      analyzer.add_handler('generic 2', generic: true) { nil }
+      analyzer.add_handler('product 2') { nil }
+      expect(names).to(eq(['product 1', 'product 2', 'generic 1', 'generic 2']))
+    end
+
+    it 'gives the error of the first handler that finds one' do
+      analyzer.add_simple_handler(name: 'b', path: ['b'], generic: true)
+      analyzer.add_simple_handler(name: 'a', path: ['a'])
+      expect(call_error({'a' => 'first', 'b' => 'second'}, analyzer: analyzer).message).to(eq("first\nb: second\nexample.com 400 Bad Request"))
+    end
+
+    it 'ignores a handler that fails, or that gives no message' do
+      allow(Aspera::Log.log).to(receive(:error))
+      analyzer.add_handler('fails') { raise 'bug' }
+      analyzer.add_handler('empty') { {messages: ['', nil]} }
+      analyzer.add_handler('found') { {messages: ['found']} }
+      expect(call_error({}, analyzer: analyzer).message).to(eq("found\nexample.com 400 Bad Request"))
+      expect(Aspera::Log.log).to(have_received(:error).with(no_args))
+    end
+
+    it 'removes the backtrace of a Ruby exception' do
+      analyzer.add_handler('ruby') { {messages: ["x.rb:1:in 'y': boom (RuntimeError)\n\tfrom /app/x.rb:12:in 'z'"]} }
+      expect(call_error({}, analyzer: analyzer).message).to(eq("x.rb:1:in 'y': boom (RuntimeError)\nexample.com 400 Bad Request"))
+    end
   end
 end

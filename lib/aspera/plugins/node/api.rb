@@ -684,15 +684,12 @@ module Aspera
         end
       end
       # Errors of the transfer specs in the answer of `upload_setup` and `download_setup`
-      Rest::ErrorAnalyzer.instance.add_handler('node: transfer_specs[].error', before: 'errors{}') do |type, context|
-        next unless context[:data].is_a?(Hash)
-        d_t_s = context[:data]['transfer_specs']
-        next unless d_t_s.is_a?(Array)
-        d_t_s.each do |res|
-          r_err = res.dig(*%w[transfer_spec error]) || res['error']
-          next unless r_err.is_a?(Hash)
-          Rest::ErrorAnalyzer.add_error(context, type, r_err.values.join(': '))
-        end
+      Rest::ErrorAnalyzer.instance.add_handler('node: transfer_specs[].error') do |context|
+        data = context[:data]
+        next unless data.is_a?(Hash) && data['transfer_specs'].is_a?(Array)
+        errors = data['transfer_specs'].filter_map { |res| res.dig(*%w[transfer_spec error]) || res['error'] }.grep(Hash)
+        next if errors.empty?
+        {messages: errors.map { |err| err.values.join(': ') }}
       end
       # `GET /license` answers code 200 with `failure` (e.g. missing ACL of the node user, invalid license)
       Rest::ErrorAnalyzer.instance.add_simple_handler(name: 'node: license failure', path: ['failure'], always: true)
