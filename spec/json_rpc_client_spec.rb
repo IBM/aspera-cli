@@ -23,7 +23,7 @@ RSpec.describe(Aspera::JsonRpc::Client) do
       res.body = JSON.generate(state[:body].call(request))
     end
     @thread = Thread.new { @server.start }
-    @api = Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{@server.config[:Port]}", errors: [Aspera::JsonRpc::ERROR_HANDLER])
+    @api = Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{@server.config[:Port]}")
   end
 
   after(:all) do
@@ -62,12 +62,12 @@ RSpec.describe(Aspera::JsonRpc::Client) do
 
   it 'raises error of 2XX response' do
     reply { |request| {'jsonrpc' => '2.0', 'id' => request['id'], 'error' => {'code' => -32601, 'message' => 'Method not found'}} }
-    expect { client.foo }.to(raise_error(Aspera::Rest::CallError, 'Method not found (code: -32601)'))
+    expect { client.foo }.to(raise_error(Aspera::Rest::CallError, 'Method not found (-32601)'))
   end
 
   it 'raises error with null id' do
     reply { {'jsonrpc' => '2.0', 'id' => nil, 'error' => {'code' => -32600, 'message' => 'Invalid Request'}} }
-    expect { client.foo }.to(raise_error(Aspera::Rest::CallError, 'Invalid Request (code: -32600)'))
+    expect { client.foo }.to(raise_error(Aspera::Rest::CallError, 'Invalid Request (-32600)'))
   end
 
   it 'raises error of non-2XX response' do

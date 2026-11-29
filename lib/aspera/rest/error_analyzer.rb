@@ -6,6 +6,7 @@
 require_relative 'call_error'
 require_relative '../log'
 require_relative '../assert'
+require_relative '../secret/hider'
 require 'singleton'
 require 'net/http'
 require 'json'
@@ -18,7 +19,8 @@ module Aspera
     # The first handler that finds an error gives it: the handlers of the product of the API (added by its bundle, named by its client `Rest::Client.new(errors:)`)
     # are tried first, in the order of the client, then the generic shapes (`generic: true`), in order of addition (most specific first).
     # The handlers of a product are not tried for the APIs of other products.
-    # A response with a code other than 2XX is an error even if no handler finds one: its message is the HTTP status.
+    # A response with a code other than 2XX is an error even if no handler finds one: its message is then an excerpt of the body.
+    # The message of an error with a code other than 2XX ends with the method, the URL (without query, that can contain credentials) and the HTTP status.
     #
     # @!method self.instance
     #   Returns the singleton instance of ErrorAnalyzer
@@ -30,17 +32,25 @@ module Aspera
       BACKTRACE_LINE = /^\s+from \S.*:\d+:in /
       # Types of the values of fields given as details of an error
       DETAIL_TYPES = [String, Integer].freeze
-      private_constant :BACKTRACE_LINE, :DETAIL_TYPES
+      # Maximum length of the excerpt of a body that no handler recognizes
+      BODY_EXCERPT_MAX = 300
+      # Start of an HTML page (e.g. the error page of a proxy): only its title is given
+      HTML_PAGE = /\A\s*<(!doctype|html)/i
+      # Control characters, that are not in a text (binary body)
+      NOT_TEXT = /[\x00-\x08\x0E-\x1F\x7F]/
+      private_constant :BACKTRACE_LINE, :DETAIL_TYPES, :BODY_EXCERPT_MAX, :HTML_PAGE, :NOT_TEXT
 
       attr_accessor :log_file
 
       class << self
+        # Check the HTTP code only: an API can also return an error with a code 2XX (handlers with `always`)
         # @param context [Hash] Context given to handlers
         # @return [Boolean] `true` if the HTTP code is 2XX
         def success?(context)
           context[:response].code.start_with?('2')
         end
 
+        # Select the fields of an error to show after its message (used by handlers): nested values are not given
         # @param hash    [Hash]  Object with the message of an error
         # @param exclude [Array] Keys not to give as details (message, code)
         # @return [Hash] Fields of `hash` that are details of the error: strings and integers
@@ -49,6 +59,8 @@ module Aspera
         end
       end
 
+      # Create the analyzer without handlers: they are added when the code of the APIs is loaded
+      # (generic shapes in `aspera_errors.rb`, handlers of a product by its bundle)
       def initialize
         # Handlers of the generic shapes, in order: `name`, `block`
         @error_handlers = []
@@ -69,11 +81,15 @@ module Aspera
         context = {request: req, response: http, data: data}
         name, error = find_error(context, handlers.map { |handler| @product_handlers.fetch(handler) } + @error_handlers)
         messages = error.nil? ? [] : error_lines(error, http)
-        # add generic information
-        messages.push("#{req['host']} #{http.code} #{http.message}") unless self.class.success?(context)
+        unless self.class.success?(context)
+          # The body of an error that no handler recognizes can give its cause
+          excerpt = body_excerpt(data, http) if error.nil?
+          messages.push("body: #{excerpt}") unless excerpt.nil?
+          messages.push(status_line(req, http))
+        end
         return if messages.empty?
         messages = messages.map { |message| without_backtrace(message) }
-        Log.log.trace1 { "Found error: #{name}: #{messages}" }
+        Log.log.trace1 { "Found error: #{name || 'HTTP status'}: #{messages}" }
         log_error(name, context, messages)
         raise CallError, context.merge(messages: messages, code: error&.[](:code), details: error&.[](:details) || {})
       end
@@ -96,6 +112,8 @@ module Aspera
         nil
       end
 
+      # Check the names of handlers given to a REST client (`Rest::Client.new(errors:)`, `call(errors:)`),
+      # so that a wrong name is refused when the client is created, not when an error is analyzed
       # @param names [Array<String>] Names of handlers of a product
       # @raise [ArgumentError] if one is not added
       def assert_handlers(names)
@@ -124,6 +142,8 @@ module Aspera
 
       private
 
+      # Try the handlers in order: the first one that returns at least one message gives the error.
+      # A handler that raises an exception is logged and skipped
       # @param context  [Hash]        Context given to handlers
       # @param handlers [Array<Hash>] Handlers to try, in order
       # @return [Array] Name of the handler and error found, or `nil`
@@ -140,6 +160,8 @@ module Aspera
         nil
       end
 
+      # Format the error found by a handler: the code of error follows the first message unless it is the HTTP code,
+      # a detail with the same value as a message is not repeated
       # @param error [Hash]              Error found by a handler
       # @param http  [Net::HTTPResponse] the raw HTTP response
       # @return [Array<String>] Lines of the message of the error: messages (with code of error), then details
@@ -151,6 +173,68 @@ module Aspera
           lines.push("#{key}: #{value}") unless error[:messages].include?(value.to_s)
         end
         lines
+      end
+
+      # Last line of the message of an error with a code other than 2XX.
+      # The query is not given: it can contain credentials. The port is given only if not the default one
+      # @param req  [Net::HTTPRequest]  the HTTP request
+      # @param http [Net::HTTPResponse] the raw HTTP response
+      # @return [String] Method, URL without query and HTTP status, e.g. `GET https://example.com/api/v1/users: 404 Not Found`
+      def status_line(req, http)
+        uri = req.uri
+        url =
+          if uri.nil?
+            # Request created with a path
+            "#{req['host']}#{req.path.split('?', 2).first}"
+          else
+            port = ":#{uri.port}" unless uri.port.nil? || uri.port.eql?(uri.default_port)
+            "#{uri.scheme}://#{uri.host}#{port}#{uri.path}"
+          end
+        "#{req.method} #{url}: #{http.code} #{http.message}".strip
+      end
+
+      # Message of an error with a code other than 2XX that no handler recognizes: the body can give its cause.
+      # Truncated to `BODY_EXCERPT_MAX` characters
+      # @param data [Object]            the parsed response body
+      # @param http [Net::HTTPResponse] the raw HTTP response
+      # @return [String, nil] Excerpt of the body on one line, secrets hidden, `nil` if it has no text
+      def body_excerpt(data, http)
+        text = body_text(data, http)
+        return if text.nil?
+        text = text.gsub(/\s+/, ' ').strip
+        return if text.empty?
+        text.length > BODY_EXCERPT_MAX ? "#{text[0, BODY_EXCERPT_MAX]}..." : text
+      end
+
+      # Convert the body to text: an object in JSON, a text as is, only the title of an HTML page (the rest is markup).
+      # A binary body or one not in UTF-8 has no text
+      # @param data [Object]            the parsed response body
+      # @param http [Net::HTTPResponse] the raw HTTP response
+      # @return [String, nil] Text of the body, secrets hidden: JSON, text, or title of an HTML page unless it is the HTTP status
+      def body_text(data, http)
+        case data
+        when Hash, Array
+          JSON.generate(Secret::Hider.instance.hidden_copy(data, serialized: true))
+        when String
+          text = data.dup.force_encoding(Encoding::UTF_8)
+          return unless text.valid_encoding? && !text.match?(NOT_TEXT)
+          if text.match?(HTML_PAGE)
+            text = html_title(text)
+            return if text.nil? || text.include?(http.code)
+          end
+          Secret::Hider.instance.hidden_copy(text, serialized: true)
+        end
+      end
+
+      # Find the title in one pass: a regular expression with repetitions until `</title>` is polynomial on a long body without it
+      # @param page [String] HTML page
+      # @return [String, nil] Title of the page, `nil` if it has none
+      def html_title(page)
+        start = page.index(/<title/i)
+        start = page.index('>', start) unless start.nil?
+        return if start.nil?
+        stop = page.index(%r{</title>}i, start)
+        page[(start + 1)...stop] unless stop.nil?
       end
 
       # A server in Ruby (e.g. Orchestrator) can return the backtrace of the exception: in debug log only

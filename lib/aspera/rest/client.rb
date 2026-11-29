@@ -139,6 +139,7 @@ module Aspera
       # @param exception    [Boolean] Whether to raise an exception on HTTP error
       # @param ret          [Symbol] One of :data, :resp, :both - controls return value
       # @param json_opts    [Hash] Options of `JSON.parse` for a JSON response, e.g. `{allow_duplicate_key: true}`
+      # @param errors       [Array<String>] Names of error handlers for this call, tried before those of the client, e.g. of a protocol over HTTP (JSON-RPC)
       # @return [Array(Hash, Net::HTTPResponse)] When `ret` is :both
       # @return [Net::HTTPResponse] When `ret` is :resp
       # @return [Hash] When `ret` is :data
@@ -153,8 +154,10 @@ module Aspera
         save_to: nil,
         exception: true,
         ret: :data,
-        json_opts: {}
+        json_opts: {},
+        errors: []
       )
+        ErrorAnalyzer.instance.assert_handlers(errors)
         subpath = subpath.to_s if subpath.is_a?(Symbol)
         subpath = '' if subpath.nil?
         # File path (String or Pathname) or stream (responds to `write`)
@@ -198,7 +201,7 @@ module Aspera
           # result_http.body.force_encoding('UTF-8') if result_http.body.is_a?(String)
           # Log.log.debug{"result: body=#{result_http.body}"}
           result_data = parse_response(result_http, mime_type: result_mime, json_opts: json_opts)
-          ErrorAnalyzer.instance.raise_on_error(req, result_data, result_http, handlers: @errors)
+          ErrorAnalyzer.instance.raise_on_error(req, result_data, result_http, handlers: errors + @errors)
           unless file_saved || save_to.nil?
             raise 'save_to: IO object requires a streaming response' if save_to.respond_to?(:write)
             FileUtils.mkdir_p(File.dirname(save_to))
@@ -240,7 +243,8 @@ module Aspera
               exception:    exception,
               headers:      headers,
               ret:          ret,
-              json_opts:    json_opts
+              json_opts:    json_opts,
+              errors:       errors
             )
           end
           # raise exception if could not retry and not return error in result

@@ -493,10 +493,9 @@ And then craft your command:
 If the command returns an error, for example:
 
 ```text
-ERRR Rest: found unpermitted parameter: :wrong
-code: unpermitted_parameters
+ERRR Rest: found unpermitted parameter: :wrong (unpermitted_parameters)
 request_id: 2a487dbc-bc5c-41ab-86c8-3b9972dfd4c4
-api.ibmaspera.com 422 Unprocessable Entity
+POST https://api.ibmaspera.com/api/v1/groups: 422 Unprocessable Entity
 ```
 
 Remove the offending parameters and try again.

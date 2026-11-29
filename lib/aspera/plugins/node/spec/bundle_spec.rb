@@ -98,7 +98,7 @@ module Aspera
             http = instance_double(Net::HTTPResponse, code: '400', message: 'Bad Request')
             body = {'message' => 'Top level', 'transfer_specs' => [{'transfer_spec' => {'error' => {'code' => 1, 'reason' => 'Forbidden'}}}]}
             expect { Rest::ErrorAnalyzer.instance.raise_on_error(req, body, http, handlers: Node::Api::ERROR_HANDLERS) }
-              .to(raise_error(Rest::CallError, "1: Forbidden\nnode.example.com 400 Bad Request"))
+              .to(raise_error(Rest::CallError, "1: Forbidden\nPOST node.example.com/files/upload_setup: 400 Bad Request"))
           end
 
           it 'are not tried for the answers of other APIs' do
