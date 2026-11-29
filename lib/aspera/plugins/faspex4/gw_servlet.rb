@@ -22,12 +22,17 @@ module Aspera
       # - Clients authenticate with HTTP Basic, as on Faspex 4, when `username` and `password` are set:
       #   they are required when the server listens on an address that is not loopback (checked by `serve`).
       # - Requests that a web page could send are refused (see ServletHelpers#check_request): the body shall be `application/json`.
+      #
+      # Errors are those of Faspex 4: `{code, user_message}` with the HTTP status (credentials, endpoint, request refused),
+      # and a failed package creation (invalid parameters included) has code 200 and `{"error":{"code","user_message","internal_message"}}`.
       class GWServlet < WEBrick::HTTPServlet::AbstractServlet
         include ServletHelpers
 
         ALLOWED_PARAMETERS = %i[username password password_min_bits].freeze
         REALM = 'Faspex 4 Gateway'
-        private_constant :REALM
+        # Code of error of Faspex 4 (`ErrorCodes::PACKAGE_CREATION_FAILED`)
+        PACKAGE_CREATION_FAILED = 0x8002
+        private_constant :REALM, :PACKAGE_CREATION_FAILED
 
         class << self
           # Check parameters and set defaults
@@ -70,8 +75,23 @@ module Aspera
         def do_POST(request, response)
           # Refuse requests of web pages
           check_request(request, json: true)
-          return json_error(response, 401, 'Invalid or missing credentials', headers: {'WWW-Authenticate' => %Q(Basic realm="#{REALM}")}) unless authorized?(request)
-          return json_error(response, 400, 'Unsupported endpoint') unless request.path.eql?('/aspera/faspex/send')
+          return faspex_error(response, 401, headers: {'WWW-Authenticate' => %Q(Basic realm="#{REALM}")}) unless authorized?(request)
+          return faspex_error(response, 404) unless request.path.eql?('/aspera/faspex/send')
+          send_package(request, response)
+        rescue WEBrick::HTTPStatus::Error => e
+          Log.log.warn { "Rejected request: #{e.message}" }
+          faspex_error(response, e.code, e.message)
+        rescue StandardError => e
+          Log.log.error(e.message)
+          faspex_error(response, 500)
+        end
+
+        private
+
+        # Create the package: as Faspex 4, a failure is answered with code 200 and an object `error`
+        # @param request  [WEBrick::HTTPRequest]
+        # @param response [WEBrick::HTTPResponse]
+        def send_package(request, response)
           faspex_pkg_parameters = package_parameters(request.body)
           Log.dump(:faspex_pkg_parameters, faspex_pkg_parameters)
           # the transfer spec is placed in a Faspex package creation response
@@ -81,17 +101,31 @@ module Aspera
           }
           Log.dump(:faspex_package_create_result, faspex_package_create_result)
           json_response(response, 200, faspex_package_create_result)
-        rescue WEBrick::HTTPStatus::Error => e
-          Log.log.warn { "Rejected request: #{e.message}" }
-          json_error(response, e.code, e.message)
+        rescue WEBrick::HTTPStatus::BadRequest => e
+          Log.log.warn { "Rejected package: #{e.message}" }
+          package_creation_failed(response, e.message)
         rescue StandardError => e
           # The stack trace is logged only: it is not for the caller
           Log.log.error(e.message)
           Log.log.debug { e.backtrace.join("\n") }
-          json_error(response, 500, e.message)
+          package_creation_failed(response, e.message)
         end
 
-        private
+        # Error of Faspex 4 (`ErrorRenderer`): code and message at the top level
+        # @param response [WEBrick::HTTPResponse]
+        # @param status   [Integer]     HTTP status code
+        # @param message  [String, nil] Message, default: the reason phrase of the status
+        # @param headers  [Hash{String => String}] Other headers of the response
+        def faspex_error(response, status, message = nil, headers: {})
+          json_response(response, status, {'code' => status, 'user_message' => message || WEBrick::HTTPStatus.reason_phrase(status)}, headers: headers)
+        end
+
+        # Failure of package creation, as Faspex 4: code 200, the cause in `internal_message`
+        # @param response [WEBrick::HTTPResponse]
+        # @param message  [String] Cause of the failure
+        def package_creation_failed(response, message)
+          json_response(response, 200, {'error' => {'code' => PACKAGE_CREATION_FAILED, 'user_message' => 'Package creation failed', 'internal_message' => message}})
+        end
 
         # @param request [WEBrick::HTTPRequest]
         # @return [Boolean] `true` if the request has the expected Basic credentials, or if none are expected

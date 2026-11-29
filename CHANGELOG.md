@@ -8,6 +8,9 @@ Released: [Place date of release here]
 
 ### Issues Fixed
 
+* `faspex5 gateway`, `aoc gateway`: errors are those of Faspex 4, that Faspex 4 clients display: a failed package creation (also invalid parameters) has HTTP code 200 and `error` with `user_message` and `internal_message`, other errors have `code` and `user_message` (were `error`, with codes 400 and 500); an unknown endpoint is code 404 (was 400).
+* `orchestrator`: an error of the API is reported also with HTTP code 200 (default of Orchestrator, unless `strict_api_validation`), it was shown as a result; the status of a work order not started or failed is given (`status_details`, was empty).
+
 ### Breaking Changes
 
 ## 4.30.0

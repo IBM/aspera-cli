@@ -11138,6 +11138,11 @@ Behavior:
 The API client calls the Faspex 4 API on the gateway, then the gateway transforms this into a Faspex 5 API call, which returns a transfer spec, which is returned to the calling client.
 The calling client uses this to start a transfer to HSTS, which is managed by Faspex 5.
 
+Errors are those of Faspex 4:
+
+- A failed package creation, also with invalid parameters, is answered with HTTP code `200` and `{"error":{"code":32770,"user_message":"Package creation failed","internal_message":"<cause>"}}`.
+- Other errors (credentials, endpoint, request refused) are answered with the HTTP code of the error and `{"code":<code>,"user_message":"<message>"}`.
+
 ### Faspex 5: Get Bearer token to use API
 
 If a command is missing, then it is still possible to call the API directly on the command line using `curl`:

@@ -26,8 +26,7 @@ RSpec.describe(Aspera::Rest::ErrorAnalyzer) do
 
   it 'has no handler of a specific API (registered by the bundles)' do
     names = described_class.instance.instance_variable_get(:@error_handlers).map { |handler| handler[:name] }
-    expect(names).to(include('Type 1: error:user_message', 'Type 4: error', 'Type 7: errors[]', 'Type Generic'))
-  end
+    expect(names).to(include('error.user_message', 'error', 'errors{}', 'Type Generic'))  end
 
   it 'places a handler before another one, and refuses an unknown name' do
     analyzer = described_class.send(:new)

@@ -97,8 +97,24 @@ module Aspera
           end
 
           it 'gives the status of a failed work order and the missing parameters' do
-            error = call_error({'work_order' => {'statusDetails' => 'Failed'}, 'missing_parameters' => ['name']}, code: '400', message: 'Bad Request')
-            expect(error.message.lines.map(&:chomp)).to(include('Failed', 'missing parameter: name'))
+            error = call_error({'work_order' => {'status_details' => 'Missing required parameters'}, 'missing_parameters' => ['name']}, code: '400', message: 'Bad Request')
+            expect(error.message.lines.map(&:chomp)).to(include('Missing required parameters', 'missing parameter: name'))
+          end
+
+          it 'gives an error of the API, also with code 200 (JSON and XML)' do
+            json = {'error' => {'action' => 'workflow_details', 'time' => '2026-11-28 10:00:00', 'id' => '7', 'description' => "Couldn't find Workflow with 'id'=7"}}
+            xml = %Q(<?xml version="1.0"?><error time="2026-11-28 10:00:00 UTC" action="workflow_details" id="7">Couldn't find Workflow</error>)
+            [json, xml].each do |body|
+              error = call_error(body, code: '200', message: 'OK')
+              expect(error.message.lines.first.chomp).to(start_with("Couldn't find Workflow"))
+              expect(error.message).to(include('action: workflow_details'))
+            end
+          end
+
+          it 'accepts a work order and an XML document that are not errors, with code 200' do
+            [{'work_order' => {'status_details' => 'Complete'}}, %Q(<?xml version="1.0"?><work_order id="7">text</work_order>)].each do |body|
+              expect(call_error(body, code: '200', message: 'OK')).to(be_nil)
+            end
           end
         end
       end

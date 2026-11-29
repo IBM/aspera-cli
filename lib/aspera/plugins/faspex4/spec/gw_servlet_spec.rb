@@ -5,6 +5,7 @@
 
 require 'spec_helper'
 require_relative '../gw_servlet'
+require_relative '../../../rest/aspera_errors'
 require 'securerandom'
 
 RSpec.describe(Aspera::Plugins::Faspex4::GWServlet) do
@@ -67,8 +68,11 @@ RSpec.describe(Aspera::Plugins::Faspex4::GWServlet) do
     expect(package_sender.packages).to(eq([{'title' => 'test', 'note' => '', 'recipients' => ['user@example.com']}]))
   end
 
+  # @return [Hash] Body of a failed package creation of Faspex 4
+  def creation_failed(cause) = {'error' => {'code' => 0x8002, 'user_message' => 'Package creation failed', 'internal_message' => cause}}
+
   it 'refuses a package sent by a web page without preflight' do
-    expect(send_package(headers: {'Content-Type' => 'text/plain'})).to(match([415, include('error' => /Content-Type/)]))
+    expect(send_package(headers: {'Content-Type' => 'text/plain'})).to(match([415, {'code' => 415, 'user_message' => /Content-Type/}]))
     expect(package_sender.packages).to(be_empty)
   end
 
@@ -78,22 +82,30 @@ RSpec.describe(Aspera::Plugins::Faspex4::GWServlet) do
   end
 
   it 'refuses an unknown endpoint' do
-    expect(send_package(path: '/other').first).to(eq(400))
+    expect(send_package(path: '/other')).to(eq([404, {'code' => 404, 'user_message' => 'Not Found'}]))
   end
 
-  it 'returns the error without stack trace' do
-    expect(send_package(title: 'fail')).to(eq([500, {'error' => 'Faspex error'}]))
+  it 'returns a failed package creation as Faspex 4: code 200, cause without stack trace' do
+    expect(send_package(title: 'fail')).to(eq([200, creation_failed('Faspex error')]))
   end
 
-  it 'refuses an invalid package creation request' do
-    expect(send_package(body: nil)).to(eq([400, {'error' => 'Empty request'}]))
-    expect(send_package(body: 'not json').first).to(eq(400))
-    expect(send_package(body: '[]').first).to(eq(400))
-    expect(send_package(body: {}.to_json)).to(eq([400, {'error' => 'Missing object: delivery'}]))
-    expect(send_package(body: {delivery: {title: 'test'}}.to_json).first).to(eq(400))
-    expect(send_package(body: {delivery: {recipients: []}}.to_json).first).to(eq(400))
-    expect(send_package(body: {delivery: {recipients: [{}]}}.to_json).first).to(eq(400))
+  it 'refuses an invalid package creation request as a failed package creation' do
+    expect(send_package(body: nil)).to(eq([200, creation_failed('Empty request')]))
+    expect(send_package(body: {}.to_json)).to(eq([200, creation_failed('Missing object: delivery')]))
+    ['not json', '[]', {delivery: {title: 'test'}}.to_json, {delivery: {recipients: []}}.to_json, {delivery: {recipients: [{}]}}.to_json].each do |body|
+      expect(send_package(body: body)).to(match([200, {'error' => include('code' => 0x8002, 'internal_message' => String)}]))
+    end
     expect(package_sender.packages).to(be_empty)
+  end
+
+  it 'gives errors that the REST client of ascli reports' do
+    request = Net::HTTP::Post.new('/aspera/faspex/send')
+    request['host'] = 'localhost'
+    {creation_failed('Faspex error') => '200', {'code' => 404, 'user_message' => 'Not Found'} => '404'}.each do |body, code|
+      http = instance_double(Net::HTTPResponse, code: code, message: 'Message')
+      expect { Aspera::Rest::ErrorAnalyzer.instance.raise_on_error(request, body, http) }
+        .to(raise_error(Aspera::Rest::CallError, /#{body.dig('error', 'internal_message') || body['user_message']}/))
+    end
   end
 
   describe 'with username and password' do
@@ -110,7 +122,7 @@ RSpec.describe(Aspera::Plugins::Faspex4::GWServlet) do
 
     it 'refuses missing or wrong credentials' do
       [{}, basic('fx4', SecureRandom.hex(32)), basic('other', password), {'Authorization' => "Bearer #{password}"}].each do |headers|
-        expect(send_package(headers: headers)).to(eq([401, {'error' => 'Invalid or missing credentials'}]))
+        expect(send_package(headers: headers)).to(eq([401, {'code' => 401, 'user_message' => 'Unauthorized'}]))
       end
       expect(package_sender.packages).to(be_empty)
     end

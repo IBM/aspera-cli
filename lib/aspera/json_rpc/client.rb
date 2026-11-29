@@ -9,6 +9,7 @@ require_relative '../assert'
 require_relative 'version'
 
 # Error in non-2XX response. Error in 2XX response is raised by the client.
+# JSON-RPC 2.0 error object `{"error":{"code":..,"message":..,"data":..}}`, e.g. IBM Aspera for desktop (`jsonrpsee`)
 Aspera::Rest::ErrorAnalyzer.instance.add_simple_handler(name: 'JSON RPC', path: %w[error message])
 
 module Aspera
