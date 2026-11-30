@@ -1,4 +1,4 @@
-name: Smoke Test
+name: Tests
 
 # Trigger tests only on changes of code, or of files read by the specs and RuboCop (not documentation)
 on:

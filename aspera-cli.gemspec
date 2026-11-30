@@ -28,7 +28,6 @@ Gem::Specification.new do |spec|
     'Usable by AI assistants and AI agents: in a shell (see llms.txt and the agent skill), or through its MCP (Model Context Protocol) server.'
   spec.homepage      = Aspera::Cli::Info::SRC_URL
   spec.license       = 'Apache-2.0'
-  spec.requirements << 'Read the manual for any requirement'
   raise 'RubyGems 2.0 or newer is required' unless spec.respond_to?(:metadata)
   spec.metadata['allowed_push_host'] = 'https://rubygems.org' # push only to rubygems.org
   spec.metadata['homepage_uri']      = spec.homepage
@@ -39,7 +38,7 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
   spec.bindir        = 'bin'
   # list git files from specified location in root folder of project (this gemspec is in project root folder)
-  files = Dir.chdir(File.dirname(gemspec_file)) { %x(git ls-files -z lib bin examples skills *.md LICENSE llms.txt docs/README.md docs/test-mcp-with-ai.md).split("\x0") }
+  files = Dir.chdir(File.dirname(gemspec_file)) { %x(git ls-files -z lib bin skills *.md LICENSE llms.txt docs/README.md docs/test-mcp-with-ai.md).split("\x0") }
   # development files of plugin bundles (specs, fixtures, tests, manual section) stay in the repository
   dev_patterns = %w[lib/aspera/plugins/*/spec/**/* lib/aspera/plugins/*/manual.erb.md]
   spec.files = files.reject { |file| dev_patterns.any? { |pattern| File.fnmatch?(pattern, file, File::FNM_PATHNAME) } }
