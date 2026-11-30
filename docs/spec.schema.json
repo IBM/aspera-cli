@@ -253,19 +253,17 @@
       "x-cli-option": "--keepalive"
     },
     "lock_min_rate": {
-      "$comment": "TODO: Remove ?",
-      "description": "n/a",
+      "description": "If `true`, the user cannot change the minimum rate during the transfer. Name used by Connect and by the Node API: `transferd` uses `lock_min_rate_kbps`.",
       "type": "boolean",
       "x-agents": [
         "connect"
       ]
     },
     "lock_min_rate_kbps": {
-      "description": "If `true`, lock the minimum transfer rate to the value set for min_rate_kbps.\nIf `false`, users can adjust the transfer rate up to the value set for target_rate_cap_kbps.",
+      "description": "If `true`, lock the minimum transfer rate to the value set for min_rate_kbps.\nIf `false`, users can adjust the transfer rate up to the value set for target_rate_cap_kbps. Connect uses `lock_min_rate`.",
       "type": "boolean",
       "x-agents": [
-        "transferd",
-        "connect"
+        "transferd"
       ]
     },
     "lock_rate_policy": {
@@ -277,19 +275,17 @@
       ]
     },
     "lock_target_rate": {
-      "$comment": "TODO: Remove ?",
-      "description": "n/a",
+      "description": "If `true`, the user cannot change the target rate during the transfer. Name used by Connect and by the Node API: `transferd` uses `lock_target_rate_kbps`.",
       "type": "boolean",
       "x-agents": [
         "connect"
       ]
     },
     "lock_target_rate_kbps": {
-      "description": "If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.\nIf `false`, users can adjust the transfer rate up to the value set for `target_rate_cap_kbps`.",
+      "description": "If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.\nIf `false`, users can adjust the transfer rate up to the value set for `target_rate_cap_kbps`. Connect uses `lock_target_rate`.",
       "type": "boolean",
       "x-agents": [
-        "transferd",
-        "connect"
+        "transferd"
       ]
     },
     "min_rate_cap_kbps": {
@@ -793,9 +789,8 @@
       "x-cli-option": "-l"
     },
     "target_rate_percentage": {
-      "$comment": "TODO: Remove ?",
-      "description": "n/a",
-      "type": "string",
+      "description": "Returned by the Node API (`files/download_setup` and `files/upload_setup`): the value given in the request. Not used by the transfer agents.",
+      "type": "integer",
       "x-agents": []
     },
     "title": {

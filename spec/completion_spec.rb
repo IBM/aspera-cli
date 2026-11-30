@@ -77,19 +77,19 @@ module Aspera
 
         it 'proposes plugin names before options at root' do
           results = run_words
-          expect(results).to(include('config', 'server', 'node', '--interactive', '--format', '--help'))
-          expect(results).not_to(include('--ssh-keys'))
+          expect(results).to(include('config', 'server', 'node', '--interactive=', '--format=', '--help'))
+          expect(results).not_to(include('--ssh-keys='))
           plugin_idx = results.index('config')
-          option_idx = results.index('--interactive')
+          option_idx = results.index('--interactive=')
           expect(plugin_idx).to(be < option_idx)
         end
 
         it 'proposes sub-commands before plugin options for a plugin' do
           results = run_words('server')
-          expect(results).to(include('ls', 'upload', 'download', '--url', '--username', '--password', '--ssh-keys'))
-          expect(results).not_to(include('--clean-temp'))
+          expect(results).to(include('ls', 'upload', 'download', '--url=', '--username=', '--password=', '--ssh-keys='))
+          expect(results).not_to(include('--clean-temp='))
           cmd_idx = results.index('ls')
-          option_idx = results.index('--url')
+          option_idx = results.index('--url=')
           expect(cmd_idx).to(be < option_idx)
         end
 
@@ -151,7 +151,13 @@ module Aspera
         end
 
         it 'does not propose deprecated options' do
-          expect(run_words).not_to(include('--display', '--output', '--table-style', '--flat-hash'))
+          expect(run_words).not_to(include('--display=', '--output=', '--table-style=', '--flat-hash='))
+        end
+
+        it 'proposes an option that takes a value with =, a flag without' do
+          results = run_words
+          expect(results).to(include('--format=', '--ts=', '--help', '--version', '--show-config'))
+          expect(results).not_to(include('--format', '--help='))
         end
 
         it 'proposes nothing after an unknown word' do
@@ -184,7 +190,7 @@ module Aspera
 
         it 'proposes all options for a word at cursor starting with a dash' do
           words = run_candidates('server', 'ls', '-')[0..-2].map { |l| l.split("\t").first }
-          expect(words).to(include('--url', '--username', '--format'))
+          expect(words).to(include('--url=', '--username=', '--format=', '--help'))
           expect(words).to(all(start_with('--')))
         end
 
@@ -324,6 +330,11 @@ module Aspera
           expect(complete_bash(bash, 'ascli serv br', %w[ascli serv br])).to(eq(['browse']))
         end
 
+        it 'completes the name of an option that takes a value with =' do
+          expect(complete_bash(bash, 'ascli --form', %w[ascli --form])).to(eq(['--format=']))
+          expect(complete_bash(bash, 'ascli --hel', %w[ascli --hel])).to(eq(['--help']))
+        end
+
         it 'completes the value of an option, with words split on = and :' do
           expect(complete_bash(bash, 'ascli --format=js', %w[ascli --format = js])).to(eq(%w[json jsonpp]))
           expect(complete_bash(bash, 'ascli server --url=https://h:443 l', %w[ascli server --url = https : //h : 443 l])).to(eq(%w[logs ls]))
@@ -362,7 +373,7 @@ module Aspera
           # Activated as documented, then one line of completions per command line, with the cursor at the end, without descriptions
           script = <<~FISH
             ascli config completion fish | source
-            for line in 'ascli serv' 'ascli --format=js' 'ascli --ts=@js' 'ascli --private-key=@file:READ' 'ascli --temp=li'
+            for line in 'ascli serv' 'ascli --form' 'ascli --format=js' 'ascli --ts=@js' 'ascli --private-key=@file:READ' 'ascli --temp=li'
                 # `string join` fails when given a single word
                 complete --do-complete "$line" | string replace -r '\\t.*' '' | string join ' '; or true
             end
@@ -370,7 +381,7 @@ module Aspera
           with_ascli_in_path do |env|
             output, status = Open3.capture2e(env, fish, '--no-config', '-c', script, chdir: source_root)
             expect(status).to(be_success, output)
-            expect(output.lines.map(&:chomp)).to(eq(['server', '--format=json --format=jsonpp', '--ts=@json:', '--private-key=@file:README.md', '--temp=lib/']))
+            expect(output.lines.map(&:chomp)).to(eq(['server', '--format=', '--format=json --format=jsonpp', '--ts=@json:', '--private-key=@file:README.md', '--temp=lib/']))
           end
         end
       end

@@ -317,12 +317,13 @@ module Aspera
       end
 
       # @param names [Array<Symbol>] names of declared options
-      # @return [Array<Array(String, String)>] command line names of options, except deprecated ones, and their description
+      # @return [Array<Array(String, String)>] command line names of options, except deprecated ones, and their description.
+      #   An option that takes a value is followed by `=`: the shell adds no space after it, as after a key of a structure (e.g. `--format=`)
       def completion_options(names)
         names.filter_map do |name|
           option = options.declared_options[name]
           next if option.nil? || option.deprecation
-          [Parser.option_name_to_line(name), completion_description(option.description)]
+          ["#{Parser.option_name_to_line(name)}#{CommandLine::Option::VALUE_SEP unless option.flag?}", completion_description(option.description)]
         end
       end
 

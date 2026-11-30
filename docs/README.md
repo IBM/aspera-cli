@@ -3635,10 +3635,10 @@ In PowerShell, the words proposed are kept for the session, so only the first `T
 Once active, press `Tab` to complete:
 
 ```bash
-ascli <Tab>                            # plugins and global options: aoc, server, node, ..., --format, ...
-ascli server <Tab>                     # sub-commands and options of plugin: upload, download, ls, ..., --url, ...
+ascli <Tab>                            # plugins and global options: aoc, server, node, ..., --format=, --help, ...
+ascli server <Tab>                     # sub-commands and options of plugin: upload, download, ls, ..., --url=, ...
 ascli aoc admin <Tab>                  # sub-commands at any depth: user, node, ...
-ascli server ls --u<Tab>               # options, after any command: --url, --username, ...
+ascli server ls --u<Tab>               # options, after any command: --url=, --username=, ...
 ascli --format=<Tab>                   # values of option: --format=json, --format=table, ...
 ascli --ts.<Tab>                       # keys of option, from its schema: --ts.direction=, --ts.target_rate_kbps=, ...
 ascli --out.t<Tab>                     # a sub-structure is followed by a dot: --out.table.
@@ -3661,7 +3661,8 @@ ascli aoc packages send @: archived=<Tab> # values of key: archived=true, archiv
 ascli aoc packages send @: name=x <Tab> # end marker of structure built with @: END, and the other keys
 ```
 
-No space is inserted after a word that continues: `key=`, `key.`, `@file:`, or a folder (Bash 4 and later).
+No space is inserted after a word that continues: an option that takes a value (`--format=`, a flag such as `--help` is followed by a space), `key=`, `key.`, `@file:`, or a folder (Bash 4 and later).
+The value of an option can also be given in the next word: `--format <Tab>` lists the values.
 Zsh, Fish and PowerShell also display the description of commands, options, keys and extended value modifiers.
 In PowerShell, a word starting with `@` is inserted with quotes (e.g. `'@file:README.md'`), as required by PowerShell.
 Zsh lists options once `-` is typed (zsh style `prefix-needed`).
@@ -5855,11 +5856,11 @@ Values are given in the form described here, whatever the agent: `ascli` convert
 | `https_fallback_port` | `Integer` | Specifies HTTPS port when cipher is used.<br/>(`-t {integer}`) |
 | `icos` | `Hash` | Configuration parameters for IBM Cloud Object Storage (ICOS).<br/>(T) |
 | `keepalive` | `Bool` | The session is running in persistent session mode.<br/>(A, T)<br/>(`--keepalive`) |
-| `lock_min_rate` | `Bool` | n/a<br/>(C) |
-| `lock_min_rate_kbps` | `Bool` | If `true`, lock the minimum transfer rate to the value set for min_rate_kbps.<br/>If `false`, users can adjust the transfer rate up to the value set for target_rate_cap_kbps.<br/>(C, T) |
+| `lock_min_rate` | `Bool` | If `true`, the user cannot change the minimum rate during the transfer. Name used by Connect and by the Node API: `transferd` uses `lock_min_rate_kbps`.<br/>(C) |
+| `lock_min_rate_kbps` | `Bool` | If `true`, lock the minimum transfer rate to the value set for min_rate_kbps.<br/>If `false`, users can adjust the transfer rate up to the value set for target_rate_cap_kbps. Connect uses `lock_min_rate`.<br/>(T) |
 | `lock_rate_policy` | `Bool` | If `true`, lock the rate policy to the default value.<br/>(C, T) |
-| `lock_target_rate` | `Bool` | n/a<br/>(C) |
-| `lock_target_rate_kbps` | `Bool` | If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.<br/>If `false`, users can adjust the transfer rate up to the value set for `target_rate_cap_kbps`.<br/>(C, T) |
+| `lock_target_rate` | `Bool` | If `true`, the user cannot change the target rate during the transfer. Name used by Connect and by the Node API: `transferd` uses `lock_target_rate_kbps`.<br/>(C) |
+| `lock_target_rate_kbps` | `Bool` | If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.<br/>If `false`, users can adjust the transfer rate up to the value set for `target_rate_cap_kbps`. Connect uses `lock_target_rate`.<br/>(T) |
 | `min_rate_cap_kbps` | `Integer` | The highest minimum rate that an incoming transfer can request, in kilobits per second.<br/>Client minimum rate requests that exceed the minimum rate cap are ignored.<br/>The default value of unlimited applies no cap to the minimum rate. (Default: 0)<br/>(C, T) |
 | `min_rate_kbps` | `Integer` | Set the minimum transfer rate in kilobits per second.<br/>Default: `0`.<br/>(`-m {integer}`) |
 | `move_after_transfer` | `String` | Move source files to the specified `archive-dir` directory after they are transferred correctly.<br/>Available as of 3.8.0. Details in `ascp` manual.<br/>Requires write permissions on the source.<br/>If `src_base` is specified, files are moved to `archive-dir`/`path-relative-to-srcbase`.<br/>`archive-dir` must be in the same file system (or cloud storage account) as the source files being transferred.<br/>`archive-dir` is subject to the same docroot restrictions as source files.<br/>`move_after_transfer` and `remove_after_transfer` are mutually exclusive options.<br/>After files have been moved to the archive, the original source directory structure is left in place. Empty directories are not saved to `archive-dir`. To remove empty source directories after a successful move operation, also set `remove_empty_directories` to `true`. When using `remove_empty_directories`, empty directory removal examination starts at the `srcbase` and proceeds down any subdirectories. If no `srcbase` is used and a file path (as opposed to a directory path) is specified, then only the immediate parent directory is examined and removed if it is empty following the move of the source file.<br/>(A, N, T)<br/>(`--move-after-transfer={string}`) |

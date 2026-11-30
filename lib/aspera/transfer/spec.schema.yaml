@@ -232,8 +232,9 @@ properties:
     x-agents:
       - transferd
   lock_min_rate:
-    $comment: "TODO: Remove ?"
-    description: "n/a"
+    description: >-
+      If `true`, the user cannot change the minimum rate during the transfer.
+      Name used by Connect and by the Node API: `transferd` uses `lock_min_rate_kbps`.
     type: boolean
     x-agents:
       - connect
@@ -242,10 +243,10 @@ properties:
       If `true`, lock the minimum transfer rate to the value set for min_rate_kbps.
 
       If `false`, users can adjust the transfer rate up to the value set for target_rate_cap_kbps.
+      Connect uses `lock_min_rate`.
     type: boolean
     x-agents:
       - transferd
-      - connect
   lock_rate_policy:
     description: If `true`, lock the rate policy to the default value.
     type: boolean
@@ -253,8 +254,9 @@ properties:
       - transferd
       - connect
   lock_target_rate:
-    $comment: "TODO: Remove ?"
-    description: "n/a"
+    description: >-
+      If `true`, the user cannot change the target rate during the transfer.
+      Name used by Connect and by the Node API: `transferd` uses `lock_target_rate_kbps`.
     type: boolean
     x-agents:
       - connect
@@ -263,10 +265,10 @@ properties:
       If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.
 
       If `false`, users can adjust the transfer rate up to the value set for `target_rate_cap_kbps`.
+      Connect uses `lock_target_rate`.
     type: boolean
     x-agents:
       - transferd
-      - connect
   min_rate_cap_kbps:
     description: >-
       The highest minimum rate that an incoming transfer can request, in kilobits per second.
@@ -857,9 +859,10 @@ properties:
     type: string
     x-cli-option: --check-sshfp
   target_rate_percentage:
-    $comment: "TODO: Remove ?"
-    description: "n/a"
-    type: string
+    description: >-
+      Returned by the Node API (`files/download_setup` and `files/upload_setup`): the value given in the request.
+      Not used by the transfer agents.
+    type: integer
     x-agents: []
   rate_policy_allowed:
     description: Specifies most aggressive rate policy that is allowed.
