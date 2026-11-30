@@ -551,14 +551,15 @@ module Aspera
         rows = []
         current_group = nil
         @registry.options.each do |sym, opt|
+          # deprecated options are still accepted (with a warning), but not advertised
+          next if opt.deprecation
           if opt.group != current_group
             current_group = opt.group
             rows << [{value: "OPTIONS: #{current_group}", colspan: 2}]
           end
           short_part = opt.short ? "-#{opt.short}, " : '    '
           flag = "#{short_part}#{symbol_to_option(sym, option_display_value(opt))}"
-          desc = opt.deprecation ? "#{opt.description} (#{opt.deprecation})" : opt.description
-          rows << [flag, desc]
+          rows << [flag, opt.description]
         end
         table = Terminal::Table.new(rows: rows, style: {border: HELP_BORDER, padding_left: 0, padding_right: 2})
         banner.nil? ? table.to_s : "#{banner}\n#{table}"

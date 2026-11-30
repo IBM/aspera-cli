@@ -6758,16 +6758,9 @@ OPTIONS: global
     --interactive=yes|no           Use interactive input of missing params
     --ask-options=yes|no           Ask even optional options
     --out=HASH                     Output rendering options (dot-notation: format, level, file, fields, select, query, table[.pivot], flat, secrets, colors, utf8, img)
-    --display=info|data|error      Output only some information (deprecated after 4.27.0: use --out.level)
     --format=ENUM                  Output format (also: --out.format)
-    --output=VALUE                 Destination for results (deprecated after 4.27.0: use --out.file)
     --fields=LIST                  Comma separated list of: fields, or ALL, or DEF (also: --out.fields)
     --select=HASH                  Select only some items in lists: column, value (also: --out.select)
-    --table-style=HASH             (Table) Display style (deprecated after 4.27.0: use --out.table)
-    --flat-hash=yes|no             (Table) Display deep values as additional keys (deprecated after 4.27.0: use --out.flat)
-    --multi-single=no|yes|single   (Table) Control how object list is displayed as single table, or multiple objects (deprecated after 4.27.0: use --out.table.pivot)
-    --show-secrets=yes|no          Show secrets on command output (deprecated after 4.27.0: use --out.secrets)
-    --image=HASH                   Options for displaying images and thumbnails in the terminal (deprecated after 4.27.0: use --out.img)
 -h, --help                         Show this message
     --show-config                  Display parameters used for the provided action
 -v, --version                      Display version
@@ -6783,8 +6776,6 @@ OPTIONS: global
     --dry-run=yes|no               Do not perform changes, only show what would be done
     --log-secrets=yes|no           Show passwords in logs
     --temp=HASH                    Temporary files (dot-notation: folder, clean, expiry)
-    --clean-temp=yes|no            Cleanup temporary files on exit (deprecated after 4.27.5: use --temp.clean)
-    --temp-folder=VALUE            Temporary folder (deprecated after 4.27.5: use --temp.folder)
     --pid-file=VALUE               Write process identifier to file, delete on exit
     --parser=none|json|ruby|yaml   Default parser for structured parameters and options
     --home=VALUE                   Home folder for tool
@@ -6824,7 +6815,6 @@ OPTIONS: global
     --sources=VALUE                How list of transferred files is provided (@args,@ts,Array)
     --src-type=list|pair           Type of file list
     --transfer=HASH                Transfer agent type, or agent parameters with optional agent key
-    --transfer-info=HASH           Parameters for transfer agent (deprecated after 4.26.2: use --transfer instead)
 
 PLUGINS
     alee            Aspera License Entitlement Engine

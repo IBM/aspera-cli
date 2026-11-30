@@ -797,10 +797,15 @@ module Aspera
           expect(help).to(include('--str-opt=VALUE'))
         end
 
-        it 'displays the deprecation with its version' do
-          opts = build_parser([])
+        it 'does not list deprecated options, which are still accepted' do
+          opts = build_parser(['--old-opt=1'])
+          opts.declare(:new_opt, description: 'New option')
           opts.declare(:old_opt, description: 'Old option', deprecation: {last: '4.27.0', message: 'use --new-opt'})
-          expect(opts.help_text).to(include('Old option (deprecated after 4.27.0: use --new-opt)'))
+          help = opts.help_text
+          expect(help).to(include('--new-opt'))
+          expect(help).not_to(include('--old-opt'))
+          expect(help).not_to(include('deprecated'))
+          expect(opts.get_option(:old_opt)).to(eq('1'))
         end
       end
 
