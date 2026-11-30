@@ -4677,7 +4677,9 @@ ascli aoc admin package list --http-options=@json:'{"read_timeout":10.0}'
 ```
 
 With a server whose token and refresh token expire at the same time (e.g. Shares: 24 hours), `token_refresh_max_age` refreshes the token before its refresh token expires.
-A command run more often than this duration (e.g. scheduled every 12 hours) keeps the session alive without a new login:
+A command executed between this age and the expiration refreshes the token: the session lasts, without a new login, as long as no more than the lifetime minus `token_refresh_max_age` passes between two commands.
+A higher value shortens this interval: a value equal to or greater than the lifetime refreshes the token too late.
+For example, with Shares, a command at least every 12 hours keeps the session alive:
 
 ```shell
 ascli shares files browse / --http-options.token_refresh_max_age=12h
@@ -11284,7 +11286,8 @@ Option `ui.web_auth` selects how the result of the login is received (see [Web l
 
 The token is saved, and renewed with its refresh token: the browser is opened again only if this fails.
 Shares gives a token and a refresh token that both expire after 24 hours: then a new login is needed, unless the token is refreshed before (see `token_refresh_max_age` in [HTTP socket parameters](#http-socket-parameters)).
-For example, with `--http-options.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as a command is executed at least once a day.
+For example, with `--http-options.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as no more than 12 hours pass between two commands (24 hours minus `token_refresh_max_age`).
+A higher value shortens this interval: with `24h` or more, the token is refreshed too late, when the refresh token has already expired.
 The patch [`docs/shares/zz_oauth2_token_lifetimes.rb`](shares/zz_oauth2_token_lifetimes.rb) of the GitHub repository gives different lifetimes: 1 hour for the token, and 15 days for the refresh token, from the login or the last refresh (values set in the file).
 `ascli` then refreshes the token when it expires: the session lasts as long as a command is executed at least once every 15 days, without `token_refresh_max_age`.
 This patch is installed and removed like the patch below. It applies to all the OAuth clients of Shares: a client that does not refresh its token logs in again after 1 hour.

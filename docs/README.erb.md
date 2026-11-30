@@ -4386,7 +4386,9 @@ Example:
 ```
 
 With a server whose token and refresh token expire at the same time (e.g. Shares: 24 hours), `token_refresh_max_age` refreshes the token before its refresh token expires.
-A command run more often than this duration (e.g. scheduled every 12 hours) keeps the session alive without a new login:
+A command executed between this age and the expiration refreshes the token: the session lasts, without a new login, as long as no more than the lifetime minus `token_refresh_max_age` passes between two commands.
+A higher value shortens this interval: a value equal to or greater than the lifetime refreshes the token too late.
+For example, with Shares, a command at least every 12 hours keeps the session alive:
 
 ```shell
 <%=cmd%> shares files browse / --http-options.token_refresh_max_age=12h
