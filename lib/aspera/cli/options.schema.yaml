@@ -824,9 +824,10 @@ components:
           default: table
         level:
           type: string
-          description: Output verbosity level (which information to display).
+          description: >-
+            Output verbosity level (which information to display).
+            Default is `info` with format `table`, else `data`.
           enum: [info, data, error]
-          default: data
         file:
           type: string
           x-cli-complete: file

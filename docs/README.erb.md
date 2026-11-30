@@ -2325,6 +2325,9 @@ The option `--out.level` controls the level of output:
 - `data` displays `data` and `error` messages
 - `error` displays only error messages
 
+The default depends on the output format: `info` with format `table` (the default format), `data` with the other formats.
+A level set explicitly is kept, whatever the order of `--out.level` and `--format` on the command line.
+
 #### Option: `--out.secrets`: Hide or show secrets in results
 
 - If value is `no` (default), then secrets are redacted from command results: replaced with `🔑`, or `***` if the terminal does not support Unicode (see [`--out.utf8`](#terminal-rendering-colors-and-utf-8)).
