@@ -28,6 +28,7 @@
 #
 # The token is a regular Oauth2Token (same as POST /auth/oauth2/token): it works as "Authorization: Bearer"
 # on /api/v1 and /node_api and can be renewed with grant_type=refresh_token.
+# Its lifetimes are those of Shares (24 hours), or those of zz_oauth2_token_lifetimes.rb if installed.
 # Any other RelayState, including other "aspera://..." values (login_token), keeps its existing behavior.
 module SamlCliRelayState
   # http only, explicit port mandatory (URI#port would default to 80), no userinfo, no fragment
@@ -72,7 +73,7 @@ module SamlCliRelayState
       %w[access_token refresh_token expires_in token_type].include?(k)
     end
     query.concat([%w[token_type bearer], ['access_token', token.access_token],
-                  ['refresh_token', token.refresh_token], ['expires_in', Oauth2Token::EXPIRATION_WINDOW.to_i.to_s]])
+                  ['refresh_token', token.refresh_token], ['expires_in', token.as_json[:expires_in].to_i.to_s]])
     uri.query = URI.encode_www_form(query)
     redirect_to uri.to_s, allow_other_host: true
   end
@@ -156,13 +157,15 @@ module SamlCliRelayState
     HTML
   end
 
-  # Shares has no constant for the validity of the refresh token: Oauth2Token.replacement_token_for accepts it for `1.day` (literal),
-  # equal to Oauth2Token::EXPIRATION_WINDOW (access token), both counted from the creation of the token.
-  # So the user logs in again after this duration, unless ascli refreshes the token before.
-  # @return [String] Validity of the token obtained with the code, e.g. "24 hours"
+  # Validity of the refresh token, counted from the creation of the token: the user logs in again after this duration,
+  # unless ascli refreshes the token before.
+  # Given by zz_oauth2_token_lifetimes.rb if installed. Else Shares has no constant for it: Oauth2Token.replacement_token_for
+  # accepts it for `1.day` (literal), equal to Oauth2Token::EXPIRATION_WINDOW (access token).
+  # @return [String] Validity of the token obtained with the code, e.g. "24 hours" or "15 days"
   def session_validity
-    hours = Oauth2Token::EXPIRATION_WINDOW.in_hours
-    "#{format('%g', hours)} #{'hour'.pluralize(hours)}"
+    lifetime = Oauth2Token.respond_to?(:refresh_token_lifetime) ? Oauth2Token.refresh_token_lifetime : Oauth2Token::EXPIRATION_WINDOW
+    value, unit = lifetime > 2.days ? [lifetime.in_days, 'day'] : [lifetime.in_hours, 'hour']
+    "#{format('%g', value)} #{unit.pluralize(value)}"
   end
 
   # @return [Array(Symbol, String), nil] [:loopback, url] or [:code, state], or nil for any other RelayState.

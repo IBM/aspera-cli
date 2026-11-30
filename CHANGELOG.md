@@ -10,6 +10,7 @@ Released: [Place date of release here]
 * Options `url`, `username` and `password`: the description in `--help` and `config options` fits each plugin (e.g. `https://node.example.com:9092` for `node`, `https://<ORG>.ibmaspera.com` for `aoc`). External plugins can give their own with `describe_option`.
 * `-h` does not list deprecated options (e.g. `--display`, `--output`, `--table-style`, `--flat-hash`, `--multi-single`, `--show-secrets`, `--image`): they are still accepted, with their deprecation warning. `config options <PLUGIN>` still lists them, with their replacement.
 * New option `lock` (`--lock=help` shows its schema): `--lock.port` replaces `lock_port` (deprecated, still accepted, also in presets), and `--lock.file` locks a file with the lock of the operating system, which works across containers that share a volume (`lock.port` does not). See the manual, section "Option: `lock`".
+* `shares`: new patch of Shares `docs/shares/zz_oauth2_token_lifetimes.rb`: the token expires after 1 hour and the refresh token after 15 days from the login or the last refresh (with Shares, both expire after 24 hours), so the session of `--auth=web` lasts as long as a command is executed at least once every 15 days. With this patch, the page of the patch `docs/shares/zz_saml_cli_relay_state.rb` tells this validity. See the manual.
 * Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
 
 ### Issues Fixed
