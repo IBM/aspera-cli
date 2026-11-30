@@ -73,6 +73,39 @@ RSpec.describe('config agents jobs') do
     expect(stderr).to(include('Unknown job_id: bad-job'))
   end
 
+  describe 'delete' do
+    # Jobs not ended: `cleanup` keeps them
+    let(:jobs) do
+      %w[job1 job2].map do |job_id|
+        {'job_id' => job_id, 'agent_type' => 'direct', 'transfer_id' => 'tid', 'status' => 'running', 'bytes_transferred' => 0, 'started_at' => '2026-11-23T10:00:00Z'}
+      end
+    end
+
+    # @return [Array<String>] identifiers of the jobs left in the store after the command
+    def jobs_left(*args)
+      Dir.mktmpdir do |home|
+        store = Aspera::Plugins::Xfer::AsyncTransferStore.new(Aspera::PersistencyFolder.new(File.join(home, 'persist_store')))
+        jobs.each { |job| store.write(job['job_id'], job) }
+        cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Aspera::Cli::Info::CMD_NAME), *args, '--version-check-days=0']
+        stdout, stderr, status = Open3.capture3({'ASCLI_HOME' => home}, *cmd)
+        expect(status.exitstatus).to(eq(0), stderr)
+        expect(stdout).to(include('Deleted'))
+        Aspera::Plugins::Xfer::AsyncTransferStore.new(Aspera::PersistencyFolder.new(File.join(home, 'persist_store'))).list.map { |job| job['job_id'] }.sort
+      end
+    end
+
+    it 'removes a job whatever its status, that cleanup keeps' do
+      expect(jobs_left('config', 'agents', 'jobs', 'cleanup')).to(eq(%w[job1 job2]))
+      expect(jobs_left('config', 'agents', 'jobs', 'delete', 'job1')).to(eq(%w[job2]))
+    end
+
+    it 'refuses an unknown job' do
+      _stdout, stderr, status = run_cli('config', 'agents', 'jobs', 'delete', 'bad-job')
+      expect(status.exitstatus).not_to(eq(0))
+      expect(stderr).to(include('Unknown job_id: bad-job'))
+    end
+  end
+
   describe 'deprecated config transfer' do
     it 'still lists jobs, with a deprecation warning' do
       stdout, stderr, status = run_cli('config', 'transfer', 'list', '--format=json')

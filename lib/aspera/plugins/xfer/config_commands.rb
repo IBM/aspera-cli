@@ -76,6 +76,8 @@ module Aspera
                 command :status,  description: 'Show status of an async transfer job',
                   arguments: [{name: :job_id, complete: :transfer_job}]
                 command :cleanup, description: 'Remove completed/failed/cancelled transfer entries'
+                command :delete,  description: 'Remove the entry of a job, whatever its status (the transfer is not cancelled)',
+                  arguments: [{name: :job_id, complete: :transfer_job}]
               end
               command :transfer, description: "Manage asynchronous transfers (#{Cli::Deprecation.new(last: Cli::Plugins::Config::DEPRECATED_LAST, message: 'use agents jobs')})",
                 setup: :deprecated_transfer_setup, mount: {plugin: self, at: %i[agents jobs], instance: :itself}

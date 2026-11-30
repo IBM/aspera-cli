@@ -37,6 +37,7 @@ mcp: |-
   set --transfer.agent=node, or --transfer.agent=transferd with --transfer.url=<remote daemon>.
   An agent that runs on this host (direct, connect, desktop, httpgw, a local transferd daemon) is refused.
   Transfers are asynchronous: the command returns a job_id immediately — never retry it.
-    monitor → ["config", "transfer", "status", "<job_id>"]
-    list    → ["config", "transfer", "list"]
-    cleanup → ["config", "transfer", "cleanup"]
+    monitor → ["config", "agents", "jobs", "status", "<job_id>"]
+    list    → ["config", "agents", "jobs", "list"]
+    cleanup → ["config", "agents", "jobs", "cleanup"]
+    delete  → ["config", "agents", "jobs", "delete", "<job_id>"] (a job that never ends, e.g. its agent is gone)

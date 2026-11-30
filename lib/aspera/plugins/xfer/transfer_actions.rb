@@ -12,10 +12,11 @@ module Aspera
   module Plugins
     module Xfer
       # Mounted on plugin config (manifest `mounts`): async transfer management actions.
-      # Exposes three sub-commands under `config agents jobs` (`config transfer` is a deprecated alias):
+      # Exposes four sub-commands under `config agents jobs` (`config transfer` is a deprecated alias):
       #   status  <job_id>        Re-query a running/completed transfer
       #   list                    List all persisted async transfer entries (jobs not ended are re-queried)
       #   cleanup                 Remove completed/failed/cancelled entries
+      #   delete  <job_id>        Remove an entry, whatever its status (e.g. agent gone)
       #
       # Architecture:
       #   - remote-daemon agents (desktop, node, connect, transferd): transfer_id + agent_params
@@ -74,6 +75,16 @@ module Aspera
             e['job_id']
           end
           Cli::Result::Status.new("Deleted #{deleted.size} completed transfer(s)#{": #{deleted.join(', ')}" unless deleted.empty?}")
+        end
+
+        # Delete the entry of a job, whatever its status: e.g. a job that can never end, because its agent is gone.
+        # The transfer is not cancelled.
+        # @param job_id [String] UUID returned at submission time
+        def action_agents_jobs_delete(job_id:, **)
+          store = async_transfer_store
+          Aspera.assert(!store.read(job_id).nil?, type: Cli::BadArgument) { "Unknown job_id: #{job_id}" }
+          store.delete(job_id)
+          Cli::Result::Status.new("Deleted job #{job_id}")
         end
 
         private

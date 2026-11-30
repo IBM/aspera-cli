@@ -4986,10 +4986,13 @@ ascli config agents jobs list
 
 # Remove completed/failed entries
 ascli config agents jobs cleanup
+
+# Remove the entry of a job, whatever its status (the transfer is not cancelled)
+ascli config agents jobs delete <job_id>
 ```
 
 > [!NOTE]
-> `config transfer` (`list`, `status`, `cleanup`) is deprecated after 4.28.0: use `config agents jobs`. It still works, with a warning.
+> `config transfer` (`list`, `status`, `cleanup`, `delete`) is deprecated after 4.28.0: use `config agents jobs`. It still works, with a warning.
 
 All transfer agents support asynchronous mode:
 
@@ -5022,6 +5025,7 @@ Parameters of the agent are persisted, except secrets (e.g. `password` of agent 
 `config agents jobs status` and `list` query the agent for the status of the jobs not ended (not `completed`, `failed` or `cancelled`), and save it.
 `list` queries the agents of 10 jobs at a time: an agent that does not answer costs its call timeout (e.g. parameter `timeout` of agent `transferd`) once for 10 jobs.
 When the agent gives no status (e.g. agent not reachable, missing secret), the last saved status is kept: `status` shows it with the `error`, and `list` shows it with a warning.
+A job whose agent is gone (e.g. the daemon of `transferd` was stopped) keeps its last saved status (e.g. `running`) and is never ended: `cleanup` does not remove it, use `config agents jobs delete <job_id>`.
 
 > [!NOTE]
 > **`asynchronous` and MCP** - When `ascli` is used as an MCP server, an AI assistant calling
