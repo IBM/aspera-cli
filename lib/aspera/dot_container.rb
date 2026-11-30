@@ -60,41 +60,42 @@ module Aspera
     end
 
     # Convert nested Hash/Array container to dotted-path Hash
+    # A `nil` value is kept (displayed as `<null>`), an empty `Hash` or `Array` is kept as is.
     # @return [Hash] Dotted-path Hash
     def to_dotted
       result = {}
       until @stack.empty?
         # path: Array, current: Array or Hash or other
         path, current = @stack.pop
-        to_insert = nil
+        key = path.join(SEPARATOR)
         # empty things are left intact
         if current.respond_to?(:empty?) && current.empty?
-          to_insert = current
-        else
-          case current
-          when Hash
-            add_elements(path, current)
-          when Array
-            # Array has no nested structures: list of Strings
-            if current.none? { |i| i.is_a?(Array) || i.is_a?(Hash) }
-              to_insert = current.map(&:to_s)
-            # Array of Hashes with only 'name' keys: list of Strings
-            elsif current.all? { |i| i.is_a?(Hash) && i.keys == ['name'] }
-              to_insert = current.map { |i| i['name'] }
-            # Array of Hashes with only 'name' and 'value' keys: Hash of key/values
-            elsif current.all? { |i| i.is_a?(Hash) && i.key?('name') && i.key?('value') && i.length <= 3 }
-              # if there is an extra key, other than 'name' and 'value', insert that key as is
-              add_elements(path, current.flat_map { |h| h.except('name', 'value').to_a })
-              # Insert name/value pairs as Hash
-              add_elements(path, current.to_h { |h| h.values_at('name', 'value') })
-            else
-              add_elements(path, current.each_with_index.map { |v, i| [i, v] })
-            end
-          else
-            to_insert = current
-          end
+          result[key] = current
+          next
         end
-        result[path.join(SEPARATOR)] = to_insert unless to_insert.nil?
+        case current
+        when Hash
+          add_elements(path, current)
+        when Array
+          # Array has no nested structures: list of Strings
+          if current.none? { |i| i.is_a?(Array) || i.is_a?(Hash) }
+            result[key] = current.map(&:to_s)
+          # Array of Hashes with only 'name' keys: list of Strings
+          elsif current.all? { |i| i.is_a?(Hash) && i.keys == ['name'] }
+            result[key] = current.map { |i| i['name'] }
+          # Array of Hashes with only 'name' and 'value' keys: Hash of key/values
+          elsif current.all? { |i| i.is_a?(Hash) && i.key?('name') && i.key?('value') && i.length <= 3 }
+            # if there is an extra key, other than 'name' and 'value', insert that key as is
+            add_elements(path, current.flat_map { |h| h.except('name', 'value').to_a })
+            # Insert name/value pairs as Hash
+            add_elements(path, current.to_h { |h| h.values_at('name', 'value') })
+          else
+            add_elements(path, current.each_with_index.map { |v, i| [i, v] })
+          end
+        else
+          # Scalar value, including `nil`
+          result[key] = current
+        end
       end
       result
     end

@@ -49,7 +49,7 @@ module Aspera
       # @return [nil]
       def format(formatter)
         # Apply field filtering once for formats that need it
-        filtered_data = formatter.filter_list_on_fields(@data)
+        filtered_data = formatter.filter_on_fields(@data)
         case formatter.format_type
         when :nagios then Nagios.process(@data)
         when :text   then formatter.display_message(:data, @data.to_s)

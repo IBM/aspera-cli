@@ -2098,11 +2098,15 @@ The `--out.fields` option is a list that can be either a comma-separated list or
 
 Individual elements of the list can be:
 
-- **property**: add property to the current list
+- **property**: add property to the current list, at this position (a property already in the list is moved)
 - `-`**property**: remove property from the current list
-- `DEF`: default list of fields (that is the default, when not set)
-- `ALL`: all fields
+- `DEF`: default list of fields (that is the default, when not set), a property already in the list keeps its position
+- `ALL`: all fields, a property already in the list keeps its position
 - A Ruby `RegEx`: using `@ruby:'/.../'`, or `@re:...` add those matching to the list
+
+The default list of fields (`DEF`) is the one of the command with `--format=table` and `csv`, and all the fields with other formats (`json`, `yaml`...).
+With all formats, the option applies to a list of objects and to a single object.
+If a single field is selected, only its value is displayed (the list of its values for a list of objects).
 
 To display a **property** inside a complex structure (`Hash`, `Array`), use [dot-path](#dot-path-notation) notation, only with `--format=table` or `csv` (see option `--out.flat`).
 With other formats, use a JMESPath multi-select hash with option `--out.query`, for example: `--out.query='[].{name: name, type: directory_user.type}'`.
@@ -2113,6 +2117,7 @@ Examples:
 - `@list:,a,b,c`: `Array` [Extended Value](#extended-value-syntax): same as above
 - `@json:'["a","b","c"]'`: `Array` [Extended Value](#extended-value-syntax): same as above
 - `b,DEF,-a`: default property list, remove `a` and add `b` in first position
+- `DEF,b`: default property list, with `b` moved to the end
 - `@ruby:'/^server/'`: Display all fields whose name begins with `server`
 
 ##### `--out.select` or `--out.query`

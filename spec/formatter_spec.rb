@@ -254,6 +254,55 @@ module Aspera
           expect(JSON.parse(output_of(Result::ObjectList.new(users), '--format=json', '--out.select=@json:{"dir":{"type":"ad"}}'))).to(eq([users.first]))
         end
 
+        it 'displays a null field as <null> in a table, with and without flattening' do
+          Environment.unicode = false
+          [[], %w[--out.flat=no]].each do |argv|
+            single = output_of(Result::SingleObject.new({'ni' => nil, 'x' => 1}), *argv)
+            expect(single).to(match(/ni\s*\|\s*<null>/), argv.join(' '))
+            expect(single).to(match(/x\s*\|\s*1/), argv.join(' '))
+            rows = output_of(Result::ObjectList.new([{'ni' => nil, 'x' => 1}, {'x' => 2}]), *argv).lines.grep(/\d/)
+            expect(rows.first).to(include('<null>'), argv.join(' '))
+            expect(rows.last).not_to(include('<null>'), argv.join(' '))
+          end
+        end
+
+        describe 'option fields' do
+          let(:abc) { {'a' => 1, 'b' => 2, 'c' => 3} }
+
+          # @return [Array<String>] fields computed for a list of one item
+          def fields_of(fields, default = nil)
+            build_formatter(["--fields=#{fields}"]).compute_fields([abc], default)
+          end
+
+          it 'places a field named explicitly at its position, once' do
+            expect(fields_of('b,DEF,-a')).to(eq(%w[b c]))
+            expect(fields_of('DEF,b')).to(eq(%w[a c b]))
+            expect(fields_of('b,ALL')).to(eq(%w[b a c]))
+            expect(fields_of('a,b,a')).to(eq(%w[b a]))
+            expect(fields_of('DEF,-b,b')).to(eq(%w[a c b]))
+          end
+
+          it 'expands DEF with the default fields of the result' do
+            expect(fields_of('DEF,a', %w[c b])).to(eq(%w[c b a]))
+            expect(fields_of('c,DEF', %w[c b])).to(eq(%w[c b]))
+          end
+
+          it 'applies to a single object with structured formats' do
+            object = Result::SingleObject.new(abc)
+            expect(JSON.parse(output_of(object, '--format=json', '--fields=c,a'))).to(eq({'c' => 3, 'a' => 1}))
+            expect(JSON.parse(output_of(object, '--format=json', '--fields=a'))).to(eq(1))
+            expect(YAML.safe_load(output_of(object, '--format=yaml', '--fields=DEF,-b'))).to(eq({'a' => 1, 'c' => 3}))
+            expect(JSON.parse(output_of(object, '--format=json'))).to(eq(abc))
+          end
+
+          it 'takes all fields as DEF of a list with structured formats' do
+            list = Result::ObjectList.new([abc], fields: %w[a])
+            expect(JSON.parse(output_of(list, '--format=json', '--fields=b,DEF'))).to(eq([{'b' => 2, 'a' => 1, 'c' => 3}]))
+            expect(JSON.parse(output_of(list, '--format=json', '--fields=DEF,-a'))).to(eq([{'b' => 2, 'c' => 3}]))
+            expect(JSON.parse(output_of(list, '--format=json', '--fields=a'))).to(eq([1]))
+          end
+        end
+
         it 'shows empty when select matches no item' do
           output = output_of(Result::ObjectList.new(list), '--format=table', '--out.select=@json:{"name":"z"}')
           expect(output).to(include('<empty>'))

@@ -289,6 +289,7 @@ module Aspera
         end
         assignments = others.map do |path, value|
           value = "@json:#{JSON.generate(value)}" if value.is_a?(Array) || value.is_a?(Hash)
+          value = '@none:' if value.nil?
           shell_word("#{path}=#{value}")
         end
         hint = [Info::CMD_NAME, 'config', 'preset', 'set', shell_word(name), '@:', *assignments].join(' ')

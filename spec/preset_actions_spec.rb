@@ -273,6 +273,11 @@ module Aspera
             h = host_with_options({})
             expect(h.send(:set_command_hint, 'p 1', {'ts' => {'source' => "it's"}})).to(eq(%q{ascli config preset set 'p 1' @: 'ts.source=it'\''s'}))
           end
+
+          it 'gives a null value as @none:' do
+            h = host_with_options({})
+            expect(h.send(:set_command_hint, 'p1', {'url' => nil})).to(eq('ascli config preset set p1 @: url=@none:'))
+          end
         end
       end
 

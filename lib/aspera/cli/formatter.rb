@@ -356,9 +356,11 @@ module Aspera
           else Aspera.error_unexpected_value(@options[:fields])
           end
         Aspera.assert_array_all(request, String, type: Cli::BadArgument) { 'option fields' }
+        # Each item: [name, explicit], explicit is false for the fields of `DEF` and `ALL`
+        request = request.map { |i| [i, true] }
         result = []
         until request.empty?
-          item = request.shift
+          item, explicit = request.shift
           removal = false
           if item[0].eql?(FIELDS_LESS)
             removal = true
@@ -367,16 +369,21 @@ module Aspera
           case item
           when SpecialValues::ALL
             # get the list of all column names used in all lines, not just first one, as all lines may have different columns
-            request.unshift(*all_fields(data))
+            request.unshift(*all_fields(data).map { |i| [i, false] })
           when SpecialValues::DEF
             default = all_fields(data).select { |i| default.call(i) } if default.is_a?(Proc)
             default = all_fields(data) if default.nil?
-            request.unshift(*default)
+            request.unshift(*default.map { |i| [i, false] })
           else
             if removal
-              result = result.reject { |i| i.eql?(item) }
-            else
+              result.delete(item)
+            elsif explicit
+              # A field named explicitly is placed at this position, also if already in the list (e.g. `DEF,b` moves `b` to the end)
+              result.delete(item)
               result.push(item)
+            else
+              # A field of `DEF` or `ALL` already in the list keeps its position (e.g. `b,DEF` keeps `b` first)
+              result.push(item) unless result.include?(item)
             end
           end
         end
@@ -384,18 +391,29 @@ module Aspera
         return result
       end
 
-      # filter the list of items on the fields option
-      def filter_list_on_fields(data)
-        # no filter for single element
-        return data unless data.is_a?(Array)
-        # by default, keep all data intact
-        return data if @options[:fields].eql?(SpecialValues::DEF) && [nil, {}].include?(@options[:select])
-        Aspera.assert_array_all(data, Hash) { 'filter or select' }
-        data = filter_columns_on_select(data)
-        return data if @options[:fields].eql?(SpecialValues::DEF)
-        selected_fields = compute_fields(data, @options[:fields])
-        return data.map { |i| i[selected_fields.first] } if selected_fields.length == 1
-        return data.map { |i| i.slice(*selected_fields) }
+      # Filter data on options `select` (list of objects) and `fields` (list of objects, or single object), for formats other than `table` and `csv`.
+      # With these formats, all fields are displayed by default: `DEF` is all the fields.
+      # @param data [Object] Data of the result
+      # @return [Object] Filtered data: with a single field, only its value (single object), or the list of its values (list of objects)
+      def filter_on_fields(data)
+        case data
+        when Hash
+          return data if @options[:fields].eql?(SpecialValues::DEF)
+          selected_fields = compute_fields([data], nil)
+          return data[selected_fields.first] if selected_fields.length == 1
+          data.slice(*selected_fields)
+        when Array
+          # by default, keep all data intact
+          return data if @options[:fields].eql?(SpecialValues::DEF) && [nil, {}].include?(@options[:select])
+          Aspera.assert_array_all(data, Hash) { 'filter or select' }
+          data = filter_columns_on_select(data)
+          return data if @options[:fields].eql?(SpecialValues::DEF)
+          selected_fields = compute_fields(data, nil)
+          return data.map { |i| i[selected_fields.first] } if selected_fields.length == 1
+          data.map { |i| i.slice(*selected_fields) }
+        else
+          data
+        end
       end
 
       # Filter the list of items on the select option
