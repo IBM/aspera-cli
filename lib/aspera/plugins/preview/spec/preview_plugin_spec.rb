@@ -104,6 +104,59 @@ module Aspera
           end
         end
 
+        describe 'scan: previews of deleted files' do
+          let(:events) { [] }
+          # @param id [String] file id
+          # @return [Rest::CallError] error of the Node API for a file that does not exist
+          def not_found(id) = Rest::CallError.new(messages: ["HTTP 404 #{id}"], response: instance_double(Net::HTTPResponse, code: '404'))
+
+          before do
+            # Storage root contains folder `d` (`d1`, with file `f2`), and the previews folder (skipped)
+            allow(node).to(receive(:resolve_api_fid).with('1', '/').and_return(Node::NodeFileId.new(node, '1')))
+            allow(node).to(receive(:read).with('files/1').and_return({'id' => '1', 'path' => '/', 'type' => 'folder'}))
+            allow(node).to(receive(:read_folder_content).with('1').and_return([{'id' => 'p1', 'name' => 'previews', 'type' => 'folder'}, {'id' => 'd1', 'name' => 'd', 'type' => 'folder'}]))
+            # `f8` exists, not found by the scan (e.g. skipped folder), `f9` was deleted
+            allow(node).to(receive(:read).with('files/f8').and_return({'id' => 'f8', 'type' => 'file'}))
+            allow(node).to(receive(:read).with('files/f9').and_raise(not_found('f9')))
+            allow(node).to(receive(:delete))
+          end
+
+          context 'with remote storage' do
+            before do
+              allow(node).to(receive(:read_folder_content).with('p1').and_return(%w[f2 f8 f9].map { |id| {'id' => "pv-#{id}", 'name' => "#{id}.asp-preview"} }))
+              allow(node).to(receive(:read_folder_content).with('p1', {name: 'f9.asp-preview'}).and_return([{'id' => 'pv-f9', 'name' => 'f9.asp-preview'}]))
+            end
+
+            it 'deletes them after a scan of the storage root' do
+              expect(execute('scan').data).to(eq('scan finished'))
+              expect(node).to(have_received(:delete).once.with('files/pv-f9'))
+              expect(node).not_to(have_received(:read).with('files/f2'))
+            end
+
+            it 'keeps them after a scan of a folder' do
+              execute('scan', '%id:d1')
+              expect(node).not_to(have_received(:delete))
+            end
+
+            it 'keeps a preview whose file cannot be checked' do
+              allow(node).to(receive(:read).with('files/f9').and_raise(Rest::CallError.new(messages: ['HTTP 500'], response: instance_double(Net::HTTPResponse, code: '500'))))
+              expect(execute('scan').data).to(eq('scan finished'))
+              expect(node).not_to(have_received(:delete))
+              expect(logged).to(include('Cannot check preview f9.asp-preview: HTTP 500'))
+            end
+          end
+
+          it 'deletes them on local storage, other files are kept' do
+            storage = File.join(tmp, 'storage')
+            FileUtils.mkdir_p(File.join(storage, 'd'))
+            File.write(File.join(storage, 'd', 'a.png'), 'png')
+            previews = File.join(storage, 'previews')
+            %w[f2 f8 f9].each { |id| FileUtils.mkdir_p(File.join(previews, "#{id}.asp-preview")) }
+            execute('scan', "--root-url=#{UriReader.file_url(storage)}")
+            expect(Dir.children(previews).sort).to(eq(%w[.aspera_access_key f2.asp-preview f8.asp-preview]))
+          end
+        end
+
         describe 'trevents' do
           # Download completed in folder `d1`
           let(:download) { {'id' => 1, 'data' => {'direction' => 'receive', 'status' => 'completed', 'error_code' => 0, 'file_id' => 'd1'}} }

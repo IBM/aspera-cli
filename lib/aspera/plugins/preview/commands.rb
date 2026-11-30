@@ -233,6 +233,29 @@ module Aspera
           nil
         end
 
+        # Delete the previews of files that no longer exist, e.g. deleted while no event was processed.
+        # The preview of a file not found by the scan (e.g. in a skipped folder) is kept if the file exists.
+        # @param found_file_ids [Set<String>] identifiers of the files found by the scan of the storage root
+        # @return [nil]
+        def delete_orphan_previews(found_file_ids)
+          preview_folder_names =
+            if @access_remote
+              @api_node.read_folder_content(@previews_folder_entry['id']).map { |item| item['name'] }
+            else
+              Dir.children(@local_preview_folder)
+            end
+          preview_folder_names.each do |folder_name|
+            file_id = folder_name.delete_suffix(PREVIEW_FOLDER_SUFFIX)
+            # Not a preview folder (e.g. the access key marker), or preview of a file found
+            next if file_id.eql?(folder_name) || file_id.empty? || found_file_ids.include?(file_id)
+            next unless read_entry(file_id).nil?
+            delete_preview({'id' => file_id})
+          rescue StandardError => e
+            Log.log.warn { "Cannot check preview #{folder_name}: #{e.message}" }
+          end
+          nil
+        end
+
         # Transfer a file to or from the configured Node storage using a tagged transfer spec.
         #
         # @param direction [String] transfer direction, typically from [`Aspera::Transfer::Spec`](lib/aspera/transfer/spec.rb)
@@ -406,8 +429,10 @@ module Aspera
 
         # Scan all files in provided folder entry
         # @param top_entry [Hash] the top entry to scan
+        # @return [Set<String>] identifiers of the files found, including those skipped by the filter
         def scan_folder_files(top_entry)
           Log.log.debug { "scan: #{top_entry}".green }
+          found_file_ids = Set.new
           # don't use recursive call, use list instead
           entries_to_process = [top_entry]
           until entries_to_process.empty?
@@ -419,6 +444,7 @@ module Aspera
             begin
               case entry['type']
               when 'file'
+                found_file_ids.add(entry['id'].to_s)
                 if @filter_block.call(entry)
                   generate_preview(entry)
                 else
@@ -448,6 +474,7 @@ module Aspera
               Log.log.warn { "An error occurred: #{e}, ignoring" }
             end
           end
+          found_file_ids
         end
 
         # --- DSL ---
@@ -524,7 +551,9 @@ module Aspera
                 @api_node.resolve_api_fid(@access_key_self['root_file_id'], path)
               end
             @filter_block = Cli::Plugins::Base.file_matcher(options.get_option(:filter))
-            scan_folder_files(@api_node.read("files/#{apifid.file_id}"))
+            found_file_ids = scan_folder_files(@api_node.read("files/#{apifid.file_id}"))
+            # Only a scan of the storage root finds all the files
+            delete_orphan_previews(found_file_ids) if apifid.file_id.eql?(@access_key_self['root_file_id'])
             Cli::Result::Status.new('scan finished')
           end
         end

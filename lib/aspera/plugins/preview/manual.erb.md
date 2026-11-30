@@ -253,7 +253,7 @@ case "$*" in *trev*) tmout=10m ;; *) tmout=30m ;; esac
 <%=tool%> generates preview files using those commands:
 
 - `trevents` : only recently uploaded files will be tested (transfer events)
-- `events` : only recently uploaded files will be tested (file events: not working)
+- `events` : only recently created or modified files will be tested (file events)
 - `scan [path]` : generate previews for a file or recursively scan a folder. The default path is the access key&apos;s **storage root**. A file or folder can also be selected with `%id:<file_id>`.
 - `test` : test using a local file
 
@@ -271,7 +271,14 @@ Once candidates are selected, a preview is always generated if it does not alrea
 - `never` : preview is generated only if it does not exist already
 - `mtime` : preview is generated only if the original file is newer than the existing
 
-Deletion of preview for deleted source files: not implemented yet (TODO).
+The previews of deleted files are deleted:
+
+- by `events`, with the event of the deletion of the file.
+- by `scan` of the storage root (the default path): the previews of the files that no longer exist, e.g. deleted while `events` was not used.
+  The preview of a file that the scan did not find (e.g. in a folder of `skip_folders`) is kept if the file exists.
+  The scan of a folder or of a file does not delete previews.
+
+`trevents` does not delete previews.
 
 If the `scan` or `events` detection method is used, then option `skip_folders` can be used to skip some folders.
 It expects a list of paths relative to the storage root (docroot), starting with a slash, for example:
