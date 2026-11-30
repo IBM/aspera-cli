@@ -5,6 +5,7 @@
 
 require_relative '../../assert'
 require_relative '../../transfer/error'
+require_relative 'product'
 require 'json'
 require 'time'
 
@@ -49,17 +50,13 @@ module Aspera
         FINAL_STATUSES = %i[COMPLETED FAILED CANCELED].freeze
         # Time in the daemon is in microseconds, but some versions give milliseconds: values below this are milliseconds
         MIN_USEC_EPOCH = 10**14
-        # Address of an endpoint given without address (e.g. `:55002`)
-        LOCAL_ADDRESS = '127.0.0.1'
 
-        private_constant :ASYNC_STATUS, :MIN_USEC_EPOCH, :LOCAL_ADDRESS
+        private_constant :ASYNC_STATUS, :MIN_USEC_EPOCH
 
         class << self
           # @param url [String] Endpoint of a daemon, e.g. `127.0.0.1:55002`, or only its port, e.g. `:55002`
           # @return [String] The endpoint, with address `127.0.0.1` if it has none
-          def endpoint(url)
-            url.match?(/\A:[0-9]+\z/) ? "#{LOCAL_ADDRESS}#{url}" : url
-          end
+          def endpoint(url) = Product.endpoint(url)
 
           # Client of a daemon
           # @param url     [String]      Endpoint of the daemon, e.g. `127.0.0.1:55002`, or `:55002` for address `127.0.0.1` (see `endpoint`)

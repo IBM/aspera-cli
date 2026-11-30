@@ -12,6 +12,7 @@ require_relative '../../schema/documentation'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative 'service'
+require_relative 'product'
 
 module Aspera
   module Plugins
@@ -110,6 +111,9 @@ module Aspera
           )
         end
 
+        # A daemon on the local host: refused at level `high`, as the start of a local daemon by the agent
+        command :stop, description: 'Stop a daemon left running by a transfer (parameter stop false), and delete its files', security: :medium
+
         option :url,     description: 'Client commands: endpoint of the running daemon, e.g. 127.0.0.1:55002'
         option :api_key, description: 'Client commands: API key of the daemon, if its authentication is enabled'
         option :ca_file, description: 'Client commands: certificate authority (PEM file) of the daemon, if its TLS is enabled'
@@ -136,6 +140,19 @@ module Aspera
           end
           name, ver, folder = installation.install_sdk(url: url, version: asked_version)
           return Cli::Result::Status.new("Installed #{name} version #{ver} in #{folder}")
+        end
+
+        # Stop a daemon started by a transfer with parameter `stop` set to `false`, and delete its files (see `Product.left_running_folder`).
+        # A daemon started otherwise (e.g. service, or by another tool) is not known here: refused.
+        # @return [Cli::Result::Status]
+        def action_stop(**)
+          url = daemon_params['url']
+          folder = Product.left_running_folder(context.main_folder, url)
+          Aspera.assert(Dir.exist?(folder), type: Cli::BadArgument) do
+            "No daemon left running by #{Cli::Info::CMD_NAME} on #{Product.endpoint(url)} (a daemon started otherwise, e.g. a service, is not stopped by this command)"
+          end
+          pid = Product.stop_left_running(folder)
+          Cli::Result::Status.new(pid.nil? ? 'Daemon not running: its files are deleted' : "Daemon stopped (PID #{pid}), its files are deleted")
         end
 
         # @return [Cli::Result::ObjectList] The SDK locations

@@ -225,7 +225,9 @@ module Aspera
           # transferd only supports local ip and port
           daemon_uri = URI.parse("ipv4://#{@daemon_endpoint}")
           Aspera.assert(!daemon_uri.host.to_s.empty? && !daemon_uri.port.nil?, type: ParameterError) { "Invalid address of daemon: #{@daemon_endpoint}, expecting <ADDRESS>:<PORT> or :<PORT>" }
-          @daemon = Product.new(address: daemon_uri.host, port: daemon_uri.port, api_key: api_key, stop: @stop)
+          # Files of a daemon left running: in the configuration folder, so that `transferd stop` finds them
+          folder = Product.left_running_folder(config_dir, @daemon_endpoint) unless @stop || config_dir.nil?
+          @daemon = Product.new(address: daemon_uri.host, port: daemon_uri.port, api_key: api_key, stop: @stop, folder: folder)
           at_exit { shutdown }
           deadline = Time.now + START_TIMEOUT_SEC
           # Only a daemon that does not listen yet is waited for: other errors (e.g. several port files) fail at once
@@ -244,9 +246,12 @@ module Aspera
                 reason = "#{e.class.name.split('::').last}: #{e.details}"
               end
             end
-            Aspera.assert(Time.now < deadline, type: Aspera::Transfer::Error) do
-              "Transfer daemon started with PID #{@daemon.pid} does not answer on #{@daemon_endpoint} after #{START_TIMEOUT_SEC} seconds (#{reason}). " \
-                "Check files: #{@daemon.log_files.join(' and ')}"
+            if Time.now >= deadline
+              # Its logs are given in the error: not deleted when it is stopped
+              @daemon.keep_logs = true
+              raise Aspera::Transfer::Error,
+                "Transfer daemon started with PID #{@daemon.pid} does not answer on #{@daemon_endpoint} after #{START_TIMEOUT_SEC} seconds (#{reason}). " \
+                  "Check files: #{@daemon.log_files.join(' and ')}"
             end
             Log.log.debug { "Daemon does not answer yet: #{reason}" }
             sleep(START_RETRY_SEC)

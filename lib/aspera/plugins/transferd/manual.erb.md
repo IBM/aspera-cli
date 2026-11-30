@@ -22,6 +22,15 @@ If it is missing: `gem install grpc`.
 <%=cmd%> transferd info --url=127.0.0.1:55002 --api-key=@vault:transferd.api_key
 ```
 
+Command `stop` stops a daemon that a transfer left running (parameter `stop` set to `false`, see [Agent: Transfer Daemon](#agent-transfer-daemon)), and deletes its files.
+It finds the daemon by its endpoint, as the client commands: option `url`, else key `url` of option `--transfer`.
+It does not need the gem `grpc`, nor the API key.
+A daemon started otherwise (e.g. with `transferd service install`, or by another application) is not stopped: this command gives an error.
+
+```bash
+<%=cmd%> transferd stop --url=127.0.0.1:55002
+```
+
 > [!NOTE]
 > Commands `config transferd ...` and `config ascp install` are deprecated aliases of `transferd ...` and `transferd install`.
 

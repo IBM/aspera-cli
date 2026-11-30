@@ -5018,7 +5018,10 @@ For example, with a preset:
 ascli config preset set daemon @json:'{"agent":"transferd","url":"127.0.0.1:55002","stop":false,"asynchronous":true,"api_key":"<API_KEY>"}'
 ascli server download /aspera-test-dir-large/1GB --transfer=@preset:daemon
 ascli config agents jobs list --transfer=@preset:daemon
+ascli transferd stop --transfer=@preset:daemon
 ```
+
+The last command stops the daemon, once its transfers are ended.
 
 Parameters of the agent are persisted, except secrets (e.g. `password` of agent `node`, `api_key` of agent `transferd`): `config agents jobs status` and `list` take them from the current `transfer` option, if it is for the same agent (e.g. same option on command line, or in a preset).
 
@@ -5524,7 +5527,14 @@ Options for `transfer` are:
 
 A daemon started by `ascli` requires an API key, so that other users of the host cannot use it: the one of parameter `api_key`, else a random one.
 A daemon left running (`stop` is `false`) never gets a random key, as the next executions could not know it: set parameter `api_key` (for all executions), else it has no authentication (a warning tells it).
-Its configuration file is in the temporary folder, readable only by the user.
+
+The configuration file of a daemon started by `ascli` is readable only by the user.
+Its files (configuration and logs `.out` and `.err`) are:
+
+- For a daemon stopped on exit (`stop` is `true`): in the temporary folder, deleted when `ascli` stops the daemon, unless option `--temp.clean=no`.
+  If the daemon does not start, then its logs are kept: the error gives them.
+- For a daemon left running (`stop` is `false`): in folder `transferd/<ADDRESS>-<PORT>` of the configuration folder, with the PID of the daemon (file `transferd.pid`).
+  Command `ascli transferd stop` stops it and deletes these files (see [Plugin: `transferd`](#plugin-transferd-transfer-daemon)).
 
 For example, to use an external, already running `transferd`, use option:
 
@@ -11748,6 +11758,15 @@ If it is missing: `gem install grpc`.
 
 ```bash
 ascli transferd info --url=127.0.0.1:55002 --api-key=@vault:transferd.api_key
+```
+
+Command `stop` stops a daemon that a transfer left running (parameter `stop` set to `false`, see [Agent: Transfer Daemon](#agent-transfer-daemon)), and deletes its files.
+It finds the daemon by its endpoint, as the client commands: option `url`, else key `url` of option `--transfer`.
+It does not need the gem `grpc`, nor the API key.
+A daemon started otherwise (e.g. with `transferd service install`, or by another application) is not stopped: this command gives an error.
+
+```bash
+ascli transferd stop --url=127.0.0.1:55002
 ```
 
 > [!NOTE]

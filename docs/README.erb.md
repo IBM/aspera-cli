@@ -4727,7 +4727,10 @@ For example, with a preset:
 <%=cmd%> config preset set daemon @json:'{"agent":"transferd","url":"127.0.0.1:55002","stop":false,"asynchronous":true,"api_key":"<%=ph :api_key%>"}'
 <%=cmd%> server download /aspera-test-dir-large/1GB --transfer=@preset:daemon
 <%=cmd%> config agents jobs list --transfer=@preset:daemon
+<%=cmd%> transferd stop --transfer=@preset:daemon
 ```
+
+The last command stops the daemon, once its transfers are ended.
 
 Parameters of the agent are persisted, except secrets (e.g. `password` of agent `node`, `api_key` of agent `transferd`): `config agents jobs status` and `list` take them from the current `transfer` option, if it is for the same agent (e.g. same option on command line, or in a preset).
 
@@ -5201,7 +5204,14 @@ Options for `transfer` are:
 
 A daemon started by <%=tool%> requires an API key, so that other users of the host cannot use it: the one of parameter `api_key`, else a random one.
 A daemon left running (`stop` is `false`) never gets a random key, as the next executions could not know it: set parameter `api_key` (for all executions), else it has no authentication (a warning tells it).
-Its configuration file is in the temporary folder, readable only by the user.
+
+The configuration file of a daemon started by <%=tool%> is readable only by the user.
+Its files (configuration and logs `.out` and `.err`) are:
+
+- For a daemon stopped on exit (`stop` is `true`): in the temporary folder, deleted when <%=tool%> stops the daemon, unless option `--temp.clean=no`.
+  If the daemon does not start, then its logs are kept: the error gives them.
+- For a daemon left running (`stop` is `false`): in folder `transferd/<ADDRESS>-<PORT>` of the configuration folder, with the PID of the daemon (file `transferd.pid`).
+  Command `<%=cmd%> transferd stop` stops it and deletes these files (see [Plugin: `transferd`](#plugin-transferd-transfer-daemon)).
 
 For example, to use an external, already running `transferd`, use option:
 

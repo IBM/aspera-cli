@@ -16,9 +16,13 @@ rescue LoadError, Aspera::BundleRegistry::Unavailable => e
 end
 require 'tmpdir'
 require 'json'
+require 'fileutils'
+require 'rbconfig'
 
 RSpec.describe(Aspera::Plugins::Transferd::Product) do
   let(:tmp_dir) { Dir.mktmpdir('transferd_daemon') }
+
+  after { FileUtils.rm_rf(tmp_dir) }
 
   describe '.daemon_api_key' do
     it 'uses the key given' do
@@ -112,11 +116,72 @@ RSpec.describe(Aspera::Plugins::Transferd::Product) do
       allow(Aspera::Environment).to(receive(:secure_execute).and_return(12_345))
     end
 
-    it 'fails when the daemon exits during its initialization, and deletes the folder of its port file' do
+    it 'fails when the daemon exits during its initialization, and deletes the folder of its port file and its configuration, not its logs' do
       allow(::Process).to(receive(:wait2).with(12_345).and_return([12_345, instance_double(::Process::Status, exitstatus: 3)]))
+      allow(Aspera::Environment).to(receive(:secure_execute)) do
+        %w[out err].each { |ext| File.write("#{base}.#{ext}", 'log') }
+        12_345
+      end
       expect { described_class.new(address: '127.0.0.1', port: 0, api_key: '<API_KEY>', stop: true) }
         .to(raise_error(RuntimeError, /exited with status 3\. Check files: #{Regexp.escape(base)}\.out and #{Regexp.escape(base)}\.err/))
       expect(File).not_to(exist("#{base}.run"))
+      expect(File).not_to(exist("#{base}.conf"))
+      expect(%w[out err].map { |ext| File.exist?("#{base}.#{ext}") }).to(eq([true, true]))
+    end
+
+    describe 'files of a daemon stopped on exit' do
+      # Daemon started, with its logs: before `stop` is stubbed
+      let!(:daemon) do
+        allow(::Process).to(receive(:wait2).with(12_345).and_raise(Timeout::Error))
+        described_class.new(address: '127.0.0.1', port: 55_002, api_key: '<API_KEY>', stop: true).tap do
+          %w[out err].each { |ext| File.write("#{base}.#{ext}", 'log') }
+        end
+      end
+
+      # @return [Array<Boolean>] `true` for each file of the daemon that exists: configuration, standard output, standard error
+      def files_left
+        %w[conf out err].map { |ext| File.exist?("#{base}.#{ext}") }
+      end
+
+      before do
+        allow(::Process).to(receive(:kill).with(:KILL, 12_345))
+        allow(::Process).to(receive(:wait2).with(12_345).and_return([12_345, instance_double(::Process::Status)]))
+      end
+
+      it 'deletes them when it is stopped' do
+        expect(files_left).to(eq([true, true, true]))
+        daemon.stop
+        expect(files_left).to(eq([false, false, false]))
+      end
+
+      it 'keeps its logs if it did not start' do
+        daemon.keep_logs = true
+        daemon.stop
+        expect(files_left).to(eq([false, true, true]))
+      end
+
+      it 'keeps them if temporary files are kept (option temp.clean)' do
+        Aspera::TempFileManager.instance.cleanup_on_exit = false
+        daemon.stop
+        expect(files_left).to(eq([true, true, true]))
+      ensure
+        Aspera::TempFileManager.instance.cleanup_on_exit = true
+      end
+    end
+
+    it 'puts the files of a daemon left running in its folder, with its PID, and replaces those of a previous daemon' do
+      allow(::Process).to(receive(:wait2).with(12_345).and_raise(Timeout::Error))
+      allow(::Process).to(receive(:detach).with(12_345))
+      allow(Aspera::Log.log).to(receive(:warn))
+      folder = described_class.left_running_folder(tmp_dir, ':55002')
+      FileUtils.mkdir_p(folder)
+      File.write(File.join(folder, 'transferd.conf'), 'previous')
+      described_class.new(address: '127.0.0.1', port: 55_002, api_key: nil, stop: false, folder: folder)
+      expect(Dir.children(folder).sort).to(eq(%w[transferd.conf transferd.pid]))
+      expect(JSON.parse(File.read(File.join(folder, 'transferd.conf')))).to(include('port' => 55_002))
+      expect(File.read(File.join(folder, 'transferd.pid'))).to(eq('12345'))
+      expect(File.stat(folder).mode & 0o777).to(eq(0o700)) unless Gem.win_platform?
+      expect(Aspera::TempFileManager.instance).not_to(have_received(:new_file_path_global))
     end
 
     it 'gives the port of its log (transferd before 1.1.7), and the API key of its configuration' do
@@ -156,12 +221,67 @@ RSpec.describe(Aspera::Plugins::Transferd::Product) do
       expect { daemon.listen_port }.to(raise_error(Aspera::AssertError, /not started with port zero/))
     end
   end
+
+  describe '.left_running_folder' do
+    it 'is a folder for each endpoint, in the configuration folder, without colon' do
+      expect(described_class.left_running_folder('/config', ':55002')).to(eq('/config/transferd/127.0.0.1-55002'))
+      expect(described_class.left_running_folder('/config', '127.0.0.2:55002')).to(eq('/config/transferd/127.0.0.2-55002'))
+    end
+  end
+
+  describe '.stop_left_running' do
+    let(:folder) { described_class.left_running_folder(tmp_dir, ':55002').tap { |dir| FileUtils.mkdir_p(dir) } }
+    let(:conf_file) { File.join(folder, 'transferd.conf') }
+
+    # @param args [Array<String>] Arguments of the process
+    # @return [Integer] PID of a process that stands for a daemon, ended when killed (reaped)
+    def spawn_process(*args)
+      ::Process.spawn(RbConfig.ruby, '-e', 'sleep(60)', *args).tap { |pid| ::Process.detach(pid) }
+    end
+
+    # @return [Boolean] `true` if the process runs
+    def running?(pid)
+      ::Process.kill(0, pid)
+      true
+    rescue Errno::ESRCH
+      false
+    end
+
+    it 'kills the daemon started with its configuration file, and deletes its folder' do
+      pid = spawn_process(conf_file)
+      File.write(File.join(folder, 'transferd.pid'), pid.to_s)
+      expect(described_class.stop_left_running(folder)).to(eq(pid))
+      expect(running?(pid)).to(be(false))
+      expect(File).not_to(exist(folder))
+    end
+
+    it 'does not kill another process with the same PID' do
+      pid = spawn_process
+      File.write(File.join(folder, 'transferd.pid'), pid.to_s)
+      expect(described_class.stop_left_running(folder)).to(be_nil)
+      expect(running?(pid)).to(be(true))
+      expect(File).not_to(exist(folder))
+    ensure
+      ::Process.kill(:KILL, pid)
+    end
+
+    it 'deletes the folder of a daemon not running, or with no PID' do
+      File.write(File.join(folder, 'transferd.pid'), ::Process.spawn(RbConfig.ruby, '-e', 'exit').tap { |pid| ::Process.wait(pid) }.to_s)
+      expect(described_class.stop_left_running(folder)).to(be_nil)
+      expect(File).not_to(exist(folder))
+      FileUtils.mkdir_p(folder)
+      expect(described_class.stop_left_running(folder)).to(be_nil)
+      expect(File).not_to(exist(folder))
+    end
+  end
 end
 
 RSpec.describe(Aspera::Plugins::Transferd::Agent) do
   let(:api) { Transferd::Api }
   let(:url) { '127.0.0.1:55002' }
   let(:tmp_dir) { Dir.mktmpdir('transferd_daemon') }
+
+  after { FileUtils.rm_rf(tmp_dir) }
 
   describe '#initialize' do
     # Process that stands for the daemon: killed by `shutdown`
@@ -192,6 +312,7 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       allow(Aspera::Environment).to(receive(:secure_execute)) do |_exe, _option, conf_file, **_kwargs|
         started['config'] = JSON.parse(File.read(conf_file))
         started['mode'] = File.stat(conf_file).mode & 0o777
+        started['file'] = conf_file
         daemon_pid
       end
       # The daemon does not exit within the delay
@@ -255,11 +376,17 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       allow(daemon).to(receive(:get_info).and_raise(GRPC::Unavailable.new('failed to connect to all addresses')))
       allow(Aspera::Log.log).to(receive(:warn))
       base = File.join(tmp_dir, 'transferd')
+      products = []
+      allow(Aspera::Plugins::Transferd::Product).to(receive(:new).and_wrap_original { |original, **kwargs| original.call(**kwargs).tap { |product| products.push(product) } })
       # The daemon started is stopped on exit (`at_exit` of the agent)
       expect { described_class.new(url: ':55002') }.to(raise_error(
         Aspera::Transfer::Error,
         /\ATransfer daemon started with PID #{daemon_pid} does not answer on #{url} after 0.3 seconds \(Unavailable: failed to connect to all addresses\)\. Check files: #{Regexp.escape(base)}\.out and #{Regexp.escape(base)}\.err\z/
       ))
+      # Its logs are kept when it is stopped
+      expect(products.map(&:keep_logs)).to(eq([true]))
+      allow(::Process).to(receive(:wait2).and_call_original)
+      products.first.stop
     end
 
     it 'reads the port of the daemon started with port zero in its port file, deleted on shutdown' do
@@ -318,6 +445,21 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       agents.push(described_class.new(url: '127.0.0.1:55002', stop: false, api_key: '<API_KEY>'))
       expect(Aspera::Log.log).to(have_received(:info).with('no daemon present, starting daemon...'))
       expect(Aspera::Log.log).not_to(have_received(:warn).with('no daemon present, starting daemon...'))
+    ensure
+      # Left running by the agent
+      ::Process.kill(:KILL, daemon_pid)
+    end
+
+    it 'puts the files of a daemon left running in the configuration folder, with its PID' do
+      allow(Transferd::Api::TransferService::Stub).to(receive(:new).with(url, :this_channel_is_insecure, interceptors: anything)) do
+        started.empty? ? offline : daemon
+      end
+      config_dir = File.join(tmp_dir, 'config')
+      agents.push(described_class.new(url: ':55002', stop: false, api_key: '<API_KEY>', config_dir: config_dir))
+      folder = File.join(config_dir, 'transferd', '127.0.0.1-55002')
+      expect(started['file']).to(eq(File.join(folder, 'transferd.conf')))
+      expect(File.read(File.join(folder, 'transferd.pid'))).to(eq(daemon_pid.to_s))
+      expect(Aspera::TempFileManager.instance).not_to(have_received(:new_file_path_global))
     ensure
       # Left running by the agent
       ::Process.kill(:KILL, daemon_pid)

@@ -12,6 +12,7 @@ require 'open3'
 require 'rbconfig'
 require 'tmpdir'
 require 'json'
+require 'fileutils'
 
 module Aspera
   module Cli
@@ -47,11 +48,13 @@ module Aspera
 
       after { described_class.daemon_client = nil }
 
+      # @yieldparam home [String] Configuration folder, before the command runs
       # @return [String] standard output of the command line run in this process, with the fake client
       def run_cli(*argv)
         output = nil
         Dir.mktmpdir do |home|
           stub_const('ENV', ENV.to_h.merge('ASCLI_HOME' => home))
+          yield(home) if block_given?
           output = capture_stdout { Runner.new([*argv, '--format=json', '--version-check-days=0']).run }
         end
         output
@@ -106,6 +109,35 @@ module Aspera
       it 'requires the option url' do
         expect { run_cli('transferd', 'info') }.to(raise_error(SystemExit))
         expect(fake.calls).to(be_empty)
+      end
+
+      describe 'stop' do
+        it 'stops a daemon left running, found by its endpoint, and deletes its folder' do
+          pid = nil
+          folder = nil
+          output = run_cli('transferd', 'stop', '--transfer=@json:{"agent":"transferd","url":":55002","api_key":"K"}') do |home|
+            folder = Aspera::Plugins::Transferd::Product.left_running_folder(home, '127.0.0.1:55002')
+            FileUtils.mkdir_p(folder)
+            # Stands for the daemon started with its configuration file
+            pid = ::Process.spawn(RbConfig.ruby, '-e', 'sleep(60)', File.join(folder, 'transferd.conf')).tap { |child| ::Process.detach(child) }
+            File.write(File.join(folder, 'transferd.pid'), pid.to_s)
+          end
+          expect(output).to(include("Daemon stopped (PID #{pid}), its files are deleted"))
+          expect { ::Process.kill(0, pid) }.to(raise_error(Errno::ESRCH))
+          expect(File).not_to(exist(folder))
+        end
+
+        it 'refuses a daemon not started by a transfer left running' do
+          expect { run_cli('transferd', 'stop', '--url=127.0.0.1:55003') }.to(raise_error(SystemExit))
+        end
+
+        it 'is refused at security level high' do
+          ran = false
+          allow(Aspera::Plugins::Transferd::Product).to(receive(:stop_left_running)) { ran = true }
+          expect { run_cli('transferd', 'stop', '--url=:55002', '--security.level=high') { |home| FileUtils.mkdir_p(Aspera::Plugins::Transferd::Product.left_running_folder(home, ':55002')) } }
+            .to(raise_error(SystemExit))
+          expect(ran).to(be(false))
+        end
       end
 
       it 'does not appear under the deprecated config transferd' do
