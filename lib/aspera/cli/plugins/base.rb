@@ -266,6 +266,25 @@ module Aspera
             options.parse_options! if parse
           end
 
+          # Plugin classes of which a command of this plugin may create an instance, that declares its options during the command:
+          # the plugins of its mounts (see `Command::Mount`). A plugin that creates other plugins overrides it.
+          # @return [Array<Class>]
+          def used_plugin_classes
+            command_registry.mounts.map(&:plugin).uniq
+          end
+
+          # Names of the options that a command of this plugin may declare: those of its option sources (see `option_sources`),
+          # and of the plugins it uses (see `used_plugin_classes`), and so on.
+          # @param walked [Set<Class>] Plugin classes already walked: a plugin may mount itself, or a plugin that uses it
+          # @return [Set<Symbol>]
+          def declarable_option_names(walked = Set.new)
+            names = Set.new
+            return names unless walked.add?(self)
+            option_sources.each_key { |source| names.merge(source.option_specs.keys) }
+            used_plugin_classes.each { |klass| names.merge(klass.declarable_option_names(walked)) }
+            names
+          end
+
           # Name of the plugin: its top level command, set by `Factory` when it loads the class: name of the file (single file) or of the bundle.
           # Default (class not loaded by `Factory`, e.g. `Config`): from the class name `Aspera::Cli::Plugins::<Name>` or `Aspera::Plugins::<Name>::Commands`.
           # @return [String]

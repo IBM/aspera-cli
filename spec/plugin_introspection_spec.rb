@@ -50,6 +50,19 @@ module Aspera
           remove_spec_constants
         end
 
+        it 'gives to config the plugins whose code can be loaded, for the options that its commands may declare' do
+          write_single(folder, 'spec_bundle_with_option', body: "option :spec_single_opt, description: 'Option of the plugin'")
+          write_bundle(folder, 'spec_bundle_no_code', code: nil)
+          factory.add_plugins_from_lookup_folders
+          allow(described_class).to(receive(:instance).and_return(factory))
+          classes = Config.used_plugin_classes
+          expect(classes).to(include(SpecBundleWithOption, Aspera::Plugins::Node::Commands))
+          expect(classes.map(&:plugin_name)).not_to(include('spec_bundle_no_code'))
+          expect(Config.declarable_option_names).to(include(:spec_single_opt, :root_id))
+        ensure
+          remove_spec_constants
+        end
+
         it 'does not convert the error of a broken plugin of the gem: it is a bug of ascli, reported with its location' do
           allow(registry).to(receive(:load_constant).and_raise(NameError, 'uninitialized constant Broken'))
           expect(factory.send(:source_of, registry[:node])).to(eq('gem'))

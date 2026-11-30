@@ -440,6 +440,23 @@ module Aspera
         result
       end
 
+      # Refuse the long options of the command line that are not declared, and cannot be declared later (e.g. mistyped):
+      # called before the command is executed, so that it is not executed without them.
+      # Not checked here: options declared later and short options (see `final_errors`), values of presets and environment variables.
+      # @yieldreturn [Set<Symbol>] Names of the options that may be declared later: evaluated only if a long option is not declared
+      # @return [nil]
+      # @raise [UnknownOptions] If a long option is not declared, and is not one of these names, or an abbreviation of one
+      def refuse_unknown_options
+        ensure_parsed
+        pending = @command_line.pending_option_tokens.select { |tok| tok.short_char.nil? }
+        return if pending.empty?
+        names = yield.map(&:to_s)
+        # As `Option::Registry#by_long`: no abbreviation with dot-path notation
+        unknown = pending.reject { |tok| names.include?(tok.name) || (tok.dot_path.nil? && names.any? { |name| name.start_with?(tok.name) }) }
+        raise UnknownOptions, "unprocessed options: #{unknown.map(&:to_s)}" unless unknown.empty?
+        nil
+      end
+
       # Get long options with a value from command line, used to generate a config in config file.
       # They are marked as processed.
       # @param after_command [Boolean] `true`: only options placed after the last command word

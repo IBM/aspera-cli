@@ -226,6 +226,44 @@ module Aspera
           end
         end
 
+        describe '.declarable_option_names' do
+          let(:target_class) do
+            Class.new(Base) do
+              option(:target_opt, description: 'Of the mounted plugin')
+              command(:list, description: 'List', action: ->(**) { Result::Nothing.new })
+              # Mounts itself: walked once
+              command(:again, description: 'Again', mount: {plugin: self, instance: :itself})
+            end
+          end
+
+          it 'gives the options of the plugin, of its sources and of its mounted plugins, recursively' do
+            tc = target_class
+            source = Module.new do
+              extend Option::Declarator
+
+              option(:source_opt, description: 'From module')
+            end
+            middle = Class.new(Base) do
+              command(:sub, description: 'Sub', mount: {plugin: tc, instance: :build})
+            end
+            host = Class.new(Base) do
+              use_options source
+              option(:host_opt, description: 'Host')
+              command(:files, description: 'Files', mount: {plugin: middle, instance: :build})
+              command(:other, description: 'Other', mount: {plugin: middle, instance: :build})
+            end
+            expect(host.used_plugin_classes).to(eq([middle]))
+            expect(host.declarable_option_names).to(include(:host_opt, :source_opt, :target_opt, :query, :bulk, :bfail, :poll))
+            expect(target_class.used_plugin_classes).to(eq([target_class]))
+            expect(target_class.declarable_option_names).to(eq(Set[:target_opt, :query, :bulk, :bfail, :poll]))
+          end
+
+          it 'does not give the options of a plugin that is not used' do
+            expect(plugin_class.used_plugin_classes).to(be_empty)
+            expect(plugin_class.declarable_option_names).not_to(include(:target_opt))
+          end
+        end
+
         describe '.declare_options' do
           it 'declares all options on the given parser' do
             klass = Class.new(Base) do

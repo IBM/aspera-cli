@@ -104,6 +104,9 @@ module Aspera
           TempFileManager.instance.cleanup
           return result
         end
+        # Before anything is done for the command: a long option that the command cannot declare (e.g. mistyped) is refused, not ignored by the command.
+        # Options declared during the command (by a plugin it uses, a service) are checked after it (see `run`). With help, the command is not executed.
+        @context.options.refuse_unknown_options { command_plugin.class.declarable_option_names.merge(@context.service_option_names) } unless @option_help
         execute_command = true
         lock_port = @context.options.get_option(:lock_port)
         if !lock_port.nil?
@@ -175,7 +178,8 @@ module Aspera
         end
         # 2- processing of unprocessed arguments (skip when help was displayed: sub-commands are not consumed)
         # With `show_config`, the command is not executed: its arguments are not consumed, but unknown options are reported
-        unless @option_help
+        # Unknown options refused before the command: already reported, the other options and arguments were not used
+        unless @option_help || exception_info&.fetch(:e).is_a?(Cli::UnknownOptions)
           @context.options&.final_errors(after_error: !exception_info.nil? || @option_show_config)&.each do |msg|
             Log.log.error { "Argument: #{msg}" }
             exception_info = {e: Exception.new(msg), t: 'UnusedArg', exit: ExitCode::USAGE} if exception_info.nil?

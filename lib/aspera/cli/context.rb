@@ -5,6 +5,7 @@
 
 require_relative '../assert'
 require_relative '../bundle_registry'
+require_relative '../log'
 require_relative 'error'
 require_relative 'mailer'
 require_relative 'secret_finder'
@@ -65,6 +66,22 @@ module Aspera
         @services[name] ||= @registry.load_entry(@registry.service(name)).new(self)
       rescue BundleRegistry::Unavailable => e
         raise Cli::Error, e.message
+      end
+
+      # Names of the options of the services that can be created (see `service`): a service declares its options when it is created (e.g. `transfer`).
+      # Loads the code of the services.
+      # @return [Array<Symbol>]
+      def service_option_names
+        @registry.services.flat_map do |service|
+          # Refused at the current security level: not created
+          next [] unless @registry.allowed?(service.bundle)
+          klass = @registry.load_entry(service)
+          klass.respond_to?(:option_specs) ? klass.option_specs.keys : []
+        rescue BundleRegistry::Unavailable => e
+          # Its code cannot be loaded: not created
+          Log.log.debug { e.message }
+          []
+        end
       end
 
       # Service `transfer`: transfer agent of bundle `xfer`, used by plugins that transfer files

@@ -141,7 +141,7 @@ module Aspera
       @scanned = false
       # Cache of `claims`
       @claims = nil
-      # Cache of `extensions` (key `[:extensions, <point>]`), of `unavailable_extensions` (key `[:unavailable_extensions, <point>]`), of `mounts` (key `[:mounts, <target>]`) and of `schemas` (key `:schemas`): emptied when plugins, sources or security checks change
+      # Cache of `extensions` (key `[:extensions, <point>]`), of `unavailable_extensions` (key `[:unavailable_extensions, <point>]`), of `mounts` (key `[:mounts, <target>]`), of `services` (key `:services`) and of `schemas` (key `:schemas`): emptied when plugins, sources or security checks change
       @cache = {}
       # Compiled schemas of extension points, by file
       @point_schemas = {}
@@ -356,6 +356,14 @@ module Aspera
       reason = unavailable_reason(provider)
       raise Unavailable, "service #{name}: plugin #{provider} is unavailable: #{reason}" unless reason.nil?
       @plugins[provider].services.find { |service| service.name.eql?(name) }
+    end
+
+    # Services of the available bundles, data only: the class of a service is loaded by `load_entry`.
+    # Registers the plugins of the sources first if it was not done.
+    # @return [Array<Service>] Services, by name of bundle, then in the order of the manifest
+    def services
+      scan unless @scanned
+      @cache[:services] ||= available_plugins.flat_map(&:services).freeze
     end
 
     # Schemas of the available bundles, data only: the file is read by `Schema::Registry`.

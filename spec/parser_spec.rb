@@ -431,6 +431,54 @@ module Aspera
         end
       end
 
+      describe '#refuse_unknown_options' do
+        # @return [Parser] Parser of argv, with option `known` declared
+        def parser_with_known(argv)
+          build_parser(argv).tap { |opts| opts.declare(:known, description: 'Known') }
+        end
+
+        it 'refuses a long option neither declared nor declarable, with its value' do
+          opts = parser_with_known(['--known=1', '--to-foldr=/x', '--other', 'val', 'cmd'])
+          expect { opts.refuse_unknown_options { Set[:to_folder] } }.to(raise_error(UnknownOptions, 'unprocessed options: ["--to-foldr=/x", "--other val"]'))
+        end
+
+        it 'is a command line error' do
+          expect(UnknownOptions.ancestors).to(include(BadArgument))
+        end
+
+        it 'accepts an option declared later, then applied as before' do
+          opts = parser_with_known(['--late=1'])
+          expect { opts.refuse_unknown_options { Set[:late] } }.not_to(raise_error)
+          opts.declare(:late, description: 'Late')
+          expect(opts.get_option(:late)).to(eq('1'))
+          expect(opts.final_errors).to(be_empty)
+        end
+
+        it 'accepts an abbreviation of an option declared later, not with dot-path notation' do
+          opts = parser_with_known(['--lat=1'])
+          expect { opts.refuse_unknown_options { Set[:late] } }.not_to(raise_error)
+          opts = parser_with_known(['--lat.x=1'])
+          expect { opts.refuse_unknown_options { Set[:late] } }.to(raise_error(UnknownOptions, /--lat\.x=1/))
+        end
+
+        it 'accepts dot-path notation of an option declared later' do
+          opts = parser_with_known(['--late.x=1'])
+          expect { opts.refuse_unknown_options { Set[:late] } }.not_to(raise_error)
+        end
+
+        it 'does not compute the names when all long options are declared, and does not check short options' do
+          opts = parser_with_known(['--known=1', '-Z', 'cmd'])
+          expect { opts.refuse_unknown_options { raise 'names computed' } }.not_to(raise_error)
+          expect(opts.final_errors).to(eq(['unprocessed options: ["-Z cmd"]']))
+        end
+
+        it 'does not check values of environment variables' do
+          stub_const('ENV', ENV.to_h.merge('TEST_UNKNOWN_OPT' => '1'))
+          opts = parser_with_known([])
+          expect { opts.refuse_unknown_options { raise 'names computed' } }.not_to(raise_error)
+        end
+      end
+
       describe 'option kinds' do
         it 'recognizes boolean whatever the order of classes' do
           opts = build_parser(['--flag=no'])

@@ -336,6 +336,13 @@ module Aspera
         expect { registry.service(:spec_none) }.to(raise_error(described_class::Unavailable, 'no plugin provides service spec_none'))
         expect { registry.service(:spec_bad) }.to(raise_error(described_class::Unavailable, 'service spec_bad: plugin spec_bundle_bad is unavailable: dependency spec_bundle_none is missing'))
       end
+
+      it 'lists the services of the available bundles, as data' do
+        write_service_bundle(folder, code: "raise 'code of the service loaded'")
+        write_service_bundle(folder, 'spec_bundle_bad', service: 'spec_bad', manifest: {'depends' => %w[spec_bundle_none]})
+        scan
+        expect(registry.services.map(&:name)).to(eq(%i[spec_service]))
+      end
     end
   end
 
@@ -347,6 +354,7 @@ module Aspera
 
       let(:registry) { BundleRegistry.send(:new, builtin: false) }
       let(:folder) { Dir.mktmpdir }
+      let(:other_folder) { Dir.mktmpdir }
 
       before { allow(Log.log).to(receive(:warn)) }
 
@@ -378,6 +386,33 @@ module Aspera
         other.transfer = :spec_double
         expect(other.service(:transfer)).to(eq(:spec_double))
         expect(other.transfer).to(eq(:spec_double))
+      end
+
+      it 'gives the names of the options of the services that can be created, without creating them' do
+        bundle = write_service_bundle(folder, 'spec_bundle_opts', service: 'spec_opts')
+        write_bundle_file(bundle, 'service.rb', <<~RUBY)
+          class Service
+            extend Aspera::Cli::Option::Declarator
+
+            option :spec_service_opt, description: 'Option of the service'
+
+            def initialize(_context)
+              raise 'service created'
+            end
+          end
+        RUBY
+        # A service without options, one whose code cannot be loaded (missing gem), one refused at the current security level
+        write_service_bundle(folder)
+        write_service_bundle(folder, 'spec_bundle_gem', service: 'spec_gem', manifest: {'gems' => %w[aspera_spec_missing_gem]}, code: "raise 'code loaded'")
+        write_service_bundle(other_folder, 'spec_bundle_low', service: 'spec_low', code: "raise 'code loaded'")
+        registry.security_checks(allowed: Security.instance.method(:allowed?), check: Security.instance.method(:check_level))
+        registry.add_source(folder)
+        registry.add_source(other_folder, security: :low)
+        registry.scan
+        Security.instance.lock('in MCP server mode', default: :high)
+        expect(context.service_option_names).to(eq(%i[spec_service_opt]))
+      ensure
+        FileUtils.rm_rf(other_folder)
       end
 
       it 'raises a CLI error for a service that no available bundle provides' do

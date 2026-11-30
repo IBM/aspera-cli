@@ -88,6 +88,9 @@ module Aspera
     # Raised when an unexpected argument is provided.
     class BadArgument < Error; end
 
+    # Raised before the command is executed, for long options of the command line that no option source of the command can declare (e.g. mistyped)
+    class UnknownOptions < BadArgument; end
+
     class MissingArgument < Error; end
 
     class NoSuchElement < Error; end

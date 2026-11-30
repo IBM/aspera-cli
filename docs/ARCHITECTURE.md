@@ -105,6 +105,15 @@ Options are declared with the `option` DSL of [`Option::Declarator`](../lib/aspe
 
 Global and bootstrap options (`Runner#declare_global_options`, `Bootstrapper`, `Parser#initialize`) are intentionally declared with `options.declare`, not with the `option` DSL: their defaults are read at runtime (current state of `Log`, `TempFileManager`, `Secret::Hider` and `Environment` singletons, `config_file` under the `home` folder, `home` after `Environment#fix_home`), and each bootstrap phase parses its options right before using them.
 
+Unknown options: options are declared progressively (global options, `config` with its mounts, service `transfer`, the plugin of the command, then, during the command, the plugins that it creates), so a long option of the command line that is not declared when the command starts may be declared later.
+Before the command is executed (after `--show-config`, not with `--help`), `Runner#run_with_result` calls `Parser#refuse_unknown_options`: a long option that is neither declared nor one of the names that the command may still declare (or an abbreviation of one) is refused with `UnknownOptions` (a `BadArgument`: `unprocessed options`, exit code 2), so that a mistyped option is not ignored by the command.
+These names are derived from the class-level declarations, and computed only if a long option is not declared:
+
+- `Base.declarable_option_names`: options of the `option_sources` of the plugin class and, recursively, of its `used_plugin_classes`: the plugins of its mounts. `Config` adds all plugins (`config wizard` and `config options` create any plugin), which loads their code. A plugin that creates another plugin other than by a mount overrides `used_plugin_classes`.
+- `Context#service_option_names`: options of the classes of the services (manifest `services`) that can be created.
+
+`Parser#final_errors` reports, after the command, the options declared later but not used by the command, the short options and the positional arguments not used (not after `UnknownOptions`: the command was not executed). Values of presets and environment variables of options never declared are not reported.
+
 #### Plugin System
 
 **Directory**: [`lib/aspera/cli/plugins/`](../lib/aspera/cli/plugins/)

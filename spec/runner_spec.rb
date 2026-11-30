@@ -338,6 +338,85 @@ module Aspera
           end
         end
 
+        describe '#run: unknown options' do
+          # Complete execution of the command line
+          # @return [Array(String, Array<String>, Integer)] standard output, error messages logged, exit status (`0` without exit)
+          def run_command(*argv)
+            messages = []
+            allow(Log.log).to(receive(:error)) { |*args, &block| messages.push(block ? block.call : args.first) }
+            status = 0
+            stdout = capture_stdout do
+              Runner.new(argv).run
+            rescue SystemExit => e
+              status = e.status
+            end
+            [stdout, messages, status]
+          end
+
+          # @return [String] what the block writes on standard output (standard error is discarded)
+          def capture_stdout
+            previous = [$stdout, $stderr]
+            $stdout = StringIO.new
+            $stderr = StringIO.new
+            yield
+            $stdout.string
+          ensure
+            $stdout, $stderr = previous
+          end
+
+          before do
+            # No network access: `transferd list` reads the locations of the SDK
+            allow(Ascp::Installation.instance).to(receive(:sdk_locations).and_return([{'platform' => 'test', 'version' => '1.0', 'url' => 'https://example.com/sdk'}]))
+          end
+
+          it 'refuses a mistyped option before the command is executed' do
+            pid_file = File.join(home, 'pid')
+            stdout, messages, status = run_command('config', 'echo', 'hello', "--pid-file=#{pid_file}", '--foo=bar')
+            expect(stdout).to(be_empty)
+            expect(messages).to(eq(['Argument: unprocessed options: ["--foo=bar"]']))
+            expect(status).to(eq(ExitCode::USAGE))
+            expect(File.exist?(pid_file)).to(be(false))
+          end
+
+          it 'refuses an option of a plugin that the command does not use before it is executed' do
+            expect { Runner.new(%w[transferd list --to-foldr=/x]).run_with_result }.to(raise_error(UnknownOptions, 'unprocessed options: ["--to-foldr=/x"]'))
+            expect { Runner.new(%w[transferd list --workspace=x]).run_with_result }.to(raise_error(UnknownOptions, 'unprocessed options: ["--workspace=x"]'))
+            expect(Ascp::Installation.instance).not_to(have_received(:sdk_locations))
+          end
+
+          it 'accepts an option of the service transfer, and its abbreviation' do
+            expect(run_command('config', 'echo', 'hello', '--to-folder=/x', '--src-ty=list')).to(eq(["hello\n", [], 0]))
+          end
+
+          it 'accepts an option declared during the command by a mounted plugin' do
+            # `config transferd`: mount of plugin `transferd`, which declares option `url` when the command creates it
+            expect(Runner.new(%w[config transferd list --url=127.0.0.1:1]).run_with_result).to(be_a(Result::ObjectList))
+            expect(Ascp::Installation.instance).to(have_received(:sdk_locations))
+          end
+
+          it 'still reports after the command an option that the command could declare, but did not' do
+            # Option of plugin aoc: a command of config creates any plugin (wizard)
+            expect(run_command('config', 'echo', 'hello', '--workspace=x')).to(eq(["hello\n", ['Argument: unprocessed options: ["--workspace=x"]'], ExitCode::USAGE]))
+          end
+
+          it 'derives the options that a plugin may declare from its declarations: option sources, mounts and, for config, all plugins' do
+            factory = Plugins::Factory.instance
+            shares = factory.plugin_class(:shares)
+            # Options of plugin node: declared when shares creates it, for the commands that it mounts (`shares files`)
+            expect(shares.option_sources.each_key.flat_map { |source| source.option_specs.keys }).not_to(include(:root_id))
+            expect(shares.declarable_option_names).to(include(:root_id))
+            expect(factory.plugin_class(:server).declarable_option_names).not_to(include(:workspace))
+            # `config wizard` creates the plugin detected
+            expect(Plugins::Config.declarable_option_names).to(include(:workspace, :api_key))
+          end
+
+          it 'does not refuse an unknown option with help' do
+            _, messages, status = run_command('transferd', 'list', '--foo=bar', '-h')
+            expect(messages).to(be_empty)
+            expect(status).to(eq(0))
+          end
+        end
+
         describe '#run' do
           it 'exits with code interrupted on Ctrl-C' do
             runner = Runner.new(%w[config echo hello])

@@ -22,6 +22,7 @@ module Aspera
       #   local?(path)            - true if path is owned by this registry (not reached through a mount)
       #   mount_of(path)          - Command::Mount of the local node at path, if any
       #   mount_at(path)          - Command::Mount of the node at path, if any (follows mounts)
+      #   mounts                  - Array of Command::Mount declared on the local nodes
       #   own_children_of(path)   - Hash{Symbol => Command} of direct children declared on the node, without mounted ones
       #   arguments_at(path)      - Array of Argument read by the node at path (mount arguments first)
       #   leaf_paths              - Array of all leaf paths (follows mounts, or stops at mount nodes)
@@ -75,6 +76,11 @@ module Aspera
         def mount_at(path)
           registry, local_path = resolve(path)
           registry.mount_of(local_path)
+        end
+
+        # @return [Array<Command::Mount>] mounts declared on the nodes of this registry (not those of the mounted registries), in order of registration
+        def mounts
+          @specs.values.filter_map(&:mount)
         end
 
         # Children declared on the node itself, without the ones exposed by its mount.

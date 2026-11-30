@@ -221,6 +221,22 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
         end
       end
     end
+
+    it 'refuses an unknown option before the command, which is not executed' do
+      Dir.mktmpdir do |server_home|
+        server_file = File.join(server_home, 'config.yaml')
+        File.write(server_file, {'config' => {'version' => Aspera::Cli::VERSION}, 'p1' => {'key' => 'val'}}.to_yaml)
+        Aspera::Cli::Security.instance.reset
+        described_class.main_folder = server_home
+        described_class.config_file = server_file
+        resp = described_class.call(args: %w[config preset set p1 key other --foo-bar=1])
+        expect(resp.error?).to(be(true))
+        expect(resp.content.first[:text]).to(eq('Aspera::Cli::UnknownOptions: unprocessed options: ["--foo-bar=1"]'))
+        expect(Aspera::Yaml.safe_load(File.read(server_file))['p1']).to(eq({'key' => 'val'}))
+        expect(described_class.call(args: %w[config preset set p1 key other]).error?).to(be(false))
+        expect(Aspera::Yaml.safe_load(File.read(server_file))['p1']).to(eq({'key' => 'other'}))
+      end
+    end
   end
 
   # -----------------------------------------------------------------------

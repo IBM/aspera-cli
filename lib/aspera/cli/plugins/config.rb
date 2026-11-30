@@ -74,6 +74,20 @@ module Aspera
             Aspera.assert(!app_name.empty?, 'app_name must not be empty')
             return File.join(module_family_folder, app_name)
           end
+
+          # Commands `wizard` (the plugin detected) and `options` (the plugin given) create an instance of any plugin, besides the mounted ones.
+          # Loads the code of all plugins: called only if an option of the command line is not declared when the command starts (see `Runner`).
+          # @return [Array<Class>]
+          def used_plugin_classes
+            factory = Factory.instance
+            super + factory.plugin_list.filter_map do |name|
+              factory.plugin_class(name)
+            rescue Cli::Error => e
+              # Its code cannot be loaded: no instance, its options are not declared
+              Log.log.debug { e.message }
+              nil
+            end
+          end
         end
 
         DEFAULT_CHECK_NEW_VERSION_DAYS = 7
