@@ -6,6 +6,7 @@
 require_relative 'assert'
 require_relative 'log'
 require 'net/ssh'
+require 'delegate'
 
 module Aspera
   # A simple wrapper around Net::SSH
@@ -14,6 +15,24 @@ module Aspera
     # Raised when the remote command fails or cannot be started
     class Error < Aspera::Error
     end
+
+    # Logger given to `Net::SSH`: an unreadable default public key file (e.g. empty certificate) is a warning, not an error
+    # (authentication continues with other methods, and `Net::SSH` logs it as an error)
+    class NetSshLogger < SimpleDelegator
+      # Message of `Net::SSH` for a public key file that cannot be loaded
+      PUBLIC_KEY_ERROR = /^could not load public key file /
+
+      # Same as `Logger#add`, with severity `WARN` for `PUBLIC_KEY_ERROR` (other messages unchanged)
+      def add(severity, message = nil, progname = nil, &block)
+        if severity.eql?(::Logger::ERROR) && message.nil? && block
+          message = yield
+          block = nil
+          severity = ::Logger::WARN if message.to_s.match?(PUBLIC_KEY_ERROR)
+        end
+        super(severity, message, progname, &block)
+      end
+    end
+    private_constant :NetSshLogger
     # Regexp matching ecdsa/ecdh-sha2 algorithm names (JRuby workaround)
     EXCLUDE_ECDSHA2 = /^ecd(sa|h)-sha2/
 
@@ -68,7 +87,7 @@ module Aspera
       @host = host
       @username = username
       @ssh_options = ssh_options.dup
-      @ssh_options[:logger] = Log.log unless @ssh_options.key?(:logger)
+      @ssh_options[:logger] = NetSshLogger.new(Log.log) unless @ssh_options.key?(:logger)
       @ssh_options[:verbose] = :warn unless @ssh_options.key?(:verbose)
       # @ssh_options[:verbose] = :debug
       @ssh_options[:use_agent] = false unless @ssh_options.key?(:use_agent)
