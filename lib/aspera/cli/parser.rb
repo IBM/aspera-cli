@@ -21,6 +21,11 @@ require_relative '../assert'
 require_relative '../dot_container'
 require_relative '../rainbow'
 require 'terminal-table'
+begin
+  require 'did_you_mean'
+rescue LoadError
+  nil # no suggestion
+end
 using Rainbow
 
 module Aspera
@@ -47,10 +52,20 @@ module Aspera
           matching = allowed_values.select { |i| i.to_s.eql?(short_value) }
           matching = allowed_values.select { |i| i.to_s.start_with?(short_value) } unless matching.length.eql?(1)
           raise BadArgument, "Identifier '#{short_value}' used where a #{descr} is expected: place the identifier after the command" if matching.empty? && short_value.match?(REGEX_LOOKUP_ID_BY_FIELD)
-          Aspera.assert(!matching.empty?, multi_choice_assert_msg("unknown value for #{descr}: #{short_value}", allowed_values), type: BadArgument)
+          Aspera.assert(!matching.empty?, multi_choice_assert_msg("unknown value for #{descr}: #{short_value}#{did_you_mean(short_value, allowed_values)}", allowed_values), type: BadArgument)
           Aspera.assert(matching.length.eql?(1), multi_choice_assert_msg("ambiguous shortcut for #{descr}: #{short_value}", matching), type: BadArgument)
           return BoolValue.true?(matching.first) if allowed_values.eql?(BoolValue::ALL)
           matching.first
+        end
+
+        # Suggestion of the allowed values closest to a mistyped value
+        # @param value          [String] Value typed
+        # @param allowed_values [Array]  List of allowed values
+        # @return [String] `, did you mean: a, b?` or empty string if no close value, or `did_you_mean` not available
+        def did_you_mean(value, allowed_values)
+          return '' unless defined?(::DidYouMean::SpellChecker)
+          close = ::DidYouMean::SpellChecker.new(dictionary: allowed_values.map(&:to_s)).correct(value)
+          close.empty? ? '' : ", did you mean: #{close.join(', ')}?"
         end
 
         # Generates error message with list of allowed values

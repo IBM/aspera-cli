@@ -6,6 +6,7 @@ Released: [Place date of release here]
 
 ### New Features
 
+* An unknown value of a command or of an option suggests the closest valid values (e.g. `unknown value for command: confg, did you mean: config?`), the list of valid values is still given.
 * Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
 
 ### Issues Fixed

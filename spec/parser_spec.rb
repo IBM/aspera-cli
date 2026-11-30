@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Unit tests for Aspera::Cli::Parser — no server, no config file needed.
+# cspell:ignore confg
 
 require_relative '../lib/aspera/cli/parser'
 require 'base64'
@@ -492,6 +493,18 @@ module Aspera
           expect(Parser.get_from_list('yes', 'b', BoolValue::ALL)).to(be(true))
           expect(Parser.get_from_list('ye', 'b', BoolValue::ALL)).to(be(true))
           expect(Parser.get_from_list('no', 'b', BoolValue::ALL)).to(be(false))
+        end
+
+        it 'suggests the closest value on unknown value' do
+          expect { Parser.get_from_list('confg', 'command', %i[config aoc faspex5]) }.to(raise_error(BadArgument, /unknown value for command: confg, did you mean: config\?\nUse:\n- aoc\n- config/))
+        end
+
+        it 'gives no suggestion when no value is close' do
+          expect { Parser.get_from_list('zzzzzz', 'command', %i[config aoc]) }.to(raise_error(BadArgument) { |e| expect(e.message).not_to(include('did you mean')) })
+        end
+
+        it 'still accepts a prefix as abbreviation' do
+          expect(Parser.get_from_list('conf', 'command', %i[config aoc])).to(eq(:config))
         end
 
         it 'checks the next argument without consuming it' do
