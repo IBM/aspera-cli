@@ -5070,11 +5070,22 @@ The `transfer` option accepts the following optional parameters to control multi
 | `trusted_certs` | `Array[String]` | List of trusted certificate repositories. |
 | `wss` | `Bool` | Enable Web Socket Session when available.<br/>Default: `true`. |
 
-In case of transfer interruption, the agent will **resume** a transfer up to `iter_max` times.
+Resume is enabled by default (parameter `resume`, default values in the table above).
+When `ascp` fails with a retry-able error (for example, connection lost or timeout, see below), the agent starts it again, up to `iter_max` times after the first attempt.
+Files already transferred are not sent again, and partial files are resumed (transfer spec parameter `resume_policy`).
+Other errors end the transfer without retry: for example, wrong password, or source file not found (such as a broken symbolic link).
+
 Sleep between iterations is given by the following formula where `iter_index` is the current iteration index, starting at 0:
 
 ```text
 min( sleep_max, sleep_initial * sleep_factor ^ iter_index )
+```
+
+With the default values, the waits are 2, 4, 8, 16, 32, 60 and 60 seconds: about 3 minutes in total.
+To disable resume, set `iter_max` to `0`:
+
+```shell
+--transfer.resume.iter_max=0
 ```
 
 By default, the progress bar of `ascli` is displayed (see [Transfer progress bar](#transfer-progress-bar)): it aggregates all sessions of a multi-session transfer.
