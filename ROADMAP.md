@@ -1,41 +1,30 @@
-# TODO
+# Roadmap
 
-Ideas and TODO list.
-Add improvement ideas here.
+Direction of `ascli`, from December 2026: medium term (about six months) and long term (one to two years).
+The changes of each version are in [CHANGELOG.md](CHANGELOG.md); the detailed list of tasks is kept by the maintainer.
+Suggestions are welcome as [GitHub issues](https://github.com/IBM/aspera-cli/issues).
 
-## Preview: deletion of orphaned preview files
+## Medium term
 
-`preview events` deletes the previews of deleted files (event `file.deleted`).
-`preview scan` does not: the previews of files deleted while no event was processed stay in the preview folder.
+- **Command line usability**: a description for every command and argument in `--help`; options attached to the commands that use them, with a help limited to the command; output consistent with the manual; better shell completion.
+- **Aspera on Cloud administration**: the remaining administration resources and their actions (distribution lists, integration profiles, email templates, join requests of shared inboxes, invitations, rules of network policies), described in the OpenAPI description, so that `help` shows their fields.
+- **Email notifications**: OAuth 2 login to SMTP servers, needed for Microsoft 365, where password login ends.
+- **Operations**: a lock that also works across containers (lock file); control of the Transfer Daemon started by `ascli` (stop, cleanup of its files) and of asynchronous transfer jobs; Transfer Daemon as a system service.
+- **MCP server security**: the remaining checks of credentials and endpoints at security levels `medium` and `high`; limits of the local web servers.
+- **Diagnosis of transfers**: more diagnostics of `ascp` logs, with recommendations; improvements of the logs of `ascli`.
+- **Quality**: unit tests without server for every plugin and secret store; tests on Windows; test coverage measured in CI; verified downloads in the build; software bill of materials and provenance of the releases.
+- **Documentation**: complete sections for Console, Shares, HTTP Gateway, faspio Gateway and Faspex 4; getting started guides for administrators, developers and AI agents.
 
-## Architecture: replace custom OAuth client with `oauth2` gem
+## Long term
 
-Evaluate replacing the custom OAuth 2.0 implementation with the standard
-[`oauth2`](https://github.com/oauth-xx/oauth2) gem.
+- **AI agents without secrets**: credentials that neither the MCP server nor the AI client see: login of the user through the AI client, signing keys used inside a vault, tokens obtained on behalf of the user.
+- **Configuration of transfer servers**: read and modify `aspera.conf` with structured values, validated and documented by its schema, as a base for a REST API.
+- **Plugin framework**: a framework independent of Aspera products, where external plugins bring their own commands, transfer agents, schemas and documentation.
+- **API coverage kept up to date**: new APIs of the products detected from their OpenAPI descriptions.
+- **Standard libraries**: evaluate standard gems where they fit (OAuth 2 client), and HTTP/2.
 
-## Add `description:` to all `Argument` declarations
+## Not planned
 
-The `description` field is user-facing (shown in `--help` output) and should be present on
-every `Argument`. Arguments that already carry a `schema:` key or whose name is
-self-explanatory are lower priority, but all should have explicit descriptions eventually.
-
-Example fix:
-
-```ruby
-# Before
-{name: :async_id, type: :identifier, lookup: :async_lookup}
-
-# After
-{name: :async_id, description: 'Async operation identifier', type: :identifier, lookup: :async_lookup}
-```
-
-## DSL: Scoped options declaration and contextual documentation
-
-Improve the DSL to distinguish between global CLI options, plugin-level options, and command-scoped options:
-
-- **DSL declaration**: Allow options to be declared with reduced/specific scopes (e.g., at command/subtree level via `command(..., options: [...])` or `scope:` parameter on `option`) in addition to global and plugin-wide options.
-  E.g. `CommandSpec` attribute `options:`: an Array of option names and/or option sources (`options: [BasicAuth]`, `options: %i[url username]`).
-- **Dispatch**: when the command is reached, declare its options (skip those already declared, like `Base.declare_options`) and parse them before the action.
-- **Contextual `--help`**: In `--help` output, display only options relevant to the targeted command/path (command-specific, plugin-wide, and global sections); also `config commands`.
-- **Documentation generation**: Enhance documentation generator to display scoped options only under the concerned commands.
-- **Use it**: look for options used by a single command (or subtree) that could be attached to it instead of the plugin.
+- A graphical user interface: `ascli` is a command line tool and an MCP server.
+- A replacement of the FASP transfer engine (`ascp`, Transfer Daemon) or of the Aspera applications: `ascli` uses them.
+- Support of the Aspera products themselves: a problem of a product is for IBM support (see [BUGS.md](BUGS.md)).
