@@ -8,21 +8,10 @@ Add improvement ideas here.
 `preview events` deletes the previews of deleted files (event `file.deleted`).
 `preview scan` does not: the previews of files deleted while no event was processed stay in the preview folder.
 
-## Architecture: replace custom REST client with `rest-client` gem
-
-Evaluate replacing the custom REST implementation with the standard
-[`rest-client`](https://github.com/rest-client/rest-client) gem.
-
 ## Architecture: replace custom OAuth client with `oauth2` gem
 
 Evaluate replacing the custom OAuth 2.0 implementation with the standard
 [`oauth2`](https://github.com/oauth-xx/oauth2) gem.
-
-## Architecture: explore Traveling Ruby for single-executable distribution
-
-Explore [Traveling Ruby](https://github.com/phusion/traveling-ruby)
-(or [truby Traveling Ruby](https://github.com/trubygems/traveling-ruby)) as an alternative
-single-executable distribution method.
 
 ## Add `description:` to all `Argument` declarations
 
@@ -45,5 +34,8 @@ Example fix:
 Improve the DSL to distinguish between global CLI options, plugin-level options, and command-scoped options:
 
 - **DSL declaration**: Allow options to be declared with reduced/specific scopes (e.g., at command/subtree level via `command(..., options: [...])` or `scope:` parameter on `option`) in addition to global and plugin-wide options.
-- **Contextual `--help`**: In `--help` output, display only options relevant to the targeted command/path (command-specific, plugin-wide, and global sections).
+  E.g. `CommandSpec` attribute `options:`: an Array of option names and/or option sources (`options: [BasicAuth]`, `options: %i[url username]`).
+- **Dispatch**: when the command is reached, declare its options (skip those already declared, like `Base.declare_options`) and parse them before the action.
+- **Contextual `--help`**: In `--help` output, display only options relevant to the targeted command/path (command-specific, plugin-wide, and global sections); also `config commands`.
 - **Documentation generation**: Enhance documentation generator to display scoped options only under the concerned commands.
+- **Use it**: look for options used by a single command (or subtree) that could be attached to it instead of the plugin.
