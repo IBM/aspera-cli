@@ -242,11 +242,12 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
         raise GRPC::Unavailable, 'failed to connect to all addresses' if attempts < 3
         info
       end
-      allow(Aspera::Log.log).to(receive(:warn))
+      allow(Aspera::Log.log).to(receive_messages(info: nil, warn: nil))
       agents.push(described_class.new(url: ':55002'))
       expect(attempts).to(eq(3))
       expect(agents.first.daemon_endpoint).to(eq(url))
-      expect(Aspera::Log.log).to(have_received(:warn).with('no daemon present, starting daemon...'))
+      expect(Aspera::Log.log).to(have_received(:info).with('no daemon present, starting daemon...'))
+      expect(Aspera::Log.log).not_to(have_received(:warn).with('no daemon present, starting daemon...'))
     end
 
     it 'fails with the files of its logs when the daemon started does not answer' do

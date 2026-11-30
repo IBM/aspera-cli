@@ -220,8 +220,8 @@ module Aspera
         # @param auto_port [Boolean]     `true` if started with port zero: the port is read from its port file or its log (see `Product#listen_port`)
         # @raise [Aspera::Transfer::Error] The daemon does not answer within `START_TIMEOUT_SEC`
         def start_daemon(api_key, ca_file, auto_port:)
-          # Expected for the first execution when the daemon is left running
-          Log.log.public_send(@stop ? :warn : :info, 'no daemon present, starting daemon...')
+          # Expected: no daemon runs for the first transfer (default `:0`), or the one of the given URL is to be started (`start`)
+          Log.log.info('no daemon present, starting daemon...')
           # transferd only supports local ip and port
           daemon_uri = URI.parse("ipv4://#{@daemon_endpoint}")
           Aspera.assert(!daemon_uri.host.to_s.empty? && !daemon_uri.port.nil?, type: ParameterError) { "Invalid address of daemon: #{@daemon_endpoint}, expecting <ADDRESS>:<PORT> or :<PORT>" }
