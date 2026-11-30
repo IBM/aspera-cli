@@ -132,6 +132,15 @@ module Aspera
             expect { execute('trevents') }.to(raise_error(Rest::CallError, 'forbidden'))
           end
 
+          it 'skips a folder that no longer exists (404), raises other errors' do
+            allow(node).to(receive(:read).with('files/d1').and_raise(Rest::CallError.new(messages: ['HTTP 404'], response: instance_double(Net::HTTPResponse, code: '404'))))
+            expect(execute('trevents').data).to(eq('trevents finished'))
+            expect(transfers).to(be_empty)
+            events.replace([[download]])
+            allow(node).to(receive(:read).with('files/d1').and_raise(Rest::CallError.new(messages: ['HTTP 500'], response: instance_double(Net::HTTPResponse, code: '500'))))
+            expect { execute('trevents') }.to(raise_error(Rest::CallError, /HTTP 500/))
+          end
+
           it 'skips a format' do
             execute('trevents', '--skip-format=mp4')
             expect(transfers).to(eq(%w[receive send]))
@@ -193,6 +202,24 @@ module Aspera
               allow(node).to(receive(:delete).and_raise(Rest::CallError, 'forbidden'))
               expect(execute('events').data).to(eq('events finished'))
               expect(logged).to(include('Cannot delete preview of f2: forbidden'))
+            end
+          end
+
+          context 'when reading the entry of the file fails' do
+            # @param code [String] HTTP code
+            def failing_read(code)
+              allow(node).to(receive(:read).with('files/f2').and_raise(Rest::CallError.new(messages: ["HTTP #{code}"], response: instance_double(Net::HTTPResponse, code: code))))
+            end
+
+            it 'skips a file that no longer exists (404)' do
+              failing_read('404')
+              expect(execute('events').data).to(eq('events finished'))
+              expect(transfers).to(be_empty)
+            end
+
+            it 'raises other errors of the API (500)' do
+              failing_read('500')
+              expect { execute('events') }.to(raise_error(Rest::CallError, /HTTP 500/))
             end
           end
 

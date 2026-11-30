@@ -12,6 +12,7 @@ Released: [Place date of release here]
 
 ### Issues Fixed
 
+* `preview events`, `preview trevents`: only a file or folder that no longer exists (HTTP 404 of the Node API) is skipped, any other error of the Node API (401, 500, network) is raised (was taken as a deleted file, silently).
 * An unknown option on the command line, e.g. mistyped (`server upload <FILE> --to-foldr=/x`), or of a plugin that the command does not use (`server upload <FILE> --workspace=x`), is refused before the command is executed (`unprocessed options`, exit code 2): the command was executed without it, then the error was reported (here, the file was transferred to the default folder). With `mcp server`, it is an error (it was ignored). An option that the command could use, but did not (e.g. `config echo 1 --workspace=x`), and a short option, are still reported after the command.
 * `server`, `config detect`: the detection of an SSH server has a timeout of 5 seconds to connect and to receive the banner, and closes its connection (was no timeout: a host that does not answer blocked the detection, and one connection stayed open for each URL tried).
 * `server`: an empty or unreadable default public key file (e.g. `~/.ssh/id_ed25519-cert.pub`) is logged as a warning (was an error `could not load public key file`, at each command, even when the authentication succeeded).

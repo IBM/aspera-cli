@@ -137,7 +137,7 @@ module Aspera
               folder_id = event.dig('data', 'tags', Aspera::Transfer::Spec::TAG_RESERVED, 'node', 'file_id')
               folder_id ||= event.dig('data', 'file_id')
               if !folder_id.nil?
-                folder_entry = @api_node.read("files/#{folder_id}") rescue nil
+                folder_entry = read_entry(folder_id)
                 scan_folder_files(folder_entry) unless folder_entry.nil?
               end
             end
@@ -174,7 +174,7 @@ module Aspera
             elsif Array(event['types']).include?('file.deleted')
               delete_preview(event['data'])
             else
-              file_entry = @api_node.read("files/#{event['data']['id']}") rescue nil
+              file_entry = read_entry(event['data']['id'])
               if !file_entry.nil? &&
                   @option_skip_folders.none? { |d| file_entry['path'].start_with?(d) } &&
                   @filter_block.call(file_entry)
@@ -191,6 +191,18 @@ module Aspera
               iteration_persistency.save
             end
           end
+          nil
+        end
+
+        # Read a file or folder entry of the Node API.
+        # Only "not found" is expected (deleted since the event): other errors are raised.
+        # @param id [String] file id
+        # @return [Hash, nil] entry, or `nil` if it no longer exists
+        def read_entry(id)
+          @api_node.read("files/#{id}")
+        rescue Rest::CallError => e
+          raise unless e.response&.code.to_s.eql?('404')
+          Log.log.debug { "Entry #{id} not found, skipping: #{e.message}" }
           nil
         end
 
