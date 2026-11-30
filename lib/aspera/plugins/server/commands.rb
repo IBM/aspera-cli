@@ -16,6 +16,8 @@ require_relative '../../assert'
 require_relative '../../environment'
 require_relative '../xfer/transfer_agent'
 require 'shellwords'
+require 'socket'
+require 'timeout'
 require 'tmpdir'
 module Aspera
   module Plugins
@@ -33,6 +35,9 @@ module Aspera
         URI_SCHEMES = [SSH_SCHEME, LOCAL_SCHEME, HTTPS_SCHEME].freeze
         # Schema of option `ssh_options`, in the schemas of the bundle (manifest `schemas`)
         SSH_OPTIONS = 'server_opts:components.schemas.SshOptions'
+
+        # Seconds allowed to connect to a server, and then to receive its SSH banner, when detecting it
+        DETECT_TIMEOUT_SEC = 5
 
         private_constant :SSH_SCHEME, :URI_SCHEMES
 
@@ -65,9 +70,15 @@ module Aspera
               server_uri = URI.parse(base_url)
               Log.log.debug { "URI=#{server_uri}, host=#{server_uri.hostname}, port=#{server_uri.port}, scheme=#{server_uri.scheme}" }
               next unless server_uri.scheme.eql?(SSH_SCHEME)
-              socket = TCPSocket.new(server_uri.hostname, server_uri.port)
-              socket.puts('SSH-2.0-Ascli_0.0')
-              version = socket.gets.chomp
+              socket = nil
+              begin
+                socket = Socket.tcp(server_uri.hostname, server_uri.port, connect_timeout: DETECT_TIMEOUT_SEC)
+                socket.puts('SSH-2.0-Ascli_0.0')
+                raise Timeout::Error, "no SSH banner from #{base_url} in #{DETECT_TIMEOUT_SEC} seconds" unless socket.wait_readable(DETECT_TIMEOUT_SEC)
+                version = socket.gets.to_s.chomp
+              ensure
+                socket&.close
+              end
               return {version: version.gsub(/^SSH-2.0-/, ''), url: base_url} if version.match?(/^SSH-2.0-/)
             rescue StandardError => e
               error = e

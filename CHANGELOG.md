@@ -12,6 +12,7 @@ Released: [Place date of release here]
 
 ### Issues Fixed
 
+* `server`, `config detect`: the detection of an SSH server has a timeout of 5 seconds to connect and to receive the banner, and closes its connection (was no timeout: a host that does not answer blocked the detection, and one connection stayed open for each URL tried).
 * `faspex5 gateway`, `aoc gateway`: errors are those of Faspex 4, that Faspex 4 clients display: a failed package creation (also invalid parameters) has HTTP code 200 and `error` with `user_message` and `internal_message`, other errors have `code` and `user_message` (were `error`, with codes 400 and 500); an unknown endpoint is code 404 (was 400).
 * `orchestrator`: an error of the API is reported also with HTTP code 200 (default of Orchestrator, unless `strict_api_validation`), it was shown as a result; the status of a work order not started or failed is given (`status_details`, was empty).
 * Errors of REST APIs: the message of an error is given once, with the code of error of the product in parentheses (e.g. `bad key (invalid_grant)`), then the other fields of the error, then the method, URL (without query) and HTTP status (e.g. `GET https://example.com/api/v1/users: 404 Not Found`, was the host and status); it was repeated by each shape of error that matched (e.g. `invalid_grant`, `error_description: bad key`, `bad key`, `error: invalid_grant`). When the shape of an error is not known, an excerpt of the body of the response is given (secrets hidden, title of an HTML page), it was not.
