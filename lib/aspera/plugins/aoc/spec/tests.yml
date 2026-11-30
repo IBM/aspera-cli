@@ -800,7 +800,7 @@ aoc_pack_recv_all:
     - --once-only=yes
     - --to-folder=$(TMP)
     - --query.max=5
-    - --lock-port=50101
+    - --lock.port=50101
     - --package-folder.fld.0=name
     - --package-folder.fld.1=id
     - --package-folder.opt=true
@@ -916,7 +916,7 @@ aoc_pack_recv_shbx:
     - --once-only=yes
     - --to-folder=$(TMP)
     - --query.max=5
-    - --lock-port=50101
+    - --lock.port=50101
     - --query=@json:@extend:{"dropbox_name":"@preset:awa.shared_inbox_name@","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}
     - --ts=@json:{"resume_policy":"sparse_csum","target_rate_kbps":50000}
 aoc_pack_list_shbx:

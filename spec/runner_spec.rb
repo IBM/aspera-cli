@@ -325,16 +325,71 @@ module Aspera
           end
         end
 
-        describe '#run_with_result: lock port' do
-          it 'does not execute the command if another instance holds the port' do
-            warnings = []
+        describe '#run_with_result: option lock' do
+          let(:warnings) { [] }
+          let(:lock_file) { File.join(home, 'ascli.lock') }
+
+          before do
             allow(Log.log).to(receive(:warn)) { |*args, &block| warnings.push(block ? block.call : args.first) }
+          end
+
+          # @return [Integer] a local TCP port free at the time of the call
+          def free_port
             server = TCPServer.new('127.0.0.1', 0)
-            port = server.addr[1]
-            expect(Runner.new(['config', 'echo', 'hello', "--lock-port=#{port}"]).run_with_result).to(be_nil)
-            expect(warnings).to(include(/Another instance is already running/))
+            server.addr[1]
           ensure
             server&.close
+          end
+
+          # @return [Result, nil] result of the command `config echo hello` with the given options
+          def echo(*argv) = Runner.new(['config', 'echo', 'hello', *argv]).run_with_result
+
+          it 'does not execute the command if another instance holds the port' do
+            server = TCPServer.new('127.0.0.1', 0)
+            port = server.addr[1]
+            ["--lock.port=#{port}", "--lock=#{port}", "--lock-port=#{port}"].each do |option|
+              warnings.clear
+              expect(echo(option)).to(be_nil, option)
+              expect(warnings).to(include(/Another instance is already running/), option)
+            end
+            expect(warnings).to(include(/lock_port is deprecated/))
+          ensure
+            server&.close
+          end
+
+          it 'takes a plain value as the port' do
+            port = free_port
+            runner = Runner.new(['config', 'echo', 'hello', "--lock=#{port}"])
+            expect(runner.run_with_result.data).to(eq('hello'))
+            expect(runner.context.options.get_option(:lock)).to(eq({'port' => port}))
+          end
+
+          it 'does not execute the command if another instance holds the file' do
+            File.open(lock_file, File::RDWR | File::CREAT) do |held|
+              expect(held.flock(File::LOCK_EX | File::LOCK_NB)).to(be_truthy)
+              expect(echo("--lock.file=#{lock_file}")).to(be_nil)
+              expect(warnings).to(include(/Another instance is already running \(lock file: /))
+              # Both are needed: the port is released when the file is not available
+              port = free_port
+              expect(echo("--lock.port=#{port}", "--lock.file=#{lock_file}")).to(be_nil)
+              expect { TCPServer.new('127.0.0.1', port).close }.not_to(raise_error)
+            end
+          end
+
+          it 'releases the locks at the end of the command, and keeps the file' do
+            port = free_port
+            expect(echo("--lock.port=#{port}", "--lock.file=#{lock_file}").data).to(eq('hello'))
+            expect(File.exist?(lock_file)).to(be(true))
+            File.open(lock_file, File::RDWR) { |file| expect(file.flock(File::LOCK_EX | File::LOCK_NB)).to(be_truthy) }
+            expect { TCPServer.new('127.0.0.1', port).close }.not_to(raise_error)
+            # A second command in the same process (e.g. `mcp server`) takes them again
+            expect(echo("--lock.port=#{port}", "--lock.file=#{lock_file}").data).to(eq('hello'))
+          end
+
+          it 'refuses an invalid port, and a lock file that cannot be created' do
+            expect { echo('--lock=abc') }.to(raise_error(BadArgument, /not an integer/))
+            expect { echo('--lock.port=0') }.to(raise_error(BadArgument, /less than/))
+            expect { echo("--lock.file=#{File.join(home, 'missing', 'ascli.lock')}") }.to(raise_error(Cli::Error, /Option lock.file: No such file/))
           end
         end
 
@@ -367,6 +422,14 @@ module Aspera
           before do
             # No network access: `transferd list` reads the locations of the SDK
             allow(Ascp::Installation.instance).to(receive(:sdk_locations).and_return([{'platform' => 'test', 'version' => '1.0', 'url' => 'https://example.com/sdk'}]))
+          end
+
+          it 'is not an error when another instance holds the lock' do
+            server = TCPServer.new('127.0.0.1', 0)
+            stdout, messages, status = run_command('config', 'echo', 'hello', "--lock.port=#{server.addr[1]}")
+            expect([stdout, messages, status]).to(eq(['', [], 0]))
+          ensure
+            server&.close
           end
 
           it 'refuses a mistyped option before the command is executed' do

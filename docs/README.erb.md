@@ -5853,26 +5853,30 @@ This avoids situations such as:
 
 - Duplicate `preview` outputs
 
-##### Option: `lock_port`
+##### Option: `lock`
 
-<%=tool%> provides a built-in locking mechanism via the `lock_port` option.
+<%=tool%> provides a built-in locking mechanism with the composite option `lock` (use `--lock=help` to display this schema):
 
-- `lock_port` prevents concurrent executions of the same command.
+<%=schema_to_table(Aspera::Schema::Registry::LOCK_OPTIONS)%>
 
-- If another instance is already running and holding the specified port, the new execution exits immediately.
+A plain value is the `port`, for example: `--lock=12345`.
+Option `lock_port` is deprecated: use `--lock.port` (an option preset with `lock_port` still works).
 
-Under the hood, this works by opening a local TCP server port.
-If the port is already in use, the process fails, effectively acting as a local lock.
-The lock is released automatically when the process exits.
+If another instance holds a lock, the command is not executed: a warning is displayed, and the exit code is 0, so that a scheduler does not report an error.
+The locks are released when the command ends, also if the process is killed.
+
+- `port`: a local TCP server port is opened while the command runs. If the port is already in use, another instance holds the lock.
+- `file`: the file is locked while the command runs, with the lock of the operating system (Ruby `File#flock`: `flock` on Linux and macOS, `LockFileEx` on Windows). The file is created if needed, and is not deleted at the end: another instance may have it open.
 
 > [!NOTE]
-> When using <%=tool%> in containers, `lock_port` only works within the same container.
-> Each container has its own network namespace, so the lock does not apply across containers.
+> When using <%=tool%> in containers, `port` only works within the same container: each container has its own network namespace.
+> Use `file`, with a file in a volume shared by the containers.
+> A lock file is reliable on a local file system (also a volume shared by containers of the same host), not always on a network file system (NFS).
 
 Example: Test <%=tool%> locking by running this command in two separate terminals within 30 seconds:
 
 ```shell
-<%=cmd%> config echo @ruby:'sleep 30' --lock-port=12345
+<%=cmd%> config echo @ruby:'sleep 30' --lock.port=12345
 ```
 
 - The first instance will sleep for 30 seconds.
@@ -5882,6 +5886,8 @@ Example: Test <%=tool%> locking by running this command in two separate terminal
 ```text
 WARN -- : Another instance is already running (Address already in use - bind(2) for "127.0.0.1" port 12345).
 ```
+
+The same with a lock file: `--lock.file=/tmp/<%=cmd%>_test.lock`.
 
 ##### OS-based concurrency protection
 
@@ -7772,23 +7778,23 @@ Virtually any transfer on a **repository** on a regular basis might emulate a ho
 ##### Scheduling
 
 Once <%=tool%> command line arguments are defined, run the command using the OS native scheduler, for example, every minute or every 5 minutes.
-See [Scheduler](#scheduler) (and option `lock_port`).
+See [Scheduler](#scheduler) (and option [`lock`](#option-lock)).
 
 #### Example: Upload hot folder
 
 ```shell
-<%=cmd%> server upload source_hot --to-folder=/Upload/target_hot --lock-port=12345 --ts=@json:'{"remove_after_transfer":true,"remove_empty_directories":true,"exclude_newer_than":-8,"src_base":"source_hot"}'
+<%=cmd%> server upload source_hot --to-folder=/Upload/target_hot --lock.port=12345 --ts=@json:'{"remove_after_transfer":true,"remove_empty_directories":true,"exclude_newer_than":-8,"src_base":"source_hot"}'
 ```
 
 The local folder (here, relative path: `source_hot`) is sent (upload) to an Aspera server.
 Source files are deleted after transfer.
 Growing files will be sent only once they do not grow anymore (based on an 8-second cool-off period).
-If a transfer takes more than the execution period, then the subsequent execution is skipped (`lock_port`) preventing multiple concurrent runs.
+If a transfer takes more than the execution period, then the subsequent execution is skipped (option `lock`) preventing multiple concurrent runs.
 
 #### Example: Unidirectional synchronization (upload) to server
 
 ```shell
-<%=cmd%> server upload source_sync --to-folder=/Upload/target_sync --lock-port=12345 --ts=@json:'{"resume_policy":"sparse_csum","exclude_newer_than":-8,"src_base":"source_sync"}'
+<%=cmd%> server upload source_sync --to-folder=/Upload/target_sync --lock.port=12345 --ts=@json:'{"resume_policy":"sparse_csum","exclude_newer_than":-8,"src_base":"source_sync"}'
 ```
 
 This can also be used with other folder-based applications: Aspera on Cloud, Shares, Node.
@@ -7796,7 +7802,7 @@ This can also be used with other folder-based applications: Aspera on Cloud, Sha
 #### Example: Unidirectional synchronization (download) from Aspera on Cloud Files
 
 ```shell
-<%=cmd%> aoc files download . --to-folder=. --lock-port=12345 --progress-bar=no --out.level=data --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000,"exclude_newer_than":-8,"delete_before_transfer":true}'
+<%=cmd%> aoc files download . --to-folder=. --lock.port=12345 --progress-bar=no --out.level=data --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000,"exclude_newer_than":-8,"delete_before_transfer":true}'
 ```
 
 > [!NOTE]
@@ -8135,8 +8141,8 @@ For example, when using the container, override that file with a volume and remo
 Another possibility is to add this option: `--transfer=@json:'{"ascp_args":["--partial-file-suffix="]}'` : this overrides the value in config file.
 
 > [!NOTE]
-> If one relies on `--lock-port` when using containers to avoid parallel transfers in a cron job, this may be the cause, as `lock_port` does not lock across containers.
-> Use `flock` instead.
+> If one relies on `--lock.port` when using containers to avoid parallel transfers in a cron job, this may be the cause, as `lock.port` does not lock across containers.
+> Use `--lock.file` instead, with a file in a volume shared by the containers (see [Option: `lock`](#option-lock)).
 
 ## Security and Trust
 

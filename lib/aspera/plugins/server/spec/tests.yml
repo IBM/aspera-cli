@@ -617,7 +617,7 @@ serv_hot_run:
     - server
     - upload
     - --to-folder=@extend:@preset:server1_info.upload_folder@/target_hot
-    - --lock-port=50101
+    - --lock.port=50101
     - --transfer.ascp_args=@list:,--remove-after-transfer,--remove-empty-directories,--exclude-newer-than=-8,--src-base,$(PATH_HOT_FOLDER)
     - $(PATH_HOT_FOLDER)
 serv_hot_check:
@@ -638,7 +638,7 @@ serv_hot_run_second:
     - server
     - upload
     - --to-folder=@extend:@preset:server1_info.upload_folder@/target_hot
-    - --lock-port=50101
+    - --lock.port=50101
     - --transfer.ascp_args=@list:,--remove-after-transfer,--remove-empty-directories,--exclude-newer-than=-8,--src-base,$(PATH_HOT_FOLDER)
     - $(PATH_HOT_FOLDER)
 serv_hot_check_second:

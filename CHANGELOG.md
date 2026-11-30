@@ -9,10 +9,12 @@ Released: [Place date of release here]
 * An unknown value of a command or of an option suggests the closest valid values (e.g. `unknown value for command: confg, did you mean: config?`), the list of valid values is still given; also for an unknown word in the command path of `config commands`.
 * Options `url`, `username` and `password`: the description in `--help` and `config options` fits each plugin (e.g. `https://node.example.com:9092` for `node`, `https://<ORG>.ibmaspera.com` for `aoc`). External plugins can give their own with `describe_option`.
 * `-h` does not list deprecated options (e.g. `--display`, `--output`, `--table-style`, `--flat-hash`, `--multi-single`, `--show-secrets`, `--image`): they are still accepted, with their deprecation warning. `config options <PLUGIN>` still lists them, with their replacement.
+* New option `lock` (`--lock=help` shows its schema): `--lock.port` replaces `lock_port` (deprecated, still accepted, also in presets), and `--lock.file` locks a file with the lock of the operating system, which works across containers that share a volume (`lock.port` does not). See the manual, section "Option: `lock`".
 * Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
 
 ### Issues Fixed
 
+* Option `lock_port`: when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (exit code 0: it also reported `unprocessed values` and exited with code 2). The port is closed when the command ends (`mcp server` executes commands in its process: the port stayed open).
 * `--out=help`: the default of `level` is `info` with format `table`, else `data` (was shown as `data`); also said in the manual, section "Option: `--out.level`".
 * `--format=table` and `csv`: a field with value `null` is displayed as `<null>`, as the manual says (it was not displayed, unless `--out.flat=no`, and an object with one other field was displayed as the value of that field).
 * `--out.fields`: a field is displayed once, at the position where it is named (e.g. `b,DEF` when `b` is a default field: it was displayed twice; `DEF,b` moves `b` to the end).

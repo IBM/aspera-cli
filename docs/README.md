@@ -6327,26 +6327,33 @@ This avoids situations such as:
 
 - Duplicate `preview` outputs
 
-##### Option: `lock_port`
+##### Option: `lock`
 
-`ascli` provides a built-in locking mechanism via the `lock_port` option.
+`ascli` provides a built-in locking mechanism with the composite option `lock` (use `--lock=help` to display this schema):
 
-- `lock_port` prevents concurrent executions of the same command.
+| Field | Type | Description |
+| ----- | ------- | -------------------------------------------------------------------------------- |
+| `file` | `String` | File locked while the command runs (created if needed, not deleted): a second instance cannot lock it. Shared by containers that mount the same volume of the same host. |
+| `port` | `Integer` | Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it. Not shared by containers: each one has its own network. |
 
-- If another instance is already running and holding the specified port, the new execution exits immediately.
+A plain value is the `port`, for example: `--lock=12345`.
+Option `lock_port` is deprecated: use `--lock.port` (an option preset with `lock_port` still works).
 
-Under the hood, this works by opening a local TCP server port.
-If the port is already in use, the process fails, effectively acting as a local lock.
-The lock is released automatically when the process exits.
+If another instance holds a lock, the command is not executed: a warning is displayed, and the exit code is 0, so that a scheduler does not report an error.
+The locks are released when the command ends, also if the process is killed.
+
+- `port`: a local TCP server port is opened while the command runs. If the port is already in use, another instance holds the lock.
+- `file`: the file is locked while the command runs, with the lock of the operating system (Ruby `File#flock`: `flock` on Linux and macOS, `LockFileEx` on Windows). The file is created if needed, and is not deleted at the end: another instance may have it open.
 
 > [!NOTE]
-> When using `ascli` in containers, `lock_port` only works within the same container.
-> Each container has its own network namespace, so the lock does not apply across containers.
+> When using `ascli` in containers, `port` only works within the same container: each container has its own network namespace.
+> Use `file`, with a file in a volume shared by the containers.
+> A lock file is reliable on a local file system (also a volume shared by containers of the same host), not always on a network file system (NFS).
 
 Example: Test `ascli` locking by running this command in two separate terminals within 30 seconds:
 
 ```shell
-ascli config echo @ruby:'sleep 30' --lock-port=12345
+ascli config echo @ruby:'sleep 30' --lock.port=12345
 ```
 
 - The first instance will sleep for 30 seconds.
@@ -6356,6 +6363,8 @@ ascli config echo @ruby:'sleep 30' --lock-port=12345
 ```text
 WARN -- : Another instance is already running (Address already in use - bind(2) for "127.0.0.1" port 12345).
 ```
+
+The same with a lock file: `--lock.file=/tmp/ascli_test.lock`.
 
 ##### OS-based concurrency protection
 
@@ -6779,7 +6788,7 @@ OPTIONS: global
     --logger=stderr|stdout|syslog  Logging method
     --log=HASH                     Logging options (dot-notation: level, type, format, secrets)
     --security=HASH                Security restrictions (dot-notation: level, allowed_paths)
-    --lock-port=INT                Prevent dual execution of a command, e.g. in cron
+    --lock=HASH                    Prevent dual execution of a command, e.g. in cron (dot-notation: port, file)
     --once-only=yes|no             Process only new items (some commands)
     --dry-run=yes|no               Do not perform changes, only show what would be done
     --log-secrets=yes|no           Show passwords in logs
@@ -8005,7 +8014,7 @@ The environment provided contains the following additional variable:
 Example:
 
 ```shell
-ascli aoc admin analytics transfers --once-only=yes --lock-port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify-to=active --notify-template=@file:mytemplate.erb
+ascli aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify-to=active --notify-template=@file:mytemplate.erb
 ```
 
 Options:
@@ -8657,7 +8666,7 @@ The `package_folder` option (`Hash`) controls how downloaded packages are organi
 ##### Example: Receive all packages from a given shared inbox
 
 ```shell
-ascli aoc packages recv ALL --workspace=_workspace_ --once-only=yes --lock-port=12345 --query=@json:'{"dropbox_name":"_shared_inbox_name_","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}' --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000}'
+ascli aoc packages recv ALL --workspace=_workspace_ --once-only=yes --lock.port=12345 --query=@json:'{"dropbox_name":"_shared_inbox_name_","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}' --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000}'
 ```
 
 To list packages that would be downloaded, without downloading them, replace `recv ALL` with `list` (keep options `once_only` and `query`).
@@ -8667,12 +8676,12 @@ To list packages that would be downloaded, without downloading them, replace `re
 It is possible to automatically download new packages, like using Aspera Cargo:
 
 ```shell
-ascli aoc packages recv ALL --once-only=yes --lock-port=12345
+ascli aoc packages recv ALL --once-only=yes --lock.port=12345
 ```
 
 - `ALL` (case-sensitive) will download all packages
 - `--once-only=yes` keeps memory of any downloaded package in persistency files located in the configuration folder
-- `--lock-port=12345` ensures that only one instance is started at the same time, to avoid running two downloads in parallel
+- `--lock.port=12345` ensures that only one instance is started at the same time, to avoid running two downloads in parallel
 
 Typically, one would execute this command on a regular basis, using the method of your choice: see [Scheduler](#scheduler).
 
@@ -9269,8 +9278,8 @@ packages list
 packages list --query=@json:'{"dropbox_name":"my_shared_inbox_name","sort":"-received_at","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false}'
 packages receive <ID> --to-folder=.
 packages receive <ID> --to-folder=. /
-packages receive ALL --once-only=yes --to-folder=. --query.max=5 --lock-port=50101 --package-folder.fld.0=name --package-folder.fld.1=id --package-folder.opt=true
-packages receive ALL --once-only=yes --to-folder=. --query.max=5 --lock-port=50101 --query=@json:'{"dropbox_name":"my_shared_inbox_name","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}' --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000}'
+packages receive ALL --once-only=yes --to-folder=. --query.max=5 --lock.port=50101 --package-folder.fld.0=name --package-folder.fld.1=id --package-folder.opt=true
+packages receive ALL --once-only=yes --to-folder=. --query.max=5 --lock.port=50101 --query=@json:'{"dropbox_name":"my_shared_inbox_name","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}' --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000}'
 packages receive ALL --url=<PUBLIC_LINK_RECV_FROM_AOC_USER> --to-folder=.
 packages receive INIT --once-only=yes --query.dropbox_name=my_shared_inbox_name
 packages send --workspace=my_workspace_shared_inbox --validate-metadata=yes @json:'{"name":"package title","recipients":["my_shared_inbox_meta"],"metadata":[{"input_type":"single-text","name":"Project Id","values":["123"]},{"input_type":"single-dropdown","name":"Type","values":["Opt2"]},{"input_type":"multiple-checkbox","name":"CheckThose","values":["Check1","Check2"]},{"input_type":"date","name":"Optional Date","values":["2021-01-13T15:02:00.000Z"]}]}' test_file.bin
@@ -9516,7 +9525,7 @@ upload --sources=@ts --ts=@json:'{"paths":[{"source":"test_file.bin","destinatio
 upload --src-type=pair --sources=@json:'["test_file.bin","my_inside_folder/other_name_3"]' --transfer.quiet=false
 upload --src-type=pair test_file.bin my_inside_folder/other_name_2 --notify-to=my_email_external '--transfer.ascp_args=@list: -l 100m'
 upload --src-type=pair test_file.bin my_upload_folder/other_name_5 --ts=@json:'{"cipher":"aes-192-gcm","content_protection":"encrypt","content_protection_password":"<PASSWORD>","cookie":"biscuit","create_dir":true,"delete_before_transfer":false,"delete_source":false,"exclude_newer_than":"-1","exclude_older_than":"-10000","fasp_port":33001,"http_fallback":false,"multi_session":0,"overwrite":"diff+older","precalculate_job_size":true,"preserve_access_time":true,"preserve_creation_time":true,"rate_policy":"fair","resume_policy":"sparse_csum"}'
-upload --to-folder=my_upload_folder/target_hot --lock-port=50101 --transfer.ascp_args=@list:,--remove-after-transfer,--remove-empty-directories,--exclude-newer-than=-8,--src-base,hot_folder hot_folder
+upload --to-folder=my_upload_folder/target_hot --lock.port=50101 --transfer.ascp_args=@list:,--remove-after-transfer,--remove-empty-directories,--exclude-newer-than=-8,--src-base,hot_folder hot_folder
 upload /test_file.bin --to-folder=my_upload_folder --transfer.agent=node --transfer.url=http://localhost:12348 --transfer.username=sim --transfer.password=<PASSWORD>
 upload test_file.bin --to-folder=my_inside_folder --ts=@json:'{"multi_session":3,"multi_session_threshold":1,"resume_policy":"none","target_rate_kbps":100000}' --transfer=@json:'{"spawn_delay_sec":2.5,"multi_incr_udp":false}' --progress-bar=yes
 ```
@@ -11937,13 +11946,13 @@ For example:
 ```shell
 su -s /bin/bash - xfer
 
-ascli config preset set <PREVIEW_PRESET_NAME> @: url=https://localhost:9092 username=<ACCESS_KEY> password=<SECRET> skip_types=office lock_port=12346
+ascli config preset set <PREVIEW_PRESET_NAME> @: url=https://localhost:9092 username=<ACCESS_KEY> password=<SECRET> skip_types=office lock.port=12346
 
 ascli config preset set default preview <PREVIEW_PRESET_NAME>
 ```
 
 This example assumes that Office file generation is disabled. Remove `--skip-types=office` if needed.
-`lock_port` prevents concurrent execution of generation when using a scheduler.
+`lock.port` prevents concurrent execution of generation when using a scheduler.
 
 One can check if the access key is well configured using:
 
@@ -13280,23 +13289,23 @@ Virtually any transfer on a **repository** on a regular basis might emulate a ho
 ##### Scheduling
 
 Once `ascli` command line arguments are defined, run the command using the OS native scheduler, for example, every minute or every 5 minutes.
-See [Scheduler](#scheduler) (and option `lock_port`).
+See [Scheduler](#scheduler) (and option [`lock`](#option-lock)).
 
 #### Example: Upload hot folder
 
 ```shell
-ascli server upload source_hot --to-folder=/Upload/target_hot --lock-port=12345 --ts=@json:'{"remove_after_transfer":true,"remove_empty_directories":true,"exclude_newer_than":-8,"src_base":"source_hot"}'
+ascli server upload source_hot --to-folder=/Upload/target_hot --lock.port=12345 --ts=@json:'{"remove_after_transfer":true,"remove_empty_directories":true,"exclude_newer_than":-8,"src_base":"source_hot"}'
 ```
 
 The local folder (here, relative path: `source_hot`) is sent (upload) to an Aspera server.
 Source files are deleted after transfer.
 Growing files will be sent only once they do not grow anymore (based on an 8-second cool-off period).
-If a transfer takes more than the execution period, then the subsequent execution is skipped (`lock_port`) preventing multiple concurrent runs.
+If a transfer takes more than the execution period, then the subsequent execution is skipped (option `lock`) preventing multiple concurrent runs.
 
 #### Example: Unidirectional synchronization (upload) to server
 
 ```shell
-ascli server upload source_sync --to-folder=/Upload/target_sync --lock-port=12345 --ts=@json:'{"resume_policy":"sparse_csum","exclude_newer_than":-8,"src_base":"source_sync"}'
+ascli server upload source_sync --to-folder=/Upload/target_sync --lock.port=12345 --ts=@json:'{"resume_policy":"sparse_csum","exclude_newer_than":-8,"src_base":"source_sync"}'
 ```
 
 This can also be used with other folder-based applications: Aspera on Cloud, Shares, Node.
@@ -13304,7 +13313,7 @@ This can also be used with other folder-based applications: Aspera on Cloud, Sha
 #### Example: Unidirectional synchronization (download) from Aspera on Cloud Files
 
 ```shell
-ascli aoc files download . --to-folder=. --lock-port=12345 --progress-bar=no --out.level=data --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000,"exclude_newer_than":-8,"delete_before_transfer":true}'
+ascli aoc files download . --to-folder=. --lock.port=12345 --progress-bar=no --out.level=data --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000,"exclude_newer_than":-8,"delete_before_transfer":true}'
 ```
 
 > [!NOTE]
@@ -13678,8 +13687,8 @@ For example, when using the container, override that file with a volume and remo
 Another possibility is to add this option: `--transfer=@json:'{"ascp_args":["--partial-file-suffix="]}'` : this overrides the value in config file.
 
 > [!NOTE]
-> If one relies on `--lock-port` when using containers to avoid parallel transfers in a cron job, this may be the cause, as `lock_port` does not lock across containers.
-> Use `flock` instead.
+> If one relies on `--lock.port` when using containers to avoid parallel transfers in a cron job, this may be the cause, as `lock.port` does not lock across containers.
+> Use `--lock.file` instead, with a file in a volume shared by the containers (see [Option: `lock`](#option-lock)).
 
 ## Security and Trust
 

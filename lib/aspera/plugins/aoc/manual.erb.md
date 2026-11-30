@@ -547,7 +547,7 @@ The environment provided contains the following additional variable:
 Example:
 
 ```shell
-<%=cmd%> aoc admin analytics transfers --once-only=yes --lock-port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify-to=active --notify-template=@file:mytemplate.erb
+<%=cmd%> aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify-to=active --notify-template=@file:mytemplate.erb
 ```
 
 Options:
@@ -1194,7 +1194,7 @@ The `package_folder` option (`Hash`) controls how downloaded packages are organi
 ##### Example: Receive all packages from a given shared inbox
 
 ```shell
-<%=cmd%> aoc packages recv ALL --workspace=_workspace_ --once-only=yes --lock-port=12345 --query=@json:'{"dropbox_name":"_shared_inbox_name_","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}' --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000}'
+<%=cmd%> aoc packages recv ALL --workspace=_workspace_ --once-only=yes --lock.port=12345 --query=@json:'{"dropbox_name":"_shared_inbox_name_","archived":false,"received":true,"has_content":true,"exclude_dropbox_packages":false,"include_draft":false}' --ts=@json:'{"resume_policy":"sparse_csum","target_rate_kbps":50000}'
 ```
 
 To list packages that would be downloaded, without downloading them, replace `recv ALL` with `list` (keep options `once_only` and `query`).
@@ -1204,12 +1204,12 @@ To list packages that would be downloaded, without downloading them, replace `re
 It is possible to automatically download new packages, like using Aspera Cargo:
 
 ```shell
-<%=cmd%> aoc packages recv ALL --once-only=yes --lock-port=12345
+<%=cmd%> aoc packages recv ALL --once-only=yes --lock.port=12345
 ```
 
 - `ALL` (case-sensitive) will download all packages
 - `--once-only=yes` keeps memory of any downloaded package in persistency files located in the configuration folder
-- `--lock-port=12345` ensures that only one instance is started at the same time, to avoid running two downloads in parallel
+- `--lock.port=12345` ensures that only one instance is started at the same time, to avoid running two downloads in parallel
 
 Typically, one would execute this command on a regular basis, using the method of your choice: see [Scheduler](#scheduler).
 

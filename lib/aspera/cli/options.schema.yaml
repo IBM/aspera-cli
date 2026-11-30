@@ -168,6 +168,30 @@ components:
             Such a transfer fails if `ascp` reads its file list again: next session of a multi-session transfer, or resume after an error.
             Use `0` only when no other transfer is in progress, not in a permanent configuration.
           default: 5d
+    LockOptions:
+      type: object
+      description: >-
+        Prevent dual execution of a command, e.g. in cron.
+        A plain value, e.g. `--lock=12345`, is the `port`.
+        If a lock is held by another process, the command is not executed: a warning is displayed, exit code is 0.
+        If `port` and `file` are both set, both locks are needed.
+      additionalProperties: false
+      properties:
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: >-
+            Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it.
+            Not shared by containers: each one has its own network.
+        file:
+          type: string
+          x-cli-complete: file
+          # The client chooses a path to create: refused at levels medium and high (as option `pid_file`)
+          x-security: low
+          description: >-
+            File locked while the command runs (created if needed, not deleted): a second instance cannot lock it.
+            Shared by containers that mount the same volume of the same host.
     McpServerOptions:
       type: object
       additionalProperties: false

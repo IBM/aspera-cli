@@ -113,7 +113,9 @@ module Aspera
         end
 
         it 'proposes placeholder for typed options' do
-          expect(run_words('--lock-port')).to(eq(['<Integer>']))
+          expect(run_words('--version-check-days')).to(eq(['<Integer>']))
+          # A key of a schema: with its description
+          expect(run_words('--lock.port').first).to(start_with('<Integer>'))
           expect(run_words('server', '--url')).to(eq(['<String>']))
           expect(run_words('--vault')).to(eq(['<Hash>']))
         end

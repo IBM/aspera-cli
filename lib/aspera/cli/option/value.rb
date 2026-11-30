@@ -168,7 +168,7 @@ module Aspera
           check_sub_options_security(new_value) if restricted
           # Set by the one who starts the process: a secret (e.g. in a `Hash`) of the environment can be sent to a URL of the environment, see `Security#check_credentials_in`
           Security.instance.add_configured(new_value) if source.eql?(:env)
-          new_value = {@shorthand => new_value} if @shorthand && new_value.is_a?(String)
+          new_value = {@shorthand => shorthand_value(new_value)} if @shorthand && new_value.is_a?(String)
           declare_secrets(new_value)
           Log.log.trace1 { "#{source}: #{@option} <- (#{new_value.class})#{Secret::Hider.instance.hidden_copy(new_value)}" }
           Aspera.assert_type(new_value, *@types, type: BadArgument) { "Option #{@option}" } if @types
@@ -217,6 +217,15 @@ module Aspera
         # @return [Boolean] `true` if a value from this source is checked against security level
         def restricted_source?(source)
           !%i[default code env].include?(source)
+        end
+
+        # @param value [String] Plain value given to a `Hash` option with a shorthand
+        # @return [Object] Value with the type of the shorthand property in the schema: an `Integer` for `integer` (e.g. `--lock=12345`), else as is
+        def shorthand_value(value)
+          return value if @schema.nil?
+          return value unless Schema::Registry.instance.reader(@schema).dig('properties', @shorthand).current['type'].eql?('integer')
+          # Not an integer: the schema validation reports the error
+          Integer(value, 10, exception: false) || value
         end
 
         # @param value [Object] Value of the option

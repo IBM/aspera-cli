@@ -181,13 +181,13 @@ For example:
 ```shell
 su -s /bin/bash - xfer
 
-<%=cmd%> config preset set <%=ph :preview_preset_name%> @: url=https://localhost:9092 username=<%=ph :access_key%> password=<%=ph :secret%> skip_types=office lock_port=12346
+<%=cmd%> config preset set <%=ph :preview_preset_name%> @: url=https://localhost:9092 username=<%=ph :access_key%> password=<%=ph :secret%> skip_types=office lock.port=12346
 
 <%=cmd%> config preset set default preview <%=ph :preview_preset_name%>
 ```
 
 This example assumes that Office file generation is disabled. Remove `--skip-types=office` if needed.
-`lock_port` prevents concurrent execution of generation when using a scheduler.
+`lock.port` prevents concurrent execution of generation when using a scheduler.
 
 One can check if the access key is well configured using:
 

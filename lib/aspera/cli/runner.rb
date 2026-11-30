@@ -107,17 +107,9 @@ module Aspera
         # Before anything is done for the command: a long option that the command cannot declare (e.g. mistyped) is refused, not ignored by the command.
         # Options declared during the command (by a plugin it uses, a service) are checked after it (see `run`). With help, the command is not executed.
         @context.options.refuse_unknown_options { command_plugin.class.declarable_option_names.merge(@context.service_option_names) } unless @option_help
-        execute_command = true
-        lock_port = @context.options.get_option(:lock_port)
-        if !lock_port.nil?
-          begin
-            Log.log.debug { "Opening lock port #{lock_port}" }
-            @tcp_server = TCPServer.new('127.0.0.1', lock_port)
-          rescue StandardError => e
-            execute_command = false
-            Log.log.warn { "Another instance is already running (#{e.message})." }
-          end
-        end
+        # Another instance holds a lock: the command is not executed, its arguments and options are not processed (not an error, see `run`)
+        @locked_out = !acquire_locks
+        execute_command = !@locked_out
         pid_file = @context.options.get_option(:pid_file)
         if !pid_file.nil?
           File.write(pid_file, ::Process.pid)
@@ -129,6 +121,8 @@ module Aspera
         rescue Cli::HelpRequest => e
           return result_usage(plugin: e.plugin)
         ensure
+          # Also for commands executed in the same process (e.g. by `mcp server`): locks are not kept until the end of the process
+          release_locks
           @context.presets.save_if_needed
           @context.transfer.shutdown
           TempFileManager.instance.cleanup
@@ -179,7 +173,8 @@ module Aspera
         # 2- processing of unprocessed arguments (skip when help was displayed: sub-commands are not consumed)
         # With `show_config`, the command is not executed: its arguments are not consumed, but unknown options are reported
         # Unknown options refused before the command: already reported, the other options and arguments were not used
-        unless @option_help || exception_info&.fetch(:e).is_a?(Cli::UnknownOptions)
+        # Command not executed because another instance holds a lock (option `lock`): unknown long options were refused before, the rest is not used
+        unless @option_help || @locked_out || exception_info&.fetch(:e).is_a?(Cli::UnknownOptions)
           @context.options&.final_errors(after_error: !exception_info.nil? || @option_show_config)&.each do |msg|
             Log.log.error { "Argument: #{msg}" }
             exception_info = {e: Exception.new(msg), t: 'UnusedArg', exit: ExitCode::USAGE} if exception_info.nil?
@@ -282,6 +277,53 @@ module Aspera
       end
 
       private
+
+      # Take the locks of option `lock` (and deprecated `lock_port`), released by `release_locks`.
+      # @return [Boolean] `true` if all the locks set are taken (or none is set), `false` if another process holds one
+      def acquire_locks
+        lock = (@context.options.get_option(:lock) || {}).transform_keys(&:to_sym)
+        port = lock[:port] || @context.options.get_option(:lock_port)
+        unless port.nil?
+          begin
+            Log.log.debug { "Opening lock port #{port}" }
+            @lock_server = TCPServer.new('127.0.0.1', port)
+          rescue Errno::EADDRINUSE => e
+            Log.log.warn { "Another instance is already running (#{e.message})." }
+            return false
+          rescue SystemCallError => e
+            raise Cli::Error, "Option lock.port: #{e.message}"
+          end
+        end
+        unless lock[:file].nil?
+          begin
+            file = File.open(lock[:file], File::RDWR | File::CREAT)
+          rescue SystemCallError => e
+            release_locks
+            raise Cli::Error, "Option lock.file: #{e.message}"
+          end
+          # The file is not deleted at the end: another process may have it open, and would lock a file no longer visible to others
+          unless file.flock(File::LOCK_EX | File::LOCK_NB)
+            file.close
+            release_locks
+            Log.log.warn { "Another instance is already running (lock file: #{lock[:file]})." }
+            return false
+          end
+          Log.log.debug { "Locked file #{lock[:file]}" }
+          @lock_file = file
+        end
+        true
+      end
+
+      # Release the locks taken by `acquire_locks`
+      # @return [nil]
+      def release_locks
+        @lock_server&.close
+        @lock_server = nil
+        # Closing the file releases its lock
+        @lock_file&.close
+        @lock_file = nil
+        nil
+      end
 
       # @param error [StandardError] Error that is neither of the CLI, nor of a REST call, nor of the network
       # @return [Hash] Information on the error: label and exit code of its category if a bundle added one (`ExitCode.add_error`),
@@ -535,7 +577,11 @@ module Aspera
         @context.options.declare(:logger, description: 'Logging method', allowed: Log::LOG_TYPES, on_set: Log.instance.method(:logger_type=))
         @context.options.declare(:log, description: 'Logging options (dot-notation: level, type, format, secrets)', on_set: method(:option_log=), schema: Schema::Registry::LOG_OPTIONS)
         @context.options.declare(:security, description: 'Security restrictions (dot-notation: level, allowed_paths)', on_set: Security.instance.method(:options=), schema: Schema::Registry::SECURITY_OPTIONS)
-        @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER)
+        @context.options.declare(
+          :lock, description: 'Prevent dual execution of a command, e.g. in cron (dot-notation: port, file)',
+          allowed: [Hash, String], shorthand: 'port', schema: Schema::Registry::LOCK_OPTIONS
+        )
+        @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER, deprecation: {last: '4.30.0', message: 'use --lock.port'})
         @context.options.declare(:once_only, description: 'Process only new items (some commands)', allowed: Option::Type::BOOLEAN, default: false)
         @context.options.declare(:dry_run, description: 'Do not perform changes, only show what would be done', allowed: Option::Type::BOOLEAN, default: false)
         @context.options.declare(:log_secrets, description: 'Show passwords in logs', allowed: Option::Type::BOOLEAN, default: Secret::Hider.instance.log_secrets, on_set: Secret::Hider.instance.method(:log_secrets=))
