@@ -648,7 +648,10 @@ module Aspera
         # @raise [Cli::BadArgument] if a word is neither a sub-command nor an expected argument
         def listed_command_path(name, reg, words)
           path, unknown = reg.command_path(words)
-          raise Cli::BadArgument, Parser.multi_choice_assert_msg("no such command: #{[name, *path, unknown].join(' ')}", reg.children_of(path).keys) unless unknown.nil?
+          unless unknown.nil?
+            allowed = reg.children_of(path).keys
+            raise Cli::BadArgument, Parser.multi_choice_assert_msg("no such command: #{[name, *path, unknown].join(' ')}#{Parser.did_you_mean(unknown.to_s, allowed)}", allowed)
+          end
           path
         end
 
