@@ -89,8 +89,19 @@ jobs:
       # Ruby embedded in the executable, compiled against RHEL 8 libraries (version from .ruby-version)
       - name: Build Ruby from source
         run: |
+          set -euo pipefail
           RUBY_BUILD_VERSION=$(cat .ruby-version)
-          curl -fsSL "https://cache.ruby-lang.org/pub/ruby/${RUBY_BUILD_VERSION%.*}/ruby-${RUBY_BUILD_VERSION}.tar.gz" | tar -xz -C /tmp
+          ARCHIVE="/tmp/ruby-${RUBY_BUILD_VERSION}.tar.gz"
+          curl -fsSL -o "${ARCHIVE}" "https://cache.ruby-lang.org/pub/ruby/${RUBY_BUILD_VERSION%.*}/ruby-${RUBY_BUILD_VERSION}.tar.gz"
+          # SHA-256 published by ruby-lang.org (index columns: name, url, sha1, sha256, sha512)
+          curl -fsSL -o /tmp/ruby-index.txt https://cache.ruby-lang.org/pub/ruby/index.txt
+          EXPECTED_SHA256=$(awk -F '\t' -v name="ruby-${RUBY_BUILD_VERSION}" -v ext=".tar.gz" '$1 == name && substr($2, length($2) - length(ext) + 1) == ext {print $4}' /tmp/ruby-index.txt)
+          if ! [[ "${EXPECTED_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "SHA-256 of ruby-${RUBY_BUILD_VERSION}.tar.gz not found in ruby-lang.org index" >&2
+            exit 1
+          fi
+          echo "${EXPECTED_SHA256}  ${ARCHIVE}" | sha256sum --check -
+          tar -xzf "${ARCHIVE}" -C /tmp
           cd "/tmp/ruby-${RUBY_BUILD_VERSION}"
           # Ocran bundles libruby.so: requires a shared library
           ./configure --prefix=/opt/ruby --enable-shared --disable-install-doc

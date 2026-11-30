@@ -6,6 +6,8 @@ Released: [Place date of release here]
 
 ### New Features
 
+* Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
+
 ### Issues Fixed
 
 * `faspex5 gateway`, `aoc gateway`: errors are those of Faspex 4, that Faspex 4 clients display: a failed package creation (also invalid parameters) has HTTP code 200 and `error` with `user_message` and `internal_message`, other errors have `code` and `user_message` (were `error`, with codes 400 and 500); an unknown endpoint is code 404 (was 400).

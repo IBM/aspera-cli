@@ -15,8 +15,18 @@ on:
         type: string
 
 jobs:
+  # RuboCop and unit tests of the commit to release (no secrets passed: the smoke test is skipped)
+  tests:
+    name: Tests
+    uses: ./.github/workflows/test.yml
+    with:
+      unit_only: true
+    permissions:
+      contents: read
+
   release:
     name: Create Release
+    needs: tests
     runs-on: ubuntu-latest
     env:
       BUNDLE_WITHOUT: optional:development:special

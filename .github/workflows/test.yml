@@ -1,27 +1,46 @@
 name: Smoke Test
 
-# Trigger tests only on Ruby file changes
+# Trigger tests only on changes of code, or of files read by the specs and RuboCop (not documentation)
 on:
   push:
     paths:
+      - "lib/**"
+      - "spec/**"
+      - "bin/**"
       - "**/*.rb"
       - "Rakefile"
       - "**/*.rake"
-      - "bin/**"
       - "Gemfile"
       - "**/*.gemspec"
+      - ".rspec"
+      - ".rubocop*.yml"
+      - ".ruby-version"
       - "tests/tests.yml"
       - ".github/workflows/test.yml"
   pull_request:
     paths:
+      - "lib/**"
+      - "spec/**"
+      - "bin/**"
       - "**/*.rb"
       - "Rakefile"
       - "**/*.rake"
-      - "bin/**"
       - "Gemfile"
       - "**/*.gemspec"
+      - ".rspec"
+      - ".rubocop*.yml"
+      - ".ruby-version"
       - "tests/tests.yml"
       - ".github/workflows/test.yml"
+
+  # Called by the release workflow: lint and unit tests only (no secrets, no smoke test)
+  workflow_call:
+    inputs:
+      unit_only:
+        description: "Run only RuboCop and the unit tests, not the smoke test (that needs secrets)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +85,7 @@ jobs:
           bundle exec rspec spec/ --tag "~live" --tag "~powershell"
 
   test:
+    if: ${{ !inputs.unit_only }}
     runs-on: ubuntu-latest
     needs: unit
     env:
