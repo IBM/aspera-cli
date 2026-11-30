@@ -166,7 +166,7 @@ module Aspera
         return if token_info.nil?
         Factory.instance.persist_mgr.delete(@token_cache_id)
         refresh_token = token_info[:data]['refresh_token']
-        refresh_token unless refresh_token.eql?('not_supported')
+        refresh_token unless refresh_token.eql?(Factory::REFRESH_NOT_SUPPORTED)
       end
 
       # Get a new token using a refresh token.
@@ -192,6 +192,9 @@ module Aspera
         token_data[Factory::OBTAINED_AT_FIELD] = now.utc.iso8601
         lifetime = Integer(token_data['expires_in'], exception: false)
         token_data[Factory::EXPIRES_AT_FIELD] = (now + lifetime).utc.iso8601 if lifetime && !token_data.key?(Factory::EXPIRES_AT_FIELD)
+        # Lifetime of the refresh token, e.g. Keycloak (`0`: no expiration, e.g. offline token)
+        refresh_lifetime = Integer(token_data['refresh_expires_in'], exception: false)
+        token_data[Factory::REFRESH_EXPIRES_AT_FIELD] = (now + refresh_lifetime).utc.iso8601 if refresh_lifetime&.positive?
         Factory.instance.persist_mgr.put(@token_cache_id, JSON.generate(token_data))
         # Logs decoded token information
         cached_token_info

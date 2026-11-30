@@ -7,7 +7,10 @@ require 'spec_helper'
 require_relative '../lib/aspera/rest'
 require_relative '../lib/aspera/oauth/client/generic'
 require_relative '../lib/aspera/line_logger'
+require_relative '../lib/aspera/persistency_folder'
 require 'securerandom'
+require 'tmpdir'
+require 'fileutils'
 require 'base64'
 require 'json'
 require 'time'
@@ -24,7 +27,7 @@ RSpec.describe(Aspera::OAuth::Base) do
       def get(id); @data[id]; end
       def put(id, value); @data[id] = value; end
       def delete(id); @data.delete(id); end
-      def garbage_collect(_category, _max_age); nil; end
+      def garbage_collect(_category, _max_age = nil); []; end
     end.new
   end
 
@@ -102,6 +105,18 @@ RSpec.describe(Aspera::OAuth::Base) do
       expect(Time.parse(cached['expires_at'])).to(be_within(5).of(Time.now + 86_400))
     end
 
+    it 'stores the expiration of the refresh token, if the server gives it' do
+      server('client_credentials' => {'access_token' => new_token, 'refresh_token' => refresh_token, 'refresh_expires_in' => 1800})
+      oauth.token
+      expect(Time.parse(cached['refresh_expires_at'])).to(be_within(5).of(Time.now + 1800))
+    end
+
+    it 'stores no expiration of the refresh token for a lifetime of 0 (no expiration)' do
+      server('client_credentials' => {'access_token' => new_token, 'refresh_token' => refresh_token, 'refresh_expires_in' => 0})
+      oauth.token
+      expect(cached).not_to(have_key('refresh_expires_at'))
+    end
+
     it 'refreshes a cached opaque token if it expires soon' do
       cache('access_token' => SecureRandom.alphanumeric(12), 'refresh_token' => refresh_token, 'expires_at' => (Time.now + 10).utc.iso8601)
       server('refresh_token' => {'access_token' => new_token})
@@ -173,6 +188,79 @@ RSpec.describe(Aspera::OAuth::Base) do
 
     it 'keeps the identifier when there is no API client' do
       expect(cache_id(scope: 'user:all')).to(eq('token_example_com_generic_client_credentials_user_all'))
+    end
+  end
+
+  describe 'garbage collection of the cache folder' do
+    let(:folder) { Dir.mktmpdir }
+    let(:factory) { Aspera::OAuth::Factory.instance }
+    let(:hour) { 3600 }
+    let(:day) { 86_400 }
+
+    after { FileUtils.rm_rf(folder) }
+
+    # @param seconds [Integer] Duration before now
+    # @return [String] Time in the past, as cached
+    def ago(seconds) = (Time.now - seconds).utc.iso8601
+
+    # Write a token in the cache folder
+    # @param name       [String] End of the identifier of the token
+    # @param token_data [Object] Cached token creation response
+    # @param saved_at   [Time]   Time of the last save of the file
+    def saved(name, token_data, saved_at: Time.now)
+      id = "token_#{name}"
+      Aspera::PersistencyFolder.new(folder).put(id, JSON.generate(token_data))
+      File.utime(saved_at, saved_at, File.join(folder, "#{id}.txt"))
+    end
+
+    # Use the folder as cache: garbage collection on its first access
+    # @return [Array<String>] Identifiers of the tokens left in cache
+    def kept
+      factory.persist_mgr = Aspera::PersistencyFolder.new(folder)
+      factory.persist_mgr.current_items('token').keys.sort
+    end
+
+    it 'deletes a token only when neither the token nor its refresh token can be used' do
+      expired = jwt(-hour)
+      saved('refresh', {'access_token' => expired, 'refresh_token' => refresh_token, 'obtained_at' => ago(2 * hour)}, saved_at: Time.now - (2 * hour))
+      saved('refresh_old', {'access_token' => expired, 'refresh_token' => refresh_token, 'obtained_at' => ago(31 * day)})
+      saved('refresh_expired', {'access_token' => expired, 'refresh_token' => refresh_token, 'obtained_at' => ago(2 * hour), 'refresh_expires_at' => ago(60)})
+      saved('refresh_valid', {'access_token' => expired, 'refresh_token' => refresh_token, 'obtained_at' => ago(31 * day), 'refresh_expires_at' => ago(-hour)})
+      saved('refresh_not_supported', {'access_token' => expired, 'refresh_token' => 'not_supported', 'obtained_at' => ago(2 * hour)})
+      saved('expired', {'access_token' => expired, 'obtained_at' => ago(2 * hour)})
+      saved('valid', {'access_token' => jwt(hour), 'obtained_at' => ago(31 * day)})
+      saved('opaque', {'access_token' => SecureRandom.alphanumeric(12), 'obtained_at' => ago(2 * hour)})
+      saved('opaque_old', {'access_token' => SecureRandom.alphanumeric(12)}, saved_at: Time.now - (31 * day))
+      saved('unreadable', 'not a token')
+      expect(kept).to(eq(%w[token_opaque token_refresh token_refresh_valid token_valid]))
+    end
+
+    it 'lists the cached tokens with the information decoded from the token, without the token' do
+      saved('jwt', {'access_token' => jwt(hour), 'obtained_at' => ago(60)})
+      factory.persist_mgr = Aspera::PersistencyFolder.new(folder)
+      listed = factory.persisted_tokens
+      expect(listed.length).to(eq(1))
+      expect(listed.first).to(include(id: 'token_jwt', 'exp' => be_within(5).of(Time.now.to_i + hour)))
+      expect(listed.first).not_to(have_key('access_token'))
+    end
+
+    it 'applies token_cache_max_age set after the cache, e.g. by the default preset of a plugin' do
+      saved('refresh', {'access_token' => jwt(-hour), 'refresh_token' => refresh_token, 'obtained_at' => ago(2 * hour)})
+      previous = factory.parameters[:token_cache_max_age]
+      factory.persist_mgr = Aspera::PersistencyFolder.new(folder)
+      factory.parameters[:token_cache_max_age] = hour
+      expect(factory.persist_mgr.current_items('token')).to(be_empty)
+    ensure
+      factory.parameters[:token_cache_max_age] = previous
+    end
+
+    it 'refreshes a token obtained two hours ago, instead of creating one (e.g. browser login of Shares)' do
+      saved(oauth.instance_variable_get(:@token_cache_id).delete_prefix('token_'),
+        {'access_token' => jwt(-hour), 'refresh_token' => refresh_token, 'obtained_at' => ago(2 * hour)}, saved_at: Time.now - (2 * hour))
+      factory.persist_mgr = Aspera::PersistencyFolder.new(folder)
+      server('refresh_token' => {'access_token' => new_token, 'refresh_token' => refresh_token})
+      expect(oauth.token).to(eq(new_token))
+      expect(@grants).to(eq(['refresh_token']))
     end
   end
 

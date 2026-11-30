@@ -80,6 +80,7 @@ Option `ui.web_auth` selects how the result of the login is received (see [Web l
 
 The token is saved, and renewed with its refresh token: the browser is opened again only if this fails.
 Shares gives a token and a refresh token that both expire after 24 hours: then a new login is needed, unless the token is refreshed before (see `token_refresh_max_age` in [HTTP socket parameters](#http-socket-parameters)).
+For example, with `--http-options.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as a command is executed at least once a day.
 Option `username` is optional: with it, the token is saved for this user.
 
 > [!IMPORTANT]

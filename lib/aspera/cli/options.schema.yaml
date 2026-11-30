@@ -461,9 +461,11 @@ components:
             - type: number
               minimum: 0
           description: >-
-            Maximum age in seconds of a cached OAuth token before it is discarded. (OAuth)
+            Age in seconds (since it was obtained) after which a cached OAuth token is discarded, when the end of its validity is not known:
+            a refresh token whose lifetime is not given by the server, or a token without expiration.
+            A token is otherwise discarded when it expires, and its refresh token, if any. (OAuth)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
-          default: 1800
+          default: 30d
         token_refresh_threshold:
           oneOf:
             - type: string

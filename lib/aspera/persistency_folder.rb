@@ -61,9 +61,12 @@ module Aspera
       @cache.delete(object_id)
     end
 
-    # Delete persisted items matching the given category, optionally older than a given age
+    # Delete persisted items matching the given category, optionally older than a given age, or selected by a block
     # @param persist_category [String]       Prefix used to identify files belonging to the category
     # @param max_age_seconds  [Integer, nil] If set, only delete files older than this many seconds
+    # @yieldparam value    [String] Persisted value
+    # @yieldparam saved_at [Time]   Time of the last save
+    # @yieldreturn [Boolean] `true` to delete the item
     # @return [Array<String>] List of deleted file paths
     def garbage_collect(persist_category, max_age_seconds = nil)
       garbage_files = current_files(persist_category)
@@ -71,8 +74,17 @@ module Aspera
         current_time = Time.now
         garbage_files.select! { |filepath| (current_time - File.stat(filepath).mtime).to_i > max_age_seconds }
       end
+      if block_given?
+        garbage_files.select! do |filepath|
+          yield(File.read(filepath), File.stat(filepath).mtime)
+        rescue Errno::ENOENT
+          # Deleted by another process
+          false
+        end
+      end
       garbage_files.each do |filepath|
-        File.delete(filepath)
+        # Another process may delete it at the same time
+        FileUtils.rm_f(filepath)
         Log.log.debug { "persistency deleted expired: #{filepath}" }
       end
       @cache.clear

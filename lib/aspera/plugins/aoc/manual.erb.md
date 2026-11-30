@@ -117,7 +117,7 @@ Supported Authentication Methods:
 | URL Token      | -      | Facilitates authentication for external users via public link tokens. |
 
 <%=tool%> automatically manages the lifecycle of Bearer tokens.
-Once a token is generated, it is cached in the local configuration folder (option `cache_tokens`).
+Once a token is generated, it is cached in the local configuration folder (see [OAuth token cache](#oauth-token-cache)).
 The tool reuses valid tokens and automatically triggers a refresh or regeneration when they expire, according to the expiration policy defined by the AoC administrator.
 
 #### API Client Registration

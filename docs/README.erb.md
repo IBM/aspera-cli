@@ -2983,12 +2983,41 @@ set <%=opt_env :home%>=C:\Users\Kenji\.aspera\<%=cmd%>
 C:\Users\Kenji\.aspera\<%=cmd%>
 ```
 
-When OAuth is used (AoC, Faspex 5), <%=tool%> keeps a cache of generated bearer tokens in folder `persist_store` located in the configuration folder by default.
+#### OAuth token cache
+
+Plugins that use OAuth 2 (e.g. `aoc`, `faspex5`, `shares` with `--auth=web`, `cos`, `ats`, `orchestrator`) get a bearer token from the server.
+<%=tool%> keeps it in a cache: folder `persist_store` of the configuration folder, one file per token.
 A token is cached for each server, user, API client (`client_id`) and scope.
-Option `cache_tokens` (**yes**/no) allows controlling if OAuth tokens are cached on file system, or generated for each request.
-The command `config tokens flush` clears that cache.
-Tokens are kept on disk for a maximum of 30 minutes and garbage collected after that.
-When a token has expired, then a new token is generated, either using a `refresh_token` if it is available, or by the default method.
+
+When a command needs a token:
+
+1. The cached token is used, unless it expires in less than `token_refresh_threshold` (default: 2 minutes), or was obtained more than `token_refresh_max_age` ago (default: no limit).
+2. Else, the token is refreshed with its refresh token, if the server gave one.
+3. Else, or if the refresh fails (warning `Refresh failed`), a new token is created with the authentication method of the plugin (e.g. JWT, or a login in the browser).
+
+If the server refuses the token (HTTP 401), e.g. because it was revoked, it is renewed once, as in steps 2 and 3.
+
+A cached token is deleted when it can no longer be used:
+
+- A token with a refresh token: when the refresh token expires, if the server gives its lifetime (`refresh_expires_in`), else `token_cache_max_age` (default: 30 days) after the token was obtained (or refreshed).
+- A token without refresh token: when it expires, or `token_cache_max_age` after it was obtained if its expiration is not known.
+
+`token_cache_max_age`, `token_refresh_threshold` and `token_refresh_max_age` are parameters of option `http_options` (see [HTTP socket parameters](#http-socket-parameters)).
+
+Commands:
+
+- `config tokens list`: the cached tokens, with the information decoded from the token, e.g. `exp` and `sub` of a JWT.
+- `config tokens show <ID>`: a cached token, with its expiration.
+- `config tokens flush`: deletes all the cached tokens: the next command creates new ones (e.g. a new login in the browser).
+
+Tokens and refresh tokens are hidden in results, as other secrets (see option [`--out.secrets`](#option---outsecrets-hide-or-show-secrets-in-results)).
+
+Option `cache_tokens` (**yes**/no): with `no`, tokens are not saved, and a new token is created for each HTTP request (with a login in the browser: one login per request).
+
+> [!NOTE]
+> The cache contains credentials: tokens and refresh tokens.
+> Its files are readable only by the user (mode `600`, folder `700`).
+> On a shared host, delete them with `config tokens flush` when they are no longer needed.
 
 ### Configuration file
 
@@ -4356,10 +4385,10 @@ Example:
 ```
 
 With a server whose token and refresh token expire at the same time (e.g. Shares: 24 hours), `token_refresh_max_age` refreshes the token before its refresh token expires.
-A command run more often than this duration (e.g. scheduled every 12 hours) keeps the session alive without a new login, provided the token stays in cache (`token_cache_max_age`):
+A command run more often than this duration (e.g. scheduled every 12 hours) keeps the session alive without a new login:
 
 ```shell
-<%=cmd%> shares files browse / --http-options=@json:'{"token_cache_max_age":"1d","token_refresh_max_age":"12h"}'
+<%=cmd%> shares files browse / --http-options.token_refresh_max_age=12h
 ```
 
 The option `ssl_options` corresponds to a list of options as listed in `man SSL_CTX_set_options`.

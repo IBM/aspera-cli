@@ -20,7 +20,7 @@ RSpec.describe(Aspera::OAuth::Boot) do
       def get(id); @data[id]; end
       def put(id, value); @data[id] = value; end
       def delete(id); @data.delete(id); end
-      def garbage_collect(_category, _max_age); nil; end
+      def garbage_collect(_category, _max_age = nil); []; end
     end.new
   end
 

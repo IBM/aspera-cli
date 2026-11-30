@@ -30,6 +30,10 @@ module Aspera
       # fields added to the cached token creation response
       OBTAINED_AT_FIELD = 'obtained_at'
       EXPIRES_AT_FIELD = 'expires_at'
+      # Expiration of the refresh token, if the server gives `refresh_expires_in` (e.g. Keycloak)
+      REFRESH_EXPIRES_AT_FIELD = 'refresh_expires_at'
+      # Value of `refresh_token` of a server that does not give one
+      REFRESH_NOT_SUPPORTED = 'not_supported'
 
       private_constant :PERSIST_CATEGORY_TOKEN, :SPACE_BEARER_AUTH_SCHEME, :FIELD_PATH_SEPARATOR
 
@@ -87,14 +91,16 @@ module Aspera
       def initialize
         # persistency manager
         @persist = nil
+        # `true`: unusable tokens are deleted from the cache on its first access
+        @garbage_collect_pending = false
         # token creation methods
         @token_type_classes = {}
         # list of lambda
         @decoders = []
         # default parameters, others can be added by handlers
         @parameters = {
-          # tokens older than this duration in sec. will be discarded from cache
-          token_cache_max_age:     1800,
+          # tokens whose end of validity is unknown (token, and refresh token if any) are discarded from cache after this duration in sec. since obtained
+          token_cache_max_age:     30 * 86_400,
           # tokens valid for less than this duration in sec. will be regenerated
           token_refresh_threshold: 120,
           # tokens obtained since more than this duration in sec. will be regenerated (0: no limit)
@@ -106,12 +112,12 @@ module Aspera
 
       attr_reader :parameters
 
-      # Set the persistence manager for token caching
+      # Set the persistence manager for token caching.
+      # Unusable tokens are deleted on the first access to the cache, when the parameters (e.g. `token_cache_max_age` of a default preset of a plugin) are known.
       # @param manager [Object] The persistence manager instance
       def persist_mgr=(manager)
         @persist = manager
-        # cleanup expired tokens
-        @persist.garbage_collect(PERSIST_CATEGORY_TOKEN, @parameters[:token_cache_max_age])
+        @garbage_collect_pending = true
       end
 
       # Get or initialize the persistence manager
@@ -122,8 +128,12 @@ module Aspera
           Log.log.debug('Not using persistency')
           # create NULL persistency class
           @persist = Class.new do
-            def get(_x); nil; end; def delete(_x); nil; end; def put(_x, _y); nil; end; def garbage_collect(_x, _y); nil; end # rubocop:disable Style/Semicolon
+            def get(_x); nil; end; def delete(_x); nil; end; def put(_x, _y); nil; end; def garbage_collect(_x, _y = nil); []; end # rubocop:disable Style/Semicolon
           end.new
+        end
+        if @garbage_collect_pending
+          @garbage_collect_pending = false
+          @persist.garbage_collect(PERSIST_CATEGORY_TOKEN) { |value, saved_at| unusable_token?(value, saved_at) }
         end
         return @persist
       end
@@ -142,8 +152,9 @@ module Aspera
           info = {id: k}
           begin; info.merge!(JSON.parse(v)); rescue StandardError; nil; end
           token_val = info.delete(TOKEN_FIELD) || info.delete('token')
+          # Information decoded from the token, e.g. `exp` and `sub` of a JWT
           d = decode_token(token_val)
-          info.merge(d) if d
+          info.merge!(d) if d.is_a?(Hash)
           info
         end
       end
@@ -157,16 +168,10 @@ module Aspera
         return if token_raw_string.nil?
         token_data = JSON.parse(token_raw_string)
         Aspera.assert_type(token_data, Hash)
-        token_value = (self.class.token_value(token_data, token_field) unless token_field.nil?) || token_data[TOKEN_FIELD] || token_data['token']
-        decoded_token = decode_token(token_value)
+        decoded_token = decode_token(cached_token_value(token_data, token_field))
         info = {data: token_data}
         info[:decoded] = decoded_token if decoded_token.is_a?(Hash)
-        # TODO: move date decoding to token decoder ?
-        expiration_date =
-          if    decoded_token.is_a?(Hash) && decoded_token['expires_at'].is_a?(String) then Time.parse(decoded_token['expires_at'])
-          elsif decoded_token.is_a?(Hash) && decoded_token['exp'].is_a?(Integer)       then Time.at(decoded_token['exp'])
-          elsif token_data[EXPIRES_AT_FIELD].is_a?(String)                             then Time.parse(token_data[EXPIRES_AT_FIELD])
-          end
+        expiration_date = token_expiration(token_data, decoded_token)
         unless expiration_date.nil?
           info[:expiration] = expiration_date
           info[:ttl_sec] = expiration_date - Time.now
@@ -178,6 +183,32 @@ module Aspera
         info[:expired] = true if max_age.positive? && obtained_at.is_a?(String) && Time.now - Time.parse(obtained_at) > max_age
         Log.dump(:token_info, info)
         return info
+      end
+
+      # A cached token is unusable when neither the token nor its refresh token can be used: deleted from the cache.
+      # - With a refresh token: when the refresh token expires (`refresh_expires_at`), else `token_cache_max_age` after it was obtained, and not before the token expires.
+      # - Without: when the token expires, else `token_cache_max_age` after it was obtained.
+      # Keeping a refresh token that has expired costs one failed refresh, then a new token is created.
+      # @param value    [String] Cached token creation response (JSON)
+      # @param saved_at [Time]   Time of the last save of the cache, used if the time the token was obtained is not cached
+      # @return [Boolean] `true` if the cached token can no longer be used
+      def unusable_token?(value, saved_at)
+        token_data = JSON.parse(value)
+        return true unless token_data.is_a?(Hash)
+        obtained_at = token_data[OBTAINED_AT_FIELD].is_a?(String) ? Time.parse(token_data[OBTAINED_AT_FIELD]) : saved_at
+        unknown_end = obtained_at + @parameters[:token_cache_max_age]
+        token_end = token_expiration(token_data, decode_token(cached_token_value(token_data, nil)))
+        end_of_use =
+          if token_data['refresh_token'].nil? || token_data['refresh_token'].eql?(REFRESH_NOT_SUPPORTED)
+            token_end || unknown_end
+          else
+            refresh_end = token_data[REFRESH_EXPIRES_AT_FIELD].is_a?(String) ? Time.parse(token_data[REFRESH_EXPIRES_AT_FIELD]) : unknown_end
+            [token_end, refresh_end].compact.max
+          end
+        Time.now > end_of_use
+      rescue JSON::ParserError, ArgumentError, TypeError => e
+        Log.log.debug { "Unreadable cached token: #{e}" }
+        true
       end
 
       # Register a bearer token decoder for inspecting token properties
@@ -220,6 +251,25 @@ module Aspera
         Aspera.assert(@token_type_classes.key?(id)) { "token grant method unknown: '#{id}'" }
         create_parameters = parameters.reject { |k, _v| k.eql?(:grant_method) }
         @token_type_classes[id].new(**create_parameters)
+      end
+
+      private
+
+      # @param token_data  [Hash]        Cached token creation response
+      # @param token_field [String, nil] Field containing the token (or dot-separated path), or `nil` for the usual fields
+      # @return [String, nil] Value of the token
+      def cached_token_value(token_data, token_field)
+        (self.class.token_value(token_data, token_field) unless token_field.nil?) || token_data[TOKEN_FIELD] || token_data['token']
+      end
+
+      # @param token_data    [Hash]      Cached token creation response
+      # @param decoded_token [Hash, nil] Decoded token (e.g. JWT)
+      # @return [Time, nil] Expiration of the token: in the token, else as given with its creation (`expires_in`), else `nil` if unknown
+      def token_expiration(token_data, decoded_token)
+        if    decoded_token.is_a?(Hash) && decoded_token['expires_at'].is_a?(String) then Time.parse(decoded_token['expires_at'])
+        elsif decoded_token.is_a?(Hash) && decoded_token['exp'].is_a?(Integer)       then Time.at(decoded_token['exp'])
+        elsif token_data[EXPIRES_AT_FIELD].is_a?(String)                             then Time.parse(token_data[EXPIRES_AT_FIELD])
+        end
       end
     end
     # JSON Web Signature (JWS) compact serialization: https://datatracker.ietf.org/doc/html/rfc7515
