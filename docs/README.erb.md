@@ -5856,6 +5856,75 @@ Linux also provides `anacron` for daily or hourly jobs that must run even if the
 > [!NOTE]
 > Logging options are specified directly in the `cron` entry so command output remains visible when running the command manually.
 
+#### macOS: `launchd`
+
+macOS schedules jobs with [`launchd`](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/ScheduledJobs.html) (`cron` is still available, but deprecated).
+A job is a property list file:
+
+- `~/Library/LaunchAgents`: the job runs as the user, only while this user is logged in.
+- `/Library/LaunchDaemons`: the job runs even if no user is logged in, as the user given by key `UserName` (file owned by `root`, mode `644`).
+
+Define a label for the job, in reverse domain notation, for example: `com.example.<%=cmd%>_job` as `<%=ph :name%>` below.
+
+1. Create the job
+
+    `~/Library/LaunchAgents/<%=ph :name%>.plist`
+
+    ```xml
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+      <key>Label</key>
+      <string><%=ph :name%></string>
+      <key>ProgramArguments</key>
+      <array>
+        <string>/Users/xfer/bin/<%=cmd%>_tool</string>
+        <string>preview</string>
+        <string>scan</string>
+        <string>--out.level=error</string>
+      </array>
+      <key>StartInterval</key>
+      <integer>3600</integer>
+      <key>StandardOutPath</key>
+      <string>/Users/xfer/Library/Logs/<%=ph :name%>.log</string>
+      <key>StandardErrorPath</key>
+      <string>/Users/xfer/Library/Logs/<%=ph :name%>.log</string>
+    </dict>
+    </plist>
+    ```
+
+1. Load the job
+
+    ```shell
+    plutil -lint ~/Library/LaunchAgents/<%=ph :name%>.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<%=ph :name%>.plist
+    ```
+
+    For a job in `/Library/LaunchDaemons`: `sudo launchctl bootstrap system /Library/LaunchDaemons/<%=ph :name%>.plist`
+
+Check status:
+
+```shell
+launchctl print gui/$(id -u)/<%=ph :name%>
+```
+
+Run the job once to test:
+
+```shell
+launchctl kickstart gui/$(id -u)/<%=ph :name%>
+```
+
+Unload the job (before a modification of the file, then load it again):
+
+```shell
+launchctl bootout gui/$(id -u)/<%=ph :name%>
+```
+
+- `launchd` does not expand `~` and uses a minimal `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`): give absolute paths, and use a [wrapping script](#creating-a-wrapping-script) (or key `EnvironmentVariables`) to find Ruby and <%=tool%>.
+- `StartInterval` gives the period in seconds. To run at a given time, use `StartCalendarInterval` instead (for example `Minute` `0`: at the beginning of each hour): a run missed while the computer was asleep is executed when it wakes up.
+- A job that runs continuously ([daemon mode](#running-as-system-service-daemon-mode)) uses keys `RunAtLoad` and `KeepAlive` set to `true` instead of `StartInterval`.
+
 #### Running as system service (Daemon mode)
 
 Some commands run continuously (for example, listening on a network port).
@@ -5951,6 +6020,7 @@ The same with a lock file: `--lock.file=/tmp/<%=cmd%>_test.lock`.
 Operating system schedulers also provide protection against overlapping runs.
 
 - Windows Task Scheduler prevents concurrent runs by default.
+- macOS `launchd` does not start a job while it is still running.
 - Linux `cron` can leverage [`flock`](https://man.cx/flock%281%29) to achieve the same effect:
 
 ```shell

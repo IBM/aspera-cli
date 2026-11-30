@@ -443,8 +443,8 @@ module Aspera
                 message = "#{exec} failed (#{status})"
                 # raise error only if there was not already an exception (`$ERROR_INFO`)
                 raise Aspera::Transfer::Error, message unless $ERROR_INFO
-                # else display this message also, as main exception is already here
-                Log.log.error(message)
+                # else the main exception gives the cause: pid and exit code only for debug
+                Log.log.debug(message)
               end
             end
           end

@@ -50,10 +50,10 @@ module Aspera
             # Exit retry loop if success
             break
           rescue Error => e
-            Log.log.warn { "An error occurred during task: #{e.message}" }
             Log.log.debug { "Retryable ? #{e.retryable?}" }
-            # do not retry non-retryable
+            # do not retry non-retryable: the caller shows the error
             raise unless e.retryable?
+            Log.log.warn { "An error occurred during task: #{e.message}" }
             # exit if we exceed the max number of retry
             Aspera.assert(remaining_resumes > 0, type: Error) { "Maximum number of retry reached: #{@iter_max}" }
           end
