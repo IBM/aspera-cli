@@ -28,6 +28,9 @@ module Aspera
     module Preview
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of the Node API of the server, e.g. https://localhost:9092'
+        describe_option :username, 'Node API user, or access key identifier, that reads the files and writes the previews'
+        describe_option :password, 'Password of the Node API user, or secret of the access key'
 
         # Reserved transfer tag used to identify preview-generation transfers.
         PREV_GEN_TAG = 'preview_generator'

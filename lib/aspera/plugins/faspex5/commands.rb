@@ -32,6 +32,9 @@ module Aspera
     module Faspex5
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::Oauth
+        describe_option :url, 'URL of Faspex 5, e.g. https://faspex.example.com/aspera/faspex, or a public link'
+        describe_option :username, 'Faspex 5 user (login name or email)'
+        describe_option :password, 'Password of the Faspex 5 user (authentication `boot`: token)'
 
         # Key of the Faspex 5 API in the schemas of the bundle (manifest)
         API_SCHEMA = 'faspex'

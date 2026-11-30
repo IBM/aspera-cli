@@ -13,6 +13,9 @@ module Aspera
     module Console
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of Console, e.g. https://console.example.com/aspera/console'
+        describe_option :username, 'Console user'
+        describe_option :password, 'Password of the Console user'
 
         API_SCHEMA = 'console'
         STANDARD_PATH = '/aspera/console'

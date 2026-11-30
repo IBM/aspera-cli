@@ -45,7 +45,7 @@ module Aspera
         command :info, description: 'Show HTTP Gateway information',
           action: ->(**) { Cli::Result::SingleObject.new(Api.new(url: options.get_option(:url, mandatory: true)).info) }
 
-        option :url, description: 'URL of application, e.g. https://app.example.com/aspera/app'
+        option :url, description: 'URL of the HTTP Gateway, e.g. https://gateway.example.com'
 
         def action_health(**)
           nagios = Nagios.new

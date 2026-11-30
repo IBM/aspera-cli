@@ -18,6 +18,9 @@ module Aspera
       # Plugin for Aspera Shares v1
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of Shares, e.g. https://shares.example.com'
+        describe_option :username, 'Shares user'
+        describe_option :password, 'Password of the Shares user'
 
         # Key of the Shares API in the schemas of the bundle (manifest), with the path prefix of the admin API
         API_SCHEMA = 'shares+/api/v1'

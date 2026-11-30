@@ -13,6 +13,9 @@ module Aspera
     module Alee
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'Not used: the service is IBM Aspera SaaS'
+        describe_option :username, 'Entitlement identifier'
+        describe_option :password, 'Customer identifier'
 
         application_name 'Aspera License Entitlement Engine'
         command :health, description: 'Check ALEE metering server health'

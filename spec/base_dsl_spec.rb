@@ -264,6 +264,84 @@ module Aspera
           end
         end
 
+        describe '.describe_option' do
+          let(:parser) do
+            instance_double(Parser).tap do |p|
+              allow(p).to(receive(:option_declared?).and_return(false))
+              allow(p).to(receive(:declare))
+            end
+          end
+          let(:shared) do
+            Module.new do
+              extend Option::Declarator
+
+              option(:url, description: 'Generic URL')
+              option(:user, description: 'Generic user')
+            end
+          end
+
+          it 'gives a plugin its own description, others keep the generic one' do
+            source = shared
+            first = Class.new(Base) do
+              use_options source
+              describe_option :url, 'URL of first'
+            end
+            second = Class.new(Base) { use_options source }
+            first.declare_options(parser)
+            expect(parser).to(have_received(:declare).with(:url, hash_including(description: 'URL of first')))
+            expect(parser).to(have_received(:declare).with(:user, hash_including(description: 'Generic user')))
+            second.declare_options(parser)
+            expect(parser).to(have_received(:declare).with(:url, hash_including(description: 'Generic URL')))
+            expect(shared.option_specs[:url].description).to(eq('Generic URL'))
+          end
+
+          it 'is inherited by subclasses, which may not give it again for the same class' do
+            source = shared
+            parent = Class.new(Base) do
+              use_options source
+              describe_option :user, 'User of parent'
+            end
+            Class.new(parent).declare_options(parser)
+            expect(parser).to(have_received(:declare).with(:user, hash_including(description: 'User of parent')))
+            expect { parent.describe_option(:user, 'again') }.to(raise_error(ArgumentError, /already given/))
+          end
+
+          it 'refuses an option that no source declares' do
+            source = shared
+            klass = Class.new(Base) do
+              use_options source
+              describe_option :nope, 'Unknown'
+            end
+            expect { klass.declare_options(parser) }.to(raise_error(ArgumentError, /unknown option.*nope/))
+          end
+        end
+
+        describe 'description of url, username, password' do
+          def declared_descriptions(klass)
+            parser = instance_double(Parser)
+            allow(parser).to(receive(:option_declared?).and_return(false))
+            all = {}
+            allow(parser).to(receive(:declare)) { |name, **kwargs| all[name] = kwargs[:description] }
+            klass.declare_options(parser)
+            all
+          end
+
+          it 'keeps the generic text for a plugin that gives none' do
+            generic = Class.new(Base) { include BasicAuth }
+            expect(declared_descriptions(generic)[:url]).to(eq('URL of the application, e.g. https://app.example.com'))
+          end
+
+          it 'differs for each built-in plugin' do
+            require_relative '../lib/aspera/plugins/shares/commands'
+            require_relative '../lib/aspera/plugins/console/commands'
+            shares = declared_descriptions(Aspera::Plugins::Shares::Commands)
+            console = declared_descriptions(Aspera::Plugins::Console::Commands)
+            expect(shares[:url]).to(include('https://shares.example.com'))
+            expect(console[:url]).to(include('https://console.example.com/aspera/console'))
+            expect(shares[:username]).not_to(eq(console[:username]))
+          end
+        end
+
         describe '.declare_options' do
           it 'declares all options on the given parser' do
             klass = Class.new(Base) do

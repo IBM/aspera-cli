@@ -25,6 +25,9 @@ module Aspera
       # Operations on HSTS with SSH/FASP (ascmd/ascp)
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of the server, e.g. ssh://hsts.example.com:33001 (schemes: ssh, local, https)'
+        describe_option :username, 'Transfer user of the server (default: xfer)'
+        describe_option :password, 'SSH password of the transfer user'
 
         include Aspera::Plugins::Xfer::SyncActions
         include Aspera::Plugins::Xfer::AscpLogsActions

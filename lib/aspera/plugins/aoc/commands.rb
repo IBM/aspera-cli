@@ -284,6 +284,9 @@ module Aspera
         use_options Node::Commands
         # After `use_options`: options of the plugin, then of `Oauth`
         include Cli::Plugins::Oauth
+        describe_option :url, 'URL of the organization, e.g. https://<ORG>.ibmaspera.com, or a public or private link'
+        describe_option :username, 'Email of the user (subject of the token for `jwt`)'
+        describe_option :password, 'Password of a protected public link, or cookie of the session (authentication `boot`)'
 
         def initialize(**_)
           super

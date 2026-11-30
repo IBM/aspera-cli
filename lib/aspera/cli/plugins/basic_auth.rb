@@ -22,9 +22,10 @@ module Aspera
           end
         end
 
-        option :url,      description: 'URL of application, e.g. https://app.example.com/aspera/app'
-        option :username, description: "User's identifier"
-        option :password, description: "User's password"
+        # Generic descriptions: a plugin gives its own with `describe_option`
+        option :url,      description: 'URL of the application, e.g. https://app.example.com'
+        option :username, description: 'User name'
+        option :password, description: 'Password of the user'
 
         # returns a Rest::Client object with basic auth
         def basic_auth_params(subpath = nil)

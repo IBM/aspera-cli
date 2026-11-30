@@ -50,6 +50,22 @@ module Aspera
             used_option_sources[source] = target unless used_option_sources.key?(source)
           end
 
+          # Descriptions given by this plugin class to options declared elsewhere (see `describe_option`).
+          # @return [Hash{Symbol => String}]
+          def option_descriptions
+            @option_descriptions ||= {}
+          end
+
+          # Give this plugin its own description for an option declared by a shared source (`use_options`, module included like `BasicAuth`):
+          # only the description changes, the option name, type and behavior are those of the source.
+          # Inherited by subclasses; a subclass may give another description. The option shall be declared by a source of the plugin (checked by `declare_options`).
+          # @param name        [Symbol] Option name
+          # @param description [String] Description shown by `--help` and `config options`
+          def describe_option(name, description)
+            raise ArgumentError, "#{self}: description of option :#{name} already given" if option_descriptions.key?(name)
+            option_descriptions[name] = description
+          end
+
           # Per-class DSL registry (not inherited: each subclass gets its own instance).
           # @return [Command::Registry]
           def command_registry
@@ -257,12 +273,18 @@ module Aspera
           # @param target  [Base, nil] plugin instance for Symbol and Proc `on_set` callbacks; nil: such callbacks are not bound
           # @param parse   [Boolean] whether to call parse_options! after declaring
           def declare_options(options, target: nil, parse: false)
+            # Descriptions of plugin ancestors, the class itself last
+            descriptions = ancestors.reverse.select { |klass| klass.is_a?(Class) && klass <= Base }.reduce({}) { |all, klass| all.merge(klass.option_descriptions) }
+            unknown = descriptions.keys
             option_sources.each do |src, src_target|
               src_target = src_target.nil? ? target : target&.instance_exec(&src_target)
               src.option_specs.each_value do |spec|
+                unknown.delete(spec.name)
+                spec = spec.dup.tap { |copy| copy.description = descriptions[spec.name] } if descriptions.key?(spec.name)
                 spec.declare_on(options, target: src_target) unless options.option_declared?(spec.name)
               end
             end
+            raise ArgumentError, "#{self}: description given for unknown option(s): #{unknown.join(', ')}" unless unknown.empty?
             options.parse_options! if parse
           end
 

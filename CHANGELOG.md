@@ -7,6 +7,7 @@ Released: [Place date of release here]
 ### New Features
 
 * An unknown value of a command or of an option suggests the closest valid values (e.g. `unknown value for command: confg, did you mean: config?`), the list of valid values is still given; also for an unknown word in the command path of `config commands`.
+* Options `url`, `username` and `password`: the description in `--help` and `config options` fits each plugin (e.g. `https://node.example.com:9092` for `node`, `https://<ORG>.ibmaspera.com` for `aoc`). External plugins can give their own with `describe_option`.
 * `-h` does not list deprecated options (e.g. `--display`, `--output`, `--table-style`, `--flat-hash`, `--multi-single`, `--show-secrets`, `--image`): they are still accepted, with their deprecation warning. `config options <PLUGIN>` still lists them, with their replacement.
 * Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
 

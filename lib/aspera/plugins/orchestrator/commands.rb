@@ -20,6 +20,9 @@ module Aspera
       # Aspera Orchestrator
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of Orchestrator, e.g. https://orchestrator.example.com/aspera/orchestrator'
+        describe_option :username, 'Orchestrator user'
+        describe_option :password, 'Password of the Orchestrator user'
 
         # Key of the Orchestrator API in the schemas of the bundle (manifest)
         API_SCHEMA = 'orchestrator'

@@ -26,6 +26,9 @@ module Aspera
     module Node
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of the Node API, e.g. https://node.example.com:9092'
+        describe_option :username, 'Node API user, or access key identifier'
+        describe_option :password, 'Password of the Node API user, or secret of the access key, or bearer token'
 
         include Aspera::Plugins::Xfer::SyncActions
 

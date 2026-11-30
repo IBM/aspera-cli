@@ -13,6 +13,9 @@ module Aspera
     module Faspio
       class Commands < Cli::Plugins::Base
         include Cli::Plugins::BasicAuth
+        describe_option :url, 'URL of the faspio Gateway API, e.g. https://faspio.example.com'
+        describe_option :username, 'User of the faspio Gateway (authentication `basic`)'
+        describe_option :password, 'Password of the user of the faspio Gateway (authentication `basic`)'
 
         API_SCHEMA = 'faspio'
         application_name 'faspio Gateway'
