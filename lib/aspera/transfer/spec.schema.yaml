@@ -66,6 +66,12 @@ properties:
   content_protection_password:
     description: Password for encryption/decryption of transferred assets.
     type: string
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-envvar: ASPERA_SCP_FILEPASS
   cookie:
     description: Metadata for transfer specified by application.
@@ -105,6 +111,12 @@ properties:
       Objects on the destination that have the same name but different type or size as objects
       on the source are not deleted.
     type: boolean
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-switch: true
   delete_source:
     $comment: "TODO: implement"
@@ -114,9 +126,11 @@ properties:
       Take precedence over those.
     type: boolean
     x-agents:
+      - desktop
       - direct
-      - transferd
+      - httpgw
       - node
+      - transferd
     x-cli-special: true
   destination_root:
     description: Destination root directory.
@@ -130,6 +144,7 @@ properties:
       Required when using Bearer token auth for the destination node.
     type: string
     x-agents:
+      - node
       - transferd
   direction:
     description: Direction of transfer (on client side).
@@ -155,6 +170,12 @@ properties:
     type:
       - integer
       - string
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-option: true
   exclude_older_than:
     description: >-
@@ -170,6 +191,12 @@ properties:
     type:
       - integer
       - string
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-option: true
   fail_bad_filepass:
     description: Fail on bad file decryption passphrase.
@@ -177,7 +204,9 @@ properties:
     x-cli-switch: true
     x-cli-option: true
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
   fasp_port:
     description: Specifies fasp (UDP) port.
@@ -190,6 +219,8 @@ properties:
     # Open: parameters of the proxy, given as is to the transfer agent
     additionalProperties: true
     x-agents:
+      - desktop
+      - httpgw
       - transferd
   file_checksum:
     description: Enable checksum reporting for transferred files by specifying the hash to use.
@@ -203,11 +234,15 @@ properties:
       - none
     default: none
     x-agents:
+      - desktop
       - direct
       - node
+      - transferd
     x-cli-option: true
   http_fallback:
-    description: When true(1), attempts to perform an HTTP transfer if a FASP transfer cannot be performed.
+    description: >-
+      When true(1), attempts to perform an HTTP transfer if a FASP transfer cannot be performed.
+      `force`: only with agent `direct`, the other agents take a boolean.
     type:
       - boolean
       - string
@@ -223,6 +258,10 @@ properties:
   https_fallback_port:
     description: Specifies HTTPS port when cipher is used.
     type: integer
+    x-agents:
+      - direct
+      - node
+      - transferd
     x-cli-option: -t
   icos:
     description: Configuration parameters for IBM Cloud Object Storage (ICOS).
@@ -251,8 +290,10 @@ properties:
     description: If `true`, lock the rate policy to the default value.
     type: boolean
     x-agents:
-      - transferd
       - connect
+      - desktop
+      - httpgw
+      - transferd
   lock_target_rate:
     description: >-
       If `true`, the user cannot change the target rate during the transfer.
@@ -260,6 +301,8 @@ properties:
     type: boolean
     x-agents:
       - connect
+      - desktop
+      - httpgw
   lock_target_rate_kbps:
     description: >-
       If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.
@@ -268,6 +311,8 @@ properties:
       Connect uses `lock_target_rate`.
     type: boolean
     x-agents:
+      - desktop
+      - httpgw
       - transferd
   min_rate_cap_kbps:
     description: >-
@@ -278,7 +323,6 @@ properties:
       The default value of unlimited applies no cap to the minimum rate. (Default: 0)
     type: integer
     x-agents:
-      - connect
       - transferd
   move_after_transfer:
     description: >-
@@ -305,9 +349,11 @@ properties:
       then only the immediate parent directory is examined and removed if it is empty following the move of the source file.
     type: string
     x-agents:
+      - desktop
       - direct
-      - transferd
+      - httpgw
       - node
+      - transferd
     x-cli-option: true
   multi_session:
     description: >-
@@ -326,10 +372,6 @@ properties:
 
       (0=no file is split)
     type: integer
-    x-agents:
-      - direct
-      - transferd
-      - node
     x-cli-option: true
   overwrite:
     description: >-
@@ -367,11 +409,13 @@ properties:
       `none` : The source and destination files are always considered different and 
       the destination file is always overwritten
 
-      `attributes` : The source and destination files are compared based on file attributes 
+      `attrs` : The source and destination files are compared based on file attributes
 
-      `sparse_checksum` : The source and destination files are compared based on sparse checksums, (currently file size)
+      `sparse_csum` : The source and destination files are compared based on sparse checksums, (currently file size)
 
-      `full_checksum` : The source and destination files are compared based on full checksums
+      `full_csum` : The source and destination files are compared based on full checksums
+
+      The HTTP Gateway ignores this parameter: it always overwrites.
     default: diff
     type: string
     enum:
@@ -380,6 +424,11 @@ properties:
       - diff
       - older
       - diff+older
+    x-agents:
+      - desktop
+      - direct
+      - node
+      - transferd
     x-cli-option: true
   password:
     description: >-
@@ -399,6 +448,12 @@ properties:
   precalculate_job_size:
     description: Specifies whether to precalculate the job size.
     type: boolean
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-switch: true
     x-cli-false: --precalculate-disable
   preserve_access_time:
@@ -408,17 +463,26 @@ properties:
       Because source access times are updated by the transfer operation,
       the timestamp that is preserved is the one just before to the transfer.
     type: boolean
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-switch: true
   preserve_acls:
-    description: Preserve access control lists.
+    description: >-
+      Preserve access control lists. `native_clone`: Windows only.
     type: string
     enum:
       - none
       - native
+      - native_clone
       - metafile
     default: none
     x-agents:
       - direct
+      - node
       - transferd
     x-cli-option: true
   preserve_creation_time:
@@ -428,6 +492,12 @@ properties:
       Only Windows systems retain information about creation time.
       If the destination is not a Windows computer, this option is ignored.
     type: boolean
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-switch: true
   preserve_extended_attrs:
     description: Preserve the extended attributes.
@@ -438,22 +508,18 @@ properties:
       - metafile
     default: none
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-option: --preserve-xattrs
   preserve_file_owner_gid:
     description: Preserve the group ID for a file owner.
     type: boolean
-    x-agents:
-      - direct
-      - transferd
     x-cli-switch: true
   preserve_file_owner_uid:
     description: Preserve the user ID for a file owner.
     type: boolean
-    x-agents:
-      - direct
-      - transferd
     x-cli-switch: true
   preserve_modification_time:
     description: >-
@@ -462,13 +528,21 @@ properties:
 
       Preserve source-file modification timestamps at the destination.
     type: boolean
+    x-agents:
+      - desktop
+      - direct
+      - httpgw
+      - node
+      - transferd
     x-cli-switch: true
   preserve_remote_acls:
-    description: Preserve remote access control lists.
+    description: >-
+      Preserve remote access control lists. `native_clone`: Windows only.
     type: string
     enum:
       - none
       - native
+      - native_clone
       - metafile
     default: none
     x-agents:
@@ -484,23 +558,29 @@ properties:
       - metafile
     default: none
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-option: --remote-preserve-xattrs
   preserve_source_access_time:
     description: Preserve the time logged for when the source file was accessed.
     type: boolean
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-switch: true
   preserve_times:
     description: Preserve file timestamps.
     type: boolean
     x-agents:
+      - connect
+      - desktop
       - direct
+      - httpgw
       - transferd
-      - node
     x-cli-switch: true
     x-cli-option: -p
   rate_policy:
@@ -529,6 +609,9 @@ properties:
     description: The access key ID of the access key that was used to construct the bearer token that is used to authenticate to the remote node.
     type: string
     x-agents:
+      - desktop
+      - httpgw
+      - node
       - transferd
   remote_host:
     description: IP or fully qualified domain name (FQDN) of the remote server.
@@ -545,28 +628,23 @@ properties:
   remove_after_transfer:
     description: Remove SRC files after transfer success.
     type: boolean
-    x-agents:
-      - direct
-      - transferd
-      - node
     x-cli-switch: true
   remove_empty_directories:
     description: Specifies whether to remove empty directories.
     type: boolean
-    x-agents:
-      - direct
-      - transferd
-      - node
     x-cli-switch: true
   remove_empty_source_dir:
     description: Remove empty source subdirectories and remove the source directory itself, if empty.
     type: boolean
     x-agents:
+      - desktop
+      - httpgw
       - transferd
   remove_empty_source_directory:
     description: Remove empty source subdirectories and remove the source directory itself, if empty.
     type: boolean
     x-agents:
+      - connect
       - direct
     x-cli-switch: true
   remove_skipped:
@@ -575,9 +653,10 @@ properties:
       If `true`, skipped files will be removed as well.
     type: boolean
     x-agents:
+      - connect
       - direct
       - node
-      - connect
+      - transferd
     x-cli-switch: true
   proxy:
     description: >-
@@ -591,7 +670,8 @@ properties:
     type: string
     x-agents:
       - direct
-      - noded
+      - node
+      - transferd
     x-cli-option: true
   resume_policy:
     description: >-
@@ -615,6 +695,11 @@ properties:
       - attrs
       - sparse_csum
       - full_csum
+    x-agents:
+      - desktop
+      - direct
+      - node
+      - transferd
     x-cli-option: -k
     x-cli-convert:
       none: 0
@@ -622,13 +707,13 @@ properties:
       sparse_csum: 2
       full_csum: 3
   retry_duration:
-    $comment: "TODO: check this."
-    description: Specifies how long to wait before retrying transfer (e.g. `5min`).
+    description: >-
+      Specifies how long to wait before retrying transfer (e.g. `5min`).
+      Accepted by `transferd`, but not used.
     type:
       - integer
       - string
-    x-agents:
-      - transferd
+    x-agents: []
   save_before_overwrite:
     description: >-
       If a transfer would result in an existing file <filename>.<ext> being overwritten,
@@ -641,14 +726,18 @@ properties:
     type: boolean
     x-cli-switch: true
     x-agents:
+      - connect
+      - desktop
       - direct
+      - httpgw
       - transferd
-      - node
   skip_duplicate_check:
     description: Don't check for duplicate files at the destination.
     type: boolean
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-option: --skip-dir-traversal-dupes
     x-cli-switch: true
@@ -659,7 +748,9 @@ properties:
       If `true`, `ascp` skips special assets and proceeds with the transfer of all other assets.
     type: boolean
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-switch: true
   source_root:
@@ -696,7 +787,9 @@ properties:
     description: The folder name below which the directory structure is preserved (base64 encoded).
     type: string
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-option: --src-base64
   ssh_port:
@@ -713,20 +806,27 @@ properties:
       Note the JSON encoding: &bsol;n for newlines.
     type: string
     x-agents:
+      - desktop
       - direct
+      - httpgw
+      - node
       - transferd
     x-cli-envvar: ASPERA_SCP_KEY
   ssh_private_key_passphrase:
     description: The passphrase associated with the transfer user's SSH private key. Available as of 3.7.2.
     type: string
     x-agents:
+      - desktop
       - direct
+      - httpgw
+      - node
       - transferd
     x-cli-envvar: ASPERA_SCP_PASS
   ssh_private_key_path:
     description: Path to private key for SSH.
     type: string
     x-agents:
+      - desktop
       - direct
       - transferd
     x-cli-option: -i
@@ -765,7 +865,9 @@ properties:
       Base64 string for `tags`.
     type: string
     x-agents:
+      - desktop
       - direct
+      - httpgw
       - transferd
     x-cli-option: true
   target_rate_cap_kbps:
@@ -774,8 +876,10 @@ properties:
       Returned by upload/download_setup node API.
     type: integer
     x-agents:
-      - transferd
       - connect
+      - desktop
+      - httpgw
+      - transferd
   target_rate_kbps:
     description: Specifies desired speed for the transfer.
     type: integer
@@ -795,8 +899,10 @@ properties:
     description: Title of the transfer.
     type: string
     x-agents:
-      - node
       - connect
+      - desktop
+      - httpgw
+      - node
       - transferd
   token:
     $comment: Also arg -W
@@ -809,7 +915,6 @@ properties:
     default: false
     x-agents:
       - direct
-      - transferd
       - node
     x-cli-special: true
   use_system_ssh:
@@ -843,20 +948,32 @@ properties:
     type: boolean
     x-agents:
       - direct
-      - transferd
     x-cli-switch: true
   dgram_size:
     description: UDP datagram size in bytes.
     type: integer
+    x-agents:
+      - connect
+      - direct
+      - node
     x-cli-option: -Z
   min_rate_kbps:
     description: Set the minimum transfer rate in kilobits per second.
     type: integer
     default: 0
+    x-agents:
+      - connect
+      - direct
+      - node
+      - transferd
     x-cli-option: -m
   sshfp:
     description: Check it against server SSH host key fingerprint.
     type: string
+    x-agents:
+      - connect
+      - desktop
+      - direct
     x-cli-option: --check-sshfp
   target_rate_percentage:
     description: >-
@@ -885,7 +1002,9 @@ properties:
     x-agents:
       - connect
   cipher_allowed:
-    description: Returned by node API. Valid literals include `aes-128` and `none`.
+    description: >-
+      Returned by the Node API (`files/download_setup` and `files/upload_setup`): ciphers allowed by the server.
+      Not used by the transfer agents.
     type: string
     enum:
       - none
@@ -898,36 +1017,49 @@ properties:
       - aes-128-gcm
       - aes-192-gcm
       - aes-256-gcm
-    x-agents:
-      - connect
+    x-agents: []
   obfuscate_file_names:
     description: HTTP Gateway obfuscates file names when set to `true`.
     type: boolean
     x-agents:
+      - connect
+      - desktop
       - httpgw
   wss_enabled:
-    description: Server has Web Socket service enabled.
+    description: >-
+      Server has Web Socket service enabled.
+      `transferd` accepts it, but does not connect with Web Socket.
     type: boolean
+    x-agents:
+      - connect
+      - direct
+      - node
     x-cli-option: --ws-connect
     x-cli-switch: true
     x-cli-special: true
   wss_port:
     description: TCP port used for Web Socket service feed.
     type: integer
+    x-agents:
+      - connect
+      - direct
+      - node
     x-cli-special: true
   compression:
-    description: ascp4 only.
-    $comment: "0 / 1?"
-    type: integer
-    x-agents: []
+    description: Compression method, e.g. `lz4` or `zlib` (`use_ascp4` only).
+    type: string
+    x-agents:
+      - node
   read_threads:
-    description: ascp4 only.
+    description: Number of threads that read the source files (`use_ascp4` only).
     type: integer
-    x-agents: []
+    x-agents:
+      - node
   write_threads:
-    description: ascp4 only.
+    description: Number of threads that write the destination files (`use_ascp4` only).
     type: integer
-    x-agents: []
+    x-agents:
+      - node
   xfer_max_retries:
     description: >-
       Maximum number of retries, for node API initiated transfers.

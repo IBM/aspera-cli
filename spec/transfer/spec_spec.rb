@@ -77,6 +77,15 @@ module Aspera
         end
       end
 
+      describe 'x-agents of the schema' do
+        it 'names only known agents' do
+          known = Agent::Factory::ALL.keys.map(&:to_s)
+          described_class::SCHEMA.current['properties'].each do |name, node|
+            expect(node.fetch('x-agents', []) - known).to(be_empty, "#{name}: unknown agent in x-agents")
+          end
+        end
+      end
+
       describe '.doc_options' do
         # Formatter without styling
         let(:formatter) do
@@ -95,7 +104,7 @@ module Aspera
         end
 
         it 'lists supported agents, if not all, and the ascp option in the description' do
-          expect(rows['preserve_acls']['description'].last(2)).to(eq(['(A, T)', '(`--preserve-acls={enum}`)']))
+          expect(rows['preserve_acls']['description'].last(2)).to(eq(['(A, N, T)', '(`--preserve-acls={enum}`)']))
           expect(rows['cipher']['description']).not_to(include(a_string_starting_with('(A')))
         end
 
@@ -112,8 +121,8 @@ module Aspera
           documentation = Schema::Documentation.new(formatter, described_class::SCHEMA, **described_class.doc_options(described_class::DOC_OVERVIEW)).build
           expect(documentation.columns).to(eq(%w[name type a c d h n t description]))
           preserve_acls = documentation.rows.find { |row| row['name'].eql?('preserve_acls') }
-          expect(preserve_acls.slice('a', 'c', 'n', 't')).to(eq({'a' => 'Y', 'c' => ' ', 'n' => ' ', 't' => 'Y'}))
-          expect(preserve_acls['description']).not_to(include('(A, T)'))
+          expect(preserve_acls.slice('a', 'c', 'n', 't')).to(eq({'a' => 'Y', 'c' => ' ', 'n' => 'Y', 't' => 'Y'}))
+          expect(preserve_acls['description']).not_to(include('(A, N, T)'))
         end
       end
     end
