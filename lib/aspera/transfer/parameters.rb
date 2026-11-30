@@ -190,6 +190,12 @@ module Aspera
         # process parameters as specified in table
         @builder.process_params
 
+        # Arguments of the external `ssh`: one option each, value attached, as an argument usually starts with `-`
+        if (ssh_args = @builder.read_param('ssh_args'))
+          Aspera.assert_array_all(ssh_args, String, type: ParameterError) { 'ssh_args' }
+          ssh_args.each { |arg| @builder.add_command_line_options("--ssh-arg=#{arg}") }
+        end
+
         base64_destination = false
         # symbol must be index of Ascp::Installation.paths
         if @builder.read_param('use_ascp4')

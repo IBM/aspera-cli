@@ -11,6 +11,7 @@ $comment: >-
   x-cli-special  [Boolean]      `true` if not managed by command line generator (special handling: option or argument)
   x-cli-convert  [String,Hash]  Method name for Convert object or Conversion Hash for enum: ts to arg
   x-agents       [Array]        Supported agents (for doc only), if not specified: all
+  x-agent-names  [Hash]         Agent => name of the parameter read by that agent, if not the same: renamed before the transfer
   x-deprecation  [String]       Deprecation message for doc
   `x-` fields are also documented in `command_line_builder.rb`
 type: object
@@ -66,12 +67,8 @@ properties:
   content_protection_password:
     description: Password for encryption/decryption of transferred assets.
     type: string
-    x-agents:
-      - desktop
-      - direct
-      - httpgw
-      - node
-      - transferd
+    x-agent-names:
+      connect: content_protection_passphrase
     x-cli-envvar: ASPERA_SCP_FILEPASS
   cookie:
     description: Metadata for transfer specified by application.
@@ -166,7 +163,6 @@ properties:
       e.g. `-86400` for newer than a day back.
 
       An integer, or a string of an integer.
-      Agent `connect` accepts only a time after the epoch (not negative).
     type:
       - integer
       - string
@@ -187,7 +183,6 @@ properties:
       e.g. `-86400` for older than a day back.
 
       An integer, or a string of an integer.
-      Agent `connect` accepts only a time after the epoch (not negative).
     type:
       - integer
       - string
@@ -425,10 +420,13 @@ properties:
       - older
       - diff+older
     x-agents:
+      - connect
       - desktop
       - direct
       - node
       - transferd
+    x-agent-names:
+      connect: overwrite_policy
     x-cli-option: true
   password:
     description: >-
@@ -511,7 +509,10 @@ properties:
       - desktop
       - direct
       - httpgw
+      - node
       - transferd
+    x-agent-names:
+      node: preserve_xattrs
     x-cli-option: --preserve-xattrs
   preserve_file_owner_gid:
     description: Preserve the group ID for a file owner.
@@ -547,7 +548,10 @@ properties:
     default: none
     x-agents:
       - direct
+      - node
       - transferd
+    x-agent-names:
+      node: remote_preserve_acls
     x-cli-option: --remote-preserve-acls
   preserve_remote_extended_attrs:
     description: Preserve remote extended attributes.
@@ -561,7 +565,10 @@ properties:
       - desktop
       - direct
       - httpgw
+      - node
       - transferd
+    x-agent-names:
+      node: remote_preserve_xattrs
     x-cli-option: --remote-preserve-xattrs
   preserve_source_access_time:
     description: Preserve the time logged for when the source file was accessed.
@@ -634,7 +641,9 @@ properties:
     type: boolean
     x-cli-switch: true
   remove_empty_source_dir:
-    description: Remove empty source subdirectories and remove the source directory itself, if empty.
+    description: >-
+      Remove empty source subdirectories and remove the source directory itself, if empty.
+      Name read by `transferd`: prefer `remove_empty_source_directory`, renamed for the agents that read this name.
     type: boolean
     x-agents:
       - desktop
@@ -645,7 +654,14 @@ properties:
     type: boolean
     x-agents:
       - connect
+      - desktop
       - direct
+      - httpgw
+      - transferd
+    x-agent-names:
+      desktop: remove_empty_source_dir
+      httpgw: remove_empty_source_dir
+      transferd: remove_empty_source_dir
     x-cli-switch: true
   remove_skipped:
     description: Must also have `remove_after_transfer` set to `true`.
@@ -687,7 +703,7 @@ properties:
 
       - `full_csum` : Compare file attributes and the full file checksums; resume if they match, and re-transfer if they do not.
 
-      Agents `transferd` and `desktop` use values `attributes`, `sparse_checksum`, `full_checksum`: `ascli` converts them.
+      Agents `transferd`, `desktop`, `httpgw` and `connect` use values `attributes`, `sparse_checksum`, `full_checksum`: `ascli` converts them.
     default: faspmgr:none;other:sparse_csum
     type: string
     enum:
@@ -695,11 +711,8 @@ properties:
       - attrs
       - sparse_csum
       - full_csum
-    x-agents:
-      - desktop
-      - direct
-      - node
-      - transferd
+    x-agent-names:
+      connect: resume
     x-cli-option: -k
     x-cli-convert:
       none: 0
@@ -735,10 +748,13 @@ properties:
     description: Don't check for duplicate files at the destination.
     type: boolean
     x-agents:
+      - connect
       - desktop
       - direct
       - httpgw
       - transferd
+    x-agent-names:
+      connect: skip_dir_traversal_dupes
     x-cli-option: --skip-dir-traversal-dupes
     x-cli-switch: true
   skip_special_files:
@@ -931,7 +947,6 @@ properties:
     x-cli-option: -SSH
     x-cli-switch: true
   ssh_args:
-    $comment: "TODO: Generate multiple options and place as in comment (after -i , before user/host)"
     description: >-
       Add arguments to the command-line arguments passed to the external ssh program (implies -SSH).
       The arguments are inserted before any key file(s) supplied to `ascp` and before the user/host arguments.
@@ -974,6 +989,11 @@ properties:
       - connect
       - desktop
       - direct
+      - node
+      - transferd
+    x-agent-names:
+      node: ssh_fingerprint
+      transferd: ssh_fingerprint
     x-cli-option: --check-sshfp
   target_rate_percentage:
     description: >-

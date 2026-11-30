@@ -38,7 +38,7 @@ module Aspera
       # Value of agent for documentation with one column per agent
       DOC_OVERVIEW = :overview
       class << self
-        # wrong def in transferd
+        # Values of `resume_policy` read by `transferd`
         POLICY_FIX = {
           'none'        => 'none',
           'attrs'       => 'attributes',
@@ -71,24 +71,21 @@ module Aspera
           EXCLUDE_TIMES.each { |key| transfer_spec[key] = transfer_spec[key].to_s if transfer_spec[key].is_a?(Integer) }
         end
 
-        # Parameters `exclude_newer_than` and `exclude_older_than` as an `Integer`: Connect ignores a string, or a negative number
+        # Values of `resume_policy` read by `transferd` (also `desktop`, `httpgw` and `connect`), e.g. `sparse_checksum` for `sparse_csum`.
+        # A value already in that form is kept.
         # @param transfer_spec [Hash] Transfer spec, modified in place
-        # @raise [ParameterError] if a value is not an integer, or is negative
-        def integer_exclude_times(transfer_spec)
-          EXCLUDE_TIMES.each do |key|
-            next unless transfer_spec.key?(key)
-            value = transfer_spec[key]
-            value = Integer(value, 10, exception: false) if value.is_a?(String)
-            Aspera.assert(value.is_a?(Integer) && !value.negative?, type: ParameterError) do
-              "agent connect: #{key} must be a time after the epoch (positive integer), not #{transfer_spec[key].inspect}"
-            end
-            transfer_spec[key] = value
-          end
+        def convert_resume_policy(transfer_spec)
+          transfer_spec['resume_policy'] = POLICY_FIX.fetch(transfer_spec['resume_policy'], transfer_spec['resume_policy']) if transfer_spec.key?('resume_policy')
         end
 
-        def fix_transferd_resume_policy(transfer_spec)
-          # Fix discrepancy in transfer spec
-          transfer_spec['resume_policy'] = POLICY_FIX[transfer_spec['resume_policy']] if transfer_spec.key?('resume_policy')
+        # Rename the parameters that an agent reads under another name (`x-agent-names` of the schema).
+        # A parameter is not renamed if the transfer spec already has the name of the agent.
+        # @param transfer_spec [Hash]        Transfer spec, modified in place
+        # @param agent         [Symbol]      Agent that receives the transfer spec
+        # @param from          [Symbol, nil] Agent whose names the transfer spec already uses (e.g. `node` for the Node API emulator), `nil`: names of the schema
+        def agent_names(transfer_spec, agent, from: nil)
+          rename_parameters(transfer_spec, agent_name_map(from).invert) unless from.nil?
+          rename_parameters(transfer_spec, agent_name_map(agent))
         end
 
         # Options of `Schema::Documentation` for the transfer spec: supported agents and `ascp` options
@@ -106,6 +103,25 @@ module Aspera
 
         private
 
+        # @param agent [Symbol] Agent name
+        # @return [Hash{String => String}] Name in the schema => name read by the agent
+        def agent_name_map(agent)
+          SCHEMA.current['properties'].each_with_object({}) do |(name, node), result|
+            agent_name = node['x-agent-names']&.fetch(agent.to_s, nil)
+            result[name] = agent_name unless agent_name.nil?
+          end
+        end
+
+        # @param transfer_spec [Hash]                  Transfer spec, modified in place
+        # @param names         [Hash{String => String}] Current name => new name
+        def rename_parameters(transfer_spec, names)
+          names.each do |name, new_name|
+            next unless transfer_spec.key?(name)
+            value = transfer_spec.delete(name)
+            transfer_spec[new_name] = value unless transfer_spec.key?(new_name)
+          end
+        end
+
         # Documentation of supported agents and command line option of a parameter: `annotate` of `Schema::Documentation`
         # @param node        [Hash]               Schema of the parameter
         # @param formatter   [FormatterInterface] Formatter of the documentation
@@ -117,6 +133,11 @@ module Aspera
           return if agents.empty? || (agent && !agents.include?(agent))
           lines = []
           lines.push("(#{agents.map { |i| Agent::Factory::ALL[i][:short].to_s.upcase }.sort.join(', ')})") if agents_line && !agents.length.eql?(Agent::Factory::ALL.length)
+          # Name read by an agent, if not the same: one line per name
+          node['x-agent-names']&.group_by { |_, name| name }&.each do |name, pairs|
+            shorts = pairs.filter_map { |sym, _| Agent::Factory::ALL[sym.to_sym]&.fetch(:short)&.to_s&.upcase }.sort.join(', ')
+            lines.push("(sent as #{formatter.markdown_text("`#{name}`")} to #{shorts})")
+          end
           lines.concat(CommandLineBuilder.doc_lines(node, formatter))
         end
       end

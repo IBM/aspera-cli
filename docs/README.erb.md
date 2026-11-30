@@ -5455,6 +5455,7 @@ An optional parameter can be specified to display the schema for a specific tran
 The description gives the supported agents, if not all, and the corresponding `ascp` argument or environment variable.
 
 Values are given in the form described here, whatever the agent: <%=tool%> converts them for an agent that reads another form (e.g. `resume_policy` for `transferd`).
+Parameters are also given with the names described here: <%=tool%> renames a parameter for an agent that reads another name, shown in the description (e.g. `overwrite` sent as `overwrite_policy` to `connect`).
 
 #### Transfer Specification Reference
 

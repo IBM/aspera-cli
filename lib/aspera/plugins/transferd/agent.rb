@@ -144,7 +144,8 @@ module Aspera
 
         # :reek:UnusedParameters token_regenerator
         def start_transfer(transfer_spec, token_regenerator: nil)
-          Aspera::Transfer::Spec.fix_transferd_resume_policy(transfer_spec)
+          Aspera::Transfer::Spec.convert_resume_policy(transfer_spec)
+          Aspera::Transfer::Spec.agent_names(transfer_spec, :transferd)
           # create a transfer request
           transfer_request = ::Transferd::Api::TransferRequest.new(
             transferType: ::Transferd::Api::TransferType::FILE_REGULAR, # transfer type (file/stream)

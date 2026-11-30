@@ -51,18 +51,54 @@ module Aspera
         end
       end
 
-      describe '.integer_exclude_times' do
-        it 'sends an integer, for Connect' do
-          ts = {'exclude_newer_than' => '1700000000', 'exclude_older_than' => 1_600_000_000}
-          described_class.integer_exclude_times(ts)
-          expect(ts).to(eq({'exclude_newer_than' => 1_700_000_000, 'exclude_older_than' => 1_600_000_000}))
+      describe '.convert_resume_policy' do
+        it 'converts to the values of transferd, and keeps a value already converted' do
+          ts = {'resume_policy' => 'sparse_csum'}
+          described_class.convert_resume_policy(ts)
+          expect(ts).to(eq({'resume_policy' => 'sparse_checksum'}))
+          described_class.convert_resume_policy(ts)
+          expect(ts).to(eq({'resume_policy' => 'sparse_checksum'}))
         end
 
-        it 'refuses a negative (relative) time and a value that is not an integer, that Connect ignores' do
-          ['-30', -30, 'abc', '2026-01-01T00:00:00Z'].each do |value|
-            expect { described_class.integer_exclude_times({'exclude_older_than' => value}) }
-              .to(raise_error(ParameterError, /agent connect: exclude_older_than must be a time after the epoch/), value.inspect)
-          end
+        it 'leaves a transfer spec without resume_policy unchanged' do
+          ts = {'overwrite' => 'never'}
+          described_class.convert_resume_policy(ts)
+          expect(ts).to(eq({'overwrite' => 'never'}))
+        end
+      end
+
+      describe '.agent_names' do
+        it 'renames the parameters that the agent reads under another name' do
+          ts = {'overwrite' => 'always', 'resume_policy' => 'none', 'content_protection_password' => 'x', 'sshfp' => 'fp'}
+          described_class.agent_names(ts, :connect)
+          expect(ts).to(eq({'overwrite_policy' => 'always', 'resume' => 'none', 'content_protection_passphrase' => 'x', 'sshfp' => 'fp'}))
+        end
+
+        it 'renames for the Node API and transferd' do
+          ts = {'sshfp' => 'fp', 'preserve_extended_attrs' => 'native', 'remove_empty_source_directory' => true}
+          node_ts = ts.dup
+          described_class.agent_names(node_ts, :node)
+          expect(node_ts).to(eq({'ssh_fingerprint' => 'fp', 'preserve_xattrs' => 'native', 'remove_empty_source_directory' => true}))
+          described_class.agent_names(ts, :transferd)
+          expect(ts).to(eq({'ssh_fingerprint' => 'fp', 'preserve_extended_attrs' => 'native', 'remove_empty_source_dir' => true}))
+        end
+
+        it 'keeps the name of the agent if already given' do
+          ts = {'overwrite' => 'always', 'overwrite_policy' => 'older'}
+          described_class.agent_names(ts, :connect)
+          expect(ts).to(eq({'overwrite_policy' => 'older'}))
+        end
+
+        it 'converts the names of an agent into those of another agent' do
+          ts = {'ssh_fingerprint' => 'fp', 'preserve_xattrs' => 'native', 'remove_empty_source_directory' => true}
+          described_class.agent_names(ts, :transferd, from: :node)
+          expect(ts).to(eq({'ssh_fingerprint' => 'fp', 'preserve_extended_attrs' => 'native', 'remove_empty_source_dir' => true}))
+        end
+
+        it 'leaves the transfer spec of agent direct unchanged' do
+          ts = {'overwrite' => 'always', 'sshfp' => 'fp'}
+          described_class.agent_names(ts, :direct)
+          expect(ts).to(eq({'overwrite' => 'always', 'sshfp' => 'fp'}))
         end
       end
 
@@ -82,6 +118,14 @@ module Aspera
           known = Agent::Factory::ALL.keys.map(&:to_s)
           described_class::SCHEMA.current['properties'].each do |name, node|
             expect(node.fetch('x-agents', []) - known).to(be_empty, "#{name}: unknown agent in x-agents")
+          end
+        end
+
+        it 'gives x-agent-names only for agents that support the parameter' do
+          described_class::SCHEMA.current['properties'].each do |name, node|
+            node.fetch('x-agent-names', {}).each_key do |agent|
+              expect(CommandLineBuilder.supported_by_agent(agent, node)).to(be(true), "#{name}: x-agent-names for #{agent}")
+            end
           end
         end
       end
@@ -106,6 +150,11 @@ module Aspera
         it 'lists supported agents, if not all, and the ascp option in the description' do
           expect(rows['preserve_acls']['description'].last(2)).to(eq(['(A, N, T)', '(`--preserve-acls={enum}`)']))
           expect(rows['cipher']['description']).not_to(include(a_string_starting_with('(A')))
+        end
+
+        it 'gives the name read by an agent, if not the same' do
+          expect(rows['sshfp']['description']).to(include('(sent as `ssh_fingerprint` to N, T)'))
+          expect(rows['cipher']['description']).not_to(include(a_string_starting_with('(sent as')))
         end
 
         it 'hides parameters supported by no agent' do

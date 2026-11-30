@@ -99,6 +99,7 @@ module Aspera
           # Optimization in case of sending to the same node
           # TODO: probably remove this, as /etc/hosts shall be used for that on server side.
           transfer_spec['remote_host'] = '127.0.0.1' if !transfer_spec['wss_enabled'] && transfer_spec['remote_host'].eql?(URI.parse(node_api_.base_url).host)
+          Aspera::Transfer::Spec.agent_names(transfer_spec, :node)
           resp = node_api_.create('ops/transfers', transfer_spec)
           @transfer_id = resp['id']
           Log.log.debug { "tr_id=#{@transfer_id}" }
