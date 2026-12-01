@@ -51,6 +51,7 @@ RSpec.describe(Aspera::Units::Timestamp) do
     it 'with utc, reads a date without time zone, and midnight, in UTC' do
       expect(parse('2013-02-28 12:00:00', utc: true)).to(eq(Time.utc(2013, 2, 28, 12, 0, 0)))
       expect(parse('2013-02-28T12:00:00+01:00', utc: true)).to(eq(Time.utc(2013, 2, 28, 11, 0, 0)))
+      %w[2026-07-01 20260701 2026/07/01].push('1 Jul 2026').each { |date| expect(parse(date, utc: true)).to(eq(Time.utc(2026, 7, 1)), date) }
       expect(parse('today', utc: true)).to(eq(Time.utc(2026, 11, 27)))
       expect(parse('now-24h', utc: true)).to(eq(Time.utc(2026, 11, 26, 9, 0, 0)))
     end
@@ -74,6 +75,8 @@ RSpec.describe(Aspera::Units::Timestamp) do
 
     it 'fails on an invalid date or duration' do
       expect { parse('foo') }.to(raise_error(Aspera::ParameterError, /Invalid date: foo .*expected a date/))
+      expect { parse('foo', utc: true) }.to(raise_error(Aspera::ParameterError, /Invalid date: foo .*expected a date/))
+      expect { parse('', utc: true) }.to(raise_error(Aspera::ParameterError, /Invalid date/))
       expect { parse('2026-13-01') }.to(raise_error(Aspera::ParameterError, /Invalid date: 2026-13-01/))
       expect { parse('') }.to(raise_error(Aspera::ParameterError, /Invalid date/))
       expect { parse('now-x') }.to(raise_error(Aspera::ParameterError, /Invalid duration: x/))

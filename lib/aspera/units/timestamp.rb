@@ -50,7 +50,12 @@ module Aspera
           # `Time.parse` reads a duration such as `30s` or `30` as a day of month, `30.5` or `1h30m` or `-1h` as a time of day
           raise ParameterError, "Invalid date: #{value}: for a duration from now, use now#{text}" if text.match?(/\A[-+]/)
           raise ParameterError, "Invalid date: #{value}: for a duration from now, use now-#{text} or now+#{text}" if duration?(text)
-          text = "#{text} UTC" if utc && Date._parse(text)[:offset].nil?
+          parts = Date._parse(text)
+          if utc && parts[:offset].nil?
+            # `Time.parse` ignores the zone of a date without time of day (local midnight): midnight given, only to a day (else invalid stays invalid)
+            text = "#{text} 00:00" if parts[:hour].nil? && (parts.key?(:mday) || parts.key?(:yday))
+            text = "#{text} UTC"
+          end
           Time.parse(text, now)
         rescue ArgumentError => e
           raise ParameterError, "Invalid date: #{value} (#{e.message}): expected #{SYNTAX}"

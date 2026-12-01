@@ -59,6 +59,7 @@ Released: [Place date of release here]
 * `orchestrator`: an error of the API is reported also with HTTP code 200 (default of Orchestrator, unless `strict_api_validation`), it was shown as a result; the status of a work order not started or failed is given (`status_details`, was empty).
 * Errors of REST APIs: the message of an error is given once, with the code of error of the product in parentheses (e.g. `bad key (invalid_grant)`), then the other fields of the error, then the method, URL (without query) and HTTP status (e.g. `GET https://example.com/api/v1/users: 404 Not Found`, was the host and status); it was repeated by each shape of error that matched (e.g. `invalid_grant`, `error_description: bad key`, `bad key`, `error: invalid_grant`). When the shape of an error is not known, an excerpt of the body of the response is given (secrets hidden, title of an HTML page), it was not.
 * Email (`config email_test`, `notify_to`): a login refused by the SMTP server is reported as `Authentication` (exit code 3), with all the lines of the reply of the server (e.g. the help URL of Gmail). It was reported as a bug of `ascli` (`Other(Net::SMTPAuthenticationError)`, exit code 1, with the location in the code), with the first line of the reply only.
+* `console`: `transfer current list`, a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC, as a date with a time without time zone: it was midnight in local time.
 
 ### Breaking Changes
 
