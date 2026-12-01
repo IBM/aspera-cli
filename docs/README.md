@@ -13552,10 +13552,12 @@ To do so, set up the SMTP configuration with option `smtp`.
 The `smtp` option is a `Hash` ([Extended Value](#extended-value-syntax)) with the following fields:
 
 | Field | Type | Description |
-| ---------- | ------- | -------------------------------------------------------------------------------- |
+| ---------- | ------------ | -------------------------------------------------------------------------------- |
+| `auth` | `Enum[String]` | Login method of `username` on the SMTP server: with `password`, or with an OAuth token for `xoauth2` (see `oauth`).<br/>Allowed values: `login`, `plain`, `cram_md5`, `xoauth2`.<br/>Default: `login`. |
 | `domain` | `String` | Email domain of the user. Defaults to the domain part of `from_email`.<br/>Example: `gmail.com`. |
 | `from_email` | `String` | Sender address (used in `From:` header and as reply-to). Defaults to `username` when defined.<br/>Example: `johnny@example.com`. |
 | `from_name` | `String` | Display name of the sender. Defaults to the local-part of `from_email`.<br/>Example: `John Wayne`. |
+| `oauth` | `Hash` | For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`) and its parameters (e.g. `base_url`, `grant_type`, `auth`, `params`). |
 | `password` | `String` | Password for the above `username`.<br/>Example: `<PASSWORD>`. |
 | `port` | `Integer` | Port for the SMTP service.<br/>Defaults: `587` (TLS), `465` (SSL), `25` (plain).<br/>Example: `587`. |
 | `server` | `String` | SMTP server address.<br/>Required.<br/>Example: `smtp.gmail.com`. |
@@ -13563,25 +13565,76 @@ The `smtp` option is a `Hash` ([Extended Value](#extended-value-syntax)) with th
 | `tls` | `Bool` | Enable `STARTTLS` (port 587).<br/>Default: `true`. |
 | `username` | `String` | User to authenticate on the SMTP server. Leave empty for open (unauthenticated) relay.<br/>Example: `john@example.com`. |
 
-#### Example of configuration
+#### Login methods
+
+Without `username`, no login is done (e.g. an SMTP relay that accepts the IP address of the sender).
+
+With `username`, the login method is given by `auth`:
+
+- `login` (default), `plain`, `cram_md5`: login with `password`.
+- `xoauth2`: login with an OAuth token instead of a password.
+  `oauth` gives the parameters to get the token: `grant_method` (e.g. `generic`) and the parameters of this method (e.g. `base_url`, `grant_type`, `auth`, `params`).
+  The key `auth` of `oauth` is the authentication to the token endpoint (e.g. HTTP Basic with the client ID and secret), not the login method on the SMTP server.
+  The token is cached (option `cache_tokens`) for the sender and the client, and renewed when it expires.
+  If the SMTP server refuses the token, a new token is obtained, and the login is tried once more.
+
+#### Example of configuration: Gmail
+
+With a Google account with 2-Step Verification, create an app password (Google Account, Security, App passwords), and use it as `password`:
 
 ```shell
-ascli config preset set smtp_google server smtp.google.com
+ascli config preset set smtp_google server smtp.gmail.com
 ascli config preset set smtp_google username john@gmail.com
-ascli config preset set smtp_google password <PASSWORD>
+ascli config preset set smtp_google password <APP_PASSWORD>
 ```
 
 or
 
 ```shell
-ascli config preset set smtp_google @json:'{"server":"smtp.google.com","username":"john@gmail.com","password":"<PASSWORD>"}'
+ascli config preset set smtp_google @json:'{"server":"smtp.gmail.com","username":"john@gmail.com","password":"<APP_PASSWORD>"}'
 ```
 
 or
 
 ```shell
-ascli config preset set smtp_google @: server=smtp.google.com username=john@gmail.com password=<PASSWORD>
+ascli config preset set smtp_google @: server=smtp.gmail.com username=john@gmail.com password=<APP_PASSWORD>
 ```
+
+#### Example of configuration: Microsoft 365
+
+Microsoft 365 turns off the login with a password (Basic authentication) for SMTP: at the end of December 2026 by default for existing tenants, and for good later.
+Use OAuth instead (`xoauth2`), with an application of Microsoft Entra ID that gets its token with its client ID and secret (grant type `client_credentials`):
+
+```shell
+ascli config preset set smtp_m365 @json:'{
+  "server": "smtp.office365.com",
+  "username": "<SENDER_EMAIL>",
+  "auth": "xoauth2",
+  "oauth": {
+    "grant_method": "generic",
+    "grant_type": "client_credentials",
+    "base_url": "https://login.microsoftonline.com/<TENANT_ID>/oauth2/v2.0",
+    "auth": {"type": "basic", "username": "<CLIENT_ID>", "password": "<CLIENT_SECRET>"},
+    "params": {"scope": "https://outlook.office365.com/.default"}
+  }
+}'
+```
+
+The administrator of the tenant sets up the application and the mailbox of the sender once (see [Authenticate an SMTP connection with OAuth](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth), the part about the client credentials grant flow):
+
+1. In Microsoft Entra ID: register an application, create a client secret, add the API permission `SMTP.SendAsApp` (API `Office 365 Exchange Online`, application permission), and grant admin consent.
+2. In Exchange Online PowerShell: register the service principal of the application, with the object ID of the enterprise application (not of the app registration), and give it access to the mailbox of the sender:
+
+   ```powershell
+   New-ServicePrincipal -AppId <CLIENT_ID> -ObjectId <OBJECT_ID>
+   Add-MailboxPermission -Identity <SENDER_EMAIL> -User <SERVICE_PRINCIPAL_ID> -AccessRights FullAccess
+   ```
+
+3. Allow SMTP AUTH for the mailbox of the sender:
+
+   ```powershell
+   Set-CASMailbox -Identity <SENDER_EMAIL> -SmtpClientAuthenticationDisabled $false
+   ```
 
 Set this configuration as global default, for instance:
 
@@ -13608,6 +13661,7 @@ Other variables are defined depending on context.
 
 Check settings with `smtp_settings` command.
 Send test email with `email_test`.
+With `xoauth2`, `smtp_settings` does not get a token: `email_test` checks the login.
 
 ```shell
 ascli config smtp_settings --smtp=@preset:smtp_google

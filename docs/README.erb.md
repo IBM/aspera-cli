@@ -8005,25 +8005,76 @@ The `smtp` option is a `Hash` ([Extended Value](#extended-value-syntax)) with th
 
 <%=schema_to_table(Aspera::Schema::Registry::SMTP_OPTIONS)%>
 
-#### Example of configuration
+#### Login methods
+
+Without `username`, no login is done (e.g. an SMTP relay that accepts the IP address of the sender).
+
+With `username`, the login method is given by `auth`:
+
+- `login` (default), `plain`, `cram_md5`: login with `password`.
+- `xoauth2`: login with an OAuth token instead of a password.
+  `oauth` gives the parameters to get the token: `grant_method` (e.g. `generic`) and the parameters of this method (e.g. `base_url`, `grant_type`, `auth`, `params`).
+  The key `auth` of `oauth` is the authentication to the token endpoint (e.g. HTTP Basic with the client ID and secret), not the login method on the SMTP server.
+  The token is cached (option `cache_tokens`) for the sender and the client, and renewed when it expires.
+  If the SMTP server refuses the token, a new token is obtained, and the login is tried once more.
+
+#### Example of configuration: Gmail
+
+With a Google account with 2-Step Verification, create an app password (Google Account, Security, App passwords), and use it as `password`:
 
 ```shell
-<%=cmd%> config preset set smtp_google server smtp.google.com
+<%=cmd%> config preset set smtp_google server smtp.gmail.com
 <%=cmd%> config preset set smtp_google username john@gmail.com
-<%=cmd%> config preset set smtp_google password <%=ph :password%>
+<%=cmd%> config preset set smtp_google password <%=ph :app_password%>
 ```
 
 or
 
 ```shell
-<%=cmd%> config preset set smtp_google @json:'{"server":"smtp.google.com","username":"john@gmail.com","password":"<%=ph :password%>"}'
+<%=cmd%> config preset set smtp_google @json:'{"server":"smtp.gmail.com","username":"john@gmail.com","password":"<%=ph :app_password%>"}'
 ```
 
 or
 
 ```shell
-<%=cmd_skip%> config preset set smtp_google @: server=smtp.google.com username=john@gmail.com password=<%=ph :password%>
+<%=cmd_skip%> config preset set smtp_google @: server=smtp.gmail.com username=john@gmail.com password=<%=ph :app_password%>
 ```
+
+#### Example of configuration: Microsoft 365
+
+Microsoft 365 turns off the login with a password (Basic authentication) for SMTP: at the end of December 2026 by default for existing tenants, and for good later.
+Use OAuth instead (`xoauth2`), with an application of Microsoft Entra ID that gets its token with its client ID and secret (grant type `client_credentials`):
+
+```shell
+<%=cmd%> config preset set smtp_m365 @json:'{
+  "server": "smtp.office365.com",
+  "username": "<%=ph :sender_email%>",
+  "auth": "xoauth2",
+  "oauth": {
+    "grant_method": "generic",
+    "grant_type": "client_credentials",
+    "base_url": "https://login.microsoftonline.com/<%=ph :tenant_id%>/oauth2/v2.0",
+    "auth": {"type": "basic", "username": "<%=ph :client_id%>", "password": "<%=ph :client_secret%>"},
+    "params": {"scope": "https://outlook.office365.com/.default"}
+  }
+}'
+```
+
+The administrator of the tenant sets up the application and the mailbox of the sender once (see [Authenticate an SMTP connection with OAuth](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth), the part about the client credentials grant flow):
+
+1. In Microsoft Entra ID: register an application, create a client secret, add the API permission `SMTP.SendAsApp` (API `Office 365 Exchange Online`, application permission), and grant admin consent.
+2. In Exchange Online PowerShell: register the service principal of the application, with the object ID of the enterprise application (not of the app registration), and give it access to the mailbox of the sender:
+
+   ```powershell
+   New-ServicePrincipal -AppId <%=ph :client_id%> -ObjectId <%=ph :object_id%>
+   Add-MailboxPermission -Identity <%=ph :sender_email%> -User <%=ph :service_principal_id%> -AccessRights FullAccess
+   ```
+
+3. Allow SMTP AUTH for the mailbox of the sender:
+
+   ```powershell
+   Set-CASMailbox -Identity <%=ph :sender_email%> -SmtpClientAuthenticationDisabled $false
+   ```
 
 Set this configuration as global default, for instance:
 
@@ -8050,6 +8101,7 @@ Other variables are defined depending on context.
 
 Check settings with `smtp_settings` command.
 Send test email with `email_test`.
+With `xoauth2`, `smtp_settings` does not get a token: `email_test` checks the login.
 
 ```shell
 <%=cmd%> config smtp_settings --smtp=@preset:smtp_google

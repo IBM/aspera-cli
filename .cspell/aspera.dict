@@ -50,6 +50,7 @@ docroot
 dropboxes
 ecdsha
 endef
+Entra
 errcode
 ERRR
 errstr
