@@ -469,6 +469,41 @@ module Aspera
         end
       end
 
+      describe '#check_agent_url' do
+        let(:application_spec) { {'remote_host' => 'server.example.com', 'token' => "Bearer #{SecureRandom.hex(8)}"} }
+
+        def check(user_spec, level: 'high', spec: application_spec, agent_url: 'https://agent.example.com')
+          security.options = {'level' => level}
+          security.check_agent_url(spec.merge(user_spec), user_spec, agent_url: agent_url)
+        end
+
+        it 'refuses an agent URL of the client for the secrets of the command, at level medium and high' do
+          %w[medium high].each do |level|
+            expect { check({}, level: level) }
+              .to(raise_error(BadArgument, /option transfer: url: the secrets of the transfer \(token\) cannot be sent to an agent that is not in the configuration at security level #{level}/))
+          end
+          expect { check({}, spec: {'remote_host' => 'server.example.com', 'remote_password' => SecureRandom.hex(8), 'ssh_private_key' => SecureRandom.hex(8)}) }
+            .to(raise_error(BadArgument, /\(remote_password, ssh_private_key\)/))
+        end
+
+        it 'refuses an agent URL of the client for the secrets of the configuration in option ts' do
+          proxy_password = security.add_configured(SecureRandom.hex(8))
+          expect { check({'http_fallback_proxy' => {'url' => 'http://proxy.example.com', 'password' => proxy_password}}, spec: {}) }
+            .to(raise_error(BadArgument, /\(http_fallback_proxy\.password\)/))
+          expect { check({'content_protection_password' => security.add_configured(SecureRandom.hex(8))}, spec: {}) }.to(raise_error(BadArgument, /\(content_protection_password\)/))
+        end
+
+        it 'allows an agent URL of the configuration, the secrets of the client, a transfer spec without secrets, no agent URL, and level low' do
+          expect { check({}, level: 'low') }.not_to(raise_error)
+          expect { check({}, agent_url: nil) }.not_to(raise_error)
+          expect { check({}, spec: {'remote_host' => 'server.example.com', 'cookie' => 'aspera.app'}) }.not_to(raise_error)
+          expect { check({'token' => "Bearer #{SecureRandom.hex(8)}"}) }.not_to(raise_error)
+          expect { check({'http_fallback_proxy' => {'url' => 'http://proxy.example.com', 'password' => SecureRandom.hex(8)}}, spec: {}) }.not_to(raise_error)
+          security.add_configured('https://agent.example.com')
+          expect { check({}) }.not_to(raise_error)
+        end
+      end
+
       describe 'error message' do
         it 'gives the level that allows a refused extended value, and where to set it' do
           security.options = {'level' => 'high'}

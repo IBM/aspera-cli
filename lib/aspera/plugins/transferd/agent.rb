@@ -50,6 +50,14 @@ module Aspera
             remote_daemon?(options[:url]) ? nil : :medium
           end
 
+          # A daemon is started here on a random port (port zero): it is not a server given by the parameters.
+          # At any other address, the agent attaches to a daemon that already listens there, even with `start`.
+          # @param options [Hash] agent parameters
+          # @return [String, nil] Daemon endpoint, `nil` for a daemon started here (default)
+          def transfer_spec_url(options)
+            options[:url] unless options[:url].eql?(AUTO_LOCAL_TCP_PORT)
+          end
+
           # @param url [String, nil] daemon endpoint `<address>:<port>` (or `:<port>`, or absent: a local daemon)
           # @return [Boolean] `true` if the daemon is on a remote host
           def remote_daemon?(url)

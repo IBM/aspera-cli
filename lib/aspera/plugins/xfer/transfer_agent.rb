@@ -144,6 +144,8 @@ module Aspera
           @user_transfer_spec = TS_DEFAULTS.dup
           # the currently selected transfer agent
           @agent = nil
+          # URL given by option `transfer` that receives the transfer spec, see `agent_url`
+          @agent_url = nil
           # source/destination pair, like "paths" of transfer spec
           @transfer_paths = nil
           # HTTPGW URL provided by webapp
@@ -210,6 +212,14 @@ module Aspera
           @agent = instance
           # Name of the agent is found from the instance when needed, see `agent_name`
           @agent_type = nil
+          # An agent set by the command talks to a server given by the application (e.g. a node of AoC), not by option `transfer`
+          @agent_url = nil
+        end
+
+        # @return [String, nil] URL given by option `transfer` that receives the transfer spec (see `Agent::Base.transfer_spec_url`), `nil` for an agent set by the command
+        def agent_url
+          agent_instance
+          @agent_url
         end
 
         # @return [String] Name of the agent in use (resolved name, not an abbreviation of option `transfer`), also if the instance was given
@@ -245,6 +255,7 @@ module Aspera
             agent_options.merge!(base_agent_options)
             self.agent_instance = Aspera::Agent::Factory.instance.create(agent_type, agent_options)
             @agent_type = agent_type.to_s
+            @agent_url = agent_class.transfer_spec_url(agent_options)
           rescue BundleRegistry::Unavailable => e
             # Agent of a bundle that cannot be loaded (e.g. missing gem): same error as an unavailable plugin
             raise Cli::Error, e.message
@@ -376,6 +387,8 @@ module Aspera
           transfer_spec.deep_merge!(@user_transfer_spec)
           # The credentials of the transfer spec of the command are for its host
           Cli::Security.instance.check_transfer_host(transfer_spec, @user_transfer_spec, application_host: application_host)
+          # The agent receives the transfer spec with its secrets: the agent is created, the transfer spec is not sent yet (not created in a dry run: nothing is sent)
+          Cli::Security.instance.check_agent_url(transfer_spec, @user_transfer_spec, agent_url: agent_url) unless dry_run?
           # Files are written where the client chooses, see Security: only for an agent that writes on the local system
           receives_locally = transfer_spec['direction'].eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE) && agent_instance.local_destination?
           transfer_spec['destination_root'] = Cli::Security.instance.writable_path(transfer_spec['destination_root']) if receives_locally && transfer_spec['destination_root']

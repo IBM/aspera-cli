@@ -36,9 +36,12 @@ module Aspera
       # Sources (`Option::Source`) of an option value set by the one who starts the process (environment, defaults, the program itself), not by a client.
       # A value from a preset is not one of them: a preset can also be given by the client (e.g. `--preset=@json:...`), see #add_configured.
       OPERATOR_SOURCES = %i[default code env].freeze
-      # Keys of a transfer spec that hold a credential for its `remote_host`
-      TRANSFER_CREDENTIAL_KEYS = %w[remote_password token ssh_private_key ssh_private_key_passphrase].freeze
-      private_constant :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES, :TRANSFER_CREDENTIAL_KEYS
+      # Paths (keys of nested `Hash`) of the parameters of a transfer spec that hold a credential for its `remote_host`
+      TRANSFER_CREDENTIAL_PATHS = [['remote_password'], ['token'], ['ssh_private_key'], ['ssh_private_key_passphrase']].freeze
+      # Paths of the secrets of a transfer spec: the credentials for its `remote_host`, and the secrets used by the agent
+      # (encryption of files, Windows user of the node, password of the HTTP fallback proxy)
+      TRANSFER_SECRET_PATHS = [*TRANSFER_CREDENTIAL_PATHS, ['content_protection_password'], ['password'], %w[http_fallback_proxy password]].freeze
+      private_constant :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES, :TRANSFER_CREDENTIAL_PATHS, :TRANSFER_SECRET_PATHS
 
       def initialize
         reset
@@ -215,12 +218,26 @@ module Aspera
       def check_transfer_host(transfer_spec, user_transfer_spec, application_host:)
         host = user_transfer_spec['remote_host']
         return if level.eql?(:low) || host.nil? || host.eql?(application_host) || configured?(host)
-        credentials = TRANSFER_CREDENTIAL_KEYS.select do |key|
-          transfer_spec.key?(key) && (!user_transfer_spec.key?(key) || configured?(user_transfer_spec[key]))
-        end
+        credentials = transfer_secrets_of_server(transfer_spec, user_transfer_spec, TRANSFER_CREDENTIAL_PATHS)
         return if credentials.empty?
         raise BadArgument, "option ts: remote_host: the credentials of the transfer (#{credentials.join(', ')}) cannot be sent to a host that is not in the configuration " \
           "at security level #{level}: use the host of the command, or give the credentials with the host (#{where_to_set})"
+      end
+
+      # The agent of option `transfer` (e.g. `node`, or `transferd` attached to a daemon) receives the final transfer spec, with its secrets:
+      # at levels `medium` and `high`, an agent URL chosen by the client cannot receive the secrets of the transfer spec of the command
+      # (e.g. a token of the application, the password of a preset), nor those of the configuration in option `ts`.
+      # Secrets given in option `ts` are the ones of the client.
+      # @param transfer_spec      [Hash]        Final transfer spec, option `ts` merged
+      # @param user_transfer_spec [Hash]        Option `ts`
+      # @param agent_url          [String, nil] URL given by option `transfer` that receives the transfer spec, see `Agent::Base.transfer_spec_url`
+      # @raise [BadArgument] If, at level `medium` or `high`, the agent URL is not in the configuration and the transfer spec has secrets that the client does not give
+      def check_agent_url(transfer_spec, user_transfer_spec, agent_url:)
+        return if level.eql?(:low) || agent_url.nil? || configured?(agent_url)
+        secrets = transfer_secrets_of_server(transfer_spec, user_transfer_spec, TRANSFER_SECRET_PATHS)
+        return if secrets.empty?
+        raise BadArgument, "option transfer: url: the secrets of the transfer (#{secrets.join(', ')}) cannot be sent to an agent that is not in the configuration " \
+          "at security level #{level}: use an agent of the configuration (preset), or give the secrets in option ts (#{where_to_set})"
       end
 
       # At level `medium`, the real path is checked, so that neither `..` nor a symbolic link leads outside of allowed paths.
@@ -290,6 +307,27 @@ module Aspera
       end
 
       private
+
+      # Secrets of a transfer spec that are not the ones of the client: from the transfer spec of the command (not replaced by option `ts`),
+      # or read from the configuration (see #add_configured).
+      # @param transfer_spec      [Hash] Final transfer spec, option `ts` merged
+      # @param user_transfer_spec [Hash] Option `ts`
+      # @param paths              [Array<Array<String>>] Paths of the secrets to look for, e.g. `TRANSFER_SECRET_PATHS`
+      # @return [Array<String>] Names of the secrets found, e.g. `token`, `http_fallback_proxy.password`
+      def transfer_secrets_of_server(transfer_spec, user_transfer_spec, paths)
+        paths.select do |path|
+          next false if value_at(transfer_spec, path).nil?
+          given = value_at(user_transfer_spec, path)
+          given.nil? || configured?(given)
+        end.map { |path| path.join('.') }
+      end
+
+      # @param hash [Hash] Transfer spec
+      # @param path [Array<String>] Keys of nested `Hash`
+      # @return [Object, nil] Value at path, `nil` if absent, or if an intermediate value is not a `Hash`
+      def value_at(hash, path)
+        path.reduce(hash) { |value, key| value.is_a?(Hash) ? value[key] : nil }
+      end
 
       # @param paths [Array<String>, nil] Paths given to option `security`
       # @param key   [String] Name of key, for error messages

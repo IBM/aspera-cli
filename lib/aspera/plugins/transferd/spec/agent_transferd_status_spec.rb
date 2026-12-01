@@ -254,6 +254,22 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
     end
   end
 
+  describe '.transfer_spec_url' do
+    # A daemon started here on a random port does not receive the transfer spec as a server of the parameters
+    it 'is none for a daemon started here (default, port zero)' do
+      [nil, ':0'].each do |url|
+        expect(Aspera::Plugins::Transferd::Agent.transfer_spec_url(url: url)).to(be_nil)
+      end
+    end
+
+    # At another address, a daemon that already listens there is used
+    it 'is the address of the daemon otherwise' do
+      ['daemon.example.com:55002', ':55002', '127.0.0.1:55002'].each do |url|
+        expect(Aspera::Plugins::Transferd::Agent.transfer_spec_url(url: url)).to(eq(url))
+      end
+    end
+  end
+
   describe '.extra_opts' do
     let(:agent_class) { Aspera::Plugins::Transferd::Agent }
 

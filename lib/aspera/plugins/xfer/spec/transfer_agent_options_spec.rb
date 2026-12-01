@@ -142,6 +142,50 @@ module Aspera
         end
       end
 
+      # The agent of option `transfer` receives the final transfer spec, with the secrets of the command (e.g. token of the application)
+      describe 'agent URL at security level high' do
+        let(:agent) { double('Agent', local_destination?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
+        let(:transfer_spec) { {'remote_host' => 'server.example.com', 'direction' => 'send', 'token' => "Bearer #{SecureRandom.hex(8)}", 'paths' => [{'source' => 'file'}]} }
+
+        before do
+          Security.instance.options = {'level' => 'high'}
+          allow(Aspera::Agent::Factory.instance).to(receive(:create).and_return(agent))
+        end
+
+        after { Security.instance.reset }
+
+        # @return [TransferAgent] with agent `node` at the given URL (the client's own credentials for the node)
+        def node_transfer_agent(url, *argv)
+          ta = build_transfer_agent(['--transfer=node', "--transfer.url=#{url}", '--transfer.username=user', "--transfer.password=#{SecureRandom.hex(8)}", *argv])
+          allow(ta).to(receive(:base_agent_options).and_return({}))
+          ta
+        end
+
+        it 'refuses to send the secrets of the command to an agent URL that is not in the configuration' do
+          expect { node_transfer_agent('https://node.example.com').start(transfer_spec) }
+            .to(raise_error(BadArgument, /option transfer: url: the secrets of the transfer \(token\) cannot be sent to an agent that is not in the configuration/))
+          expect(agent).not_to(have_received(:start_transfer))
+        end
+
+        it 'sends them to an agent URL of the configuration' do
+          Security.instance.add_configured('https://node.example.com')
+          expect(node_transfer_agent('https://node.example.com').start(transfer_spec)).to(be_a(Transfer::Result::Success))
+          expect(agent).to(have_received(:start_transfer))
+        end
+
+        it 'sends the secrets of the client, and a transfer spec without secrets' do
+          expect { node_transfer_agent('https://node.example.com', "--ts.token=Bearer #{SecureRandom.hex(8)}").start(transfer_spec) }.not_to(raise_error)
+          expect { node_transfer_agent('https://node.example.com').start(transfer_spec.except('token')) }.not_to(raise_error)
+        end
+
+        it 'does not check an agent set by the command (server given by the application), nor a dry run' do
+          ta = node_transfer_agent('https://node.example.com')
+          ta.agent_instance = agent
+          expect { ta.start(transfer_spec.dup) }.not_to(raise_error)
+          expect(node_transfer_agent('https://node.example.com', '--dry-run=yes').start(transfer_spec)).to(be_a(Transfer::Result::DryRun))
+        end
+      end
+
       describe '#paths_argument' do
         it 'describes the files of a command that sends or receives, read from option sources' do
           ta = build_transfer_agent([])
