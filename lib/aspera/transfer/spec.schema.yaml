@@ -11,8 +11,11 @@ $comment: >-
   x-cli-special  [Boolean]      `true` if not managed by command line generator (special handling: option or argument)
   x-cli-convert  [String,Hash]  Method name for Convert object or Conversion Hash for enum: ts to arg
   x-agents       [Array]        Supported agents (for doc only), if not specified: all
-  x-agent-names  [Hash]         Agent => name of the parameter read by that agent, if not the same: renamed before the transfer
+  x-agent-read   [Hash]         Agent => how that agent reads the parameter, if not as the schema: converted before the transfer
+                                  name:   [String] name read by the agent: renamed
+                                  values: [Hash]   value => value read by the agent, for the values it reads differently
   x-deprecation  [String]       Deprecation message for doc
+  x-replaced-by  [String]       Name of the parameter that replaces this deprecated one: renamed before the transfer, with a warning
   `x-` fields are also documented in `command_line_builder.rb`
 type: object
 # Open: the transfer spec is also given as is to other agents (Node API, Connect, transferd), which accept parameters not described here.
@@ -67,8 +70,9 @@ properties:
   content_protection_password:
     description: Password for encryption/decryption of transferred assets.
     type: string
-    x-agent-names:
-      connect: content_protection_passphrase
+    x-agent-read:
+      connect:
+        name: content_protection_passphrase
     x-cli-envvar: ASPERA_SCP_FILEPASS
   cookie:
     description: Metadata for transfer specified by application.
@@ -236,11 +240,31 @@ properties:
     x-cli-option: true
   http_fallback:
     description: >-
-      When true(1), attempts to perform an HTTP transfer if a FASP transfer cannot be performed.
-      `force`: only with agent `direct`, the other agents take a boolean.
+      When `true`, attempts to perform an HTTP transfer if a FASP transfer cannot be performed.
+      `force`: only with agent `direct`.
     type:
       - boolean
       - string
+    enum:
+      - true
+      - false
+      - force
+    x-agent-read:
+      connect:
+        values:
+          force: true
+      desktop:
+        values:
+          force: true
+      httpgw:
+        values:
+          force: true
+      node:
+        values:
+          force: true
+      transferd:
+        values:
+          force: true
     x-cli-option: -y
     x-cli-convert:
       force: F
@@ -250,14 +274,18 @@ properties:
     description: Specifies HTTP port when no cipher is used.
     type: integer
     x-cli-option: -t
+    x-cli-special: true
   https_fallback_port:
-    description: Specifies HTTPS port when cipher is used.
+    description: >-
+      Specifies HTTPS port when cipher is used.
+      Agent `direct`: used instead of `http_fallback_port` unless `cipher` is `none`.
     type: integer
     x-agents:
       - direct
       - node
       - transferd
     x-cli-option: -t
+    x-cli-special: true
   icos:
     description: Configuration parameters for IBM Cloud Object Storage (ICOS).
     type: object
@@ -425,8 +453,11 @@ properties:
       - direct
       - node
       - transferd
-    x-agent-names:
-      connect: overwrite_policy
+    x-agent-read:
+      connect:
+        name: overwrite_policy
+        values:
+          never: none
     x-cli-option: true
   password:
     description: >-
@@ -511,8 +542,9 @@ properties:
       - httpgw
       - node
       - transferd
-    x-agent-names:
-      node: preserve_xattrs
+    x-agent-read:
+      node:
+        name: preserve_xattrs
     x-cli-option: --preserve-xattrs
   preserve_file_owner_gid:
     description: Preserve the group ID for a file owner.
@@ -550,8 +582,9 @@ properties:
       - direct
       - node
       - transferd
-    x-agent-names:
-      node: remote_preserve_acls
+    x-agent-read:
+      node:
+        name: remote_preserve_acls
     x-cli-option: --remote-preserve-acls
   preserve_remote_extended_attrs:
     description: Preserve remote extended attributes.
@@ -567,8 +600,9 @@ properties:
       - httpgw
       - node
       - transferd
-    x-agent-names:
-      node: remote_preserve_xattrs
+    x-agent-read:
+      node:
+        name: remote_preserve_xattrs
     x-cli-option: --remote-preserve-xattrs
   preserve_source_access_time:
     description: Preserve the time logged for when the source file was accessed.
@@ -641,14 +675,11 @@ properties:
     type: boolean
     x-cli-switch: true
   remove_empty_source_dir:
-    description: >-
-      Remove empty source subdirectories and remove the source directory itself, if empty.
-      Name read by `transferd`: prefer `remove_empty_source_directory`, renamed for the agents that read this name.
+    description: Remove empty source subdirectories and remove the source directory itself, if empty.
     type: boolean
-    x-agents:
-      - desktop
-      - httpgw
-      - transferd
+    x-cli-special: true
+    x-deprecation: Use `remove_empty_source_directory`.
+    x-replaced-by: remove_empty_source_directory
   remove_empty_source_directory:
     description: Remove empty source subdirectories and remove the source directory itself, if empty.
     type: boolean
@@ -658,10 +689,13 @@ properties:
       - direct
       - httpgw
       - transferd
-    x-agent-names:
-      desktop: remove_empty_source_dir
-      httpgw: remove_empty_source_dir
-      transferd: remove_empty_source_dir
+    x-agent-read:
+      desktop:
+        name: remove_empty_source_dir
+      httpgw:
+        name: remove_empty_source_dir
+      transferd:
+        name: remove_empty_source_dir
     x-cli-switch: true
   remove_skipped:
     description: Must also have `remove_after_transfer` set to `true`.
@@ -702,8 +736,6 @@ properties:
       - `sparse_csum` : Compare file attributes and the sparse file checksums; resume if they match, and re-transfer if they do not.
 
       - `full_csum` : Compare file attributes and the full file checksums; resume if they match, and re-transfer if they do not.
-
-      Agents `transferd`, `desktop`, `httpgw` and `connect` use values `attributes`, `sparse_checksum`, `full_checksum`: `ascli` converts them.
     default: faspmgr:none;other:sparse_csum
     type: string
     enum:
@@ -711,8 +743,28 @@ properties:
       - attrs
       - sparse_csum
       - full_csum
-    x-agent-names:
-      connect: resume
+    x-agent-read:
+      connect:
+        name: resume
+        values:
+          attrs: attributes
+          sparse_csum: sparse_checksum
+          full_csum: full_checksum
+      desktop:
+        values:
+          attrs: attributes
+          sparse_csum: sparse_checksum
+          full_csum: full_checksum
+      httpgw:
+        values:
+          attrs: attributes
+          sparse_csum: sparse_checksum
+          full_csum: full_checksum
+      transferd:
+        values:
+          attrs: attributes
+          sparse_csum: sparse_checksum
+          full_csum: full_checksum
     x-cli-option: -k
     x-cli-convert:
       none: 0
@@ -753,8 +805,9 @@ properties:
       - direct
       - httpgw
       - transferd
-    x-agent-names:
-      connect: skip_dir_traversal_dupes
+    x-agent-read:
+      connect:
+        name: skip_dir_traversal_dupes
     x-cli-option: --skip-dir-traversal-dupes
     x-cli-switch: true
   skip_special_files:
@@ -991,9 +1044,11 @@ properties:
       - direct
       - node
       - transferd
-    x-agent-names:
-      node: ssh_fingerprint
-      transferd: ssh_fingerprint
+    x-agent-read:
+      node:
+        name: ssh_fingerprint
+      transferd:
+        name: ssh_fingerprint
     x-cli-option: --check-sshfp
   target_rate_percentage:
     description: >-
@@ -1069,17 +1124,26 @@ properties:
     description: Compression method, e.g. `lz4` or `zlib` (`use_ascp4` only).
     type: string
     x-agents:
+      - direct
       - node
+    x-cli-option: true
+    x-cli-special: true
   read_threads:
     description: Number of threads that read the source files (`use_ascp4` only).
     type: integer
     x-agents:
+      - direct
       - node
+    x-cli-option: true
+    x-cli-special: true
   write_threads:
     description: Number of threads that write the destination files (`use_ascp4` only).
     type: integer
     x-agents:
+      - direct
       - node
+    x-cli-option: true
+    x-cli-special: true
   xfer_max_retries:
     description: >-
       Maximum number of retries, for node API initiated transfers.

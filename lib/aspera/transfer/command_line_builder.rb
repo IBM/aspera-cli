@@ -36,11 +36,12 @@ module Aspera
         'x-cli-complete', # [String]       Values proposed by shell completion: `file`, `folder` (see `Cli::Complete::KINDS`)
         'x-security',     # [String]       Most restrictive security level that allows the key (see `Cli::Security`); enforced when the option is set, ignored here
         'x-agents',       # [Array]        Supported agents (for doc only), if not specified: all
-        'x-agent-names',  # [Hash]         Agent => name of the parameter read by that agent, if not the same (see `Spec.agent_names`)
+        'x-agent-read',   # [Hash]         Agent => `name` and `values` read by that agent, if not as the schema (see `Spec.for_agent`)
         'x-ts-name',      # [Boolean,String] (async) true if same name in transfer spec, else real name in transfer spec, else ignored
         'x-ts-convert',   # [String]       (async) Name of methods to convert value from transfer spec to `conf` API.
         'x-unit',         # [String]       (async) Time unit of the integer value in `conf` (e.g. `ms`), command line option is a DURATION
-        'x-deprecation'   # [String]       Deprecation message for doc
+        'x-deprecation',  # [String]       Deprecation message for doc
+        'x-replaced-by'   # [String]       Parameter that replaces this deprecated one (see `Spec.replace_deprecated`)
       ].freeze
 
       private_constant :PROPERTY_KEYS

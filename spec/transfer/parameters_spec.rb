@@ -31,6 +31,58 @@ module Aspera
           expect { ascp_args(ssh_args: [1]) }.to(raise_error(ParameterError, /ssh_args/))
         end
       end
+
+      describe 'http_fallback_port and https_fallback_port' do
+        # @return [Array<String>] values of option `-t`
+        def fallback_ports(**parameters)
+          args = ascp_args(**parameters)
+          args.each_index.select { |i| args[i].eql?('-t') }.map { |i| args[i + 1] }
+        end
+
+        it 'gives one -t: the HTTPS port if the transfer is encrypted' do
+          expect(fallback_ports(http_fallback_port: 8080, https_fallback_port: 8443)).to(eq(['8443']))
+          expect(fallback_ports(http_fallback_port: 8080, https_fallback_port: 8443, cipher: 'aes-128')).to(eq(['8443']))
+        end
+
+        it 'gives the HTTP port without encryption, or if no HTTPS port' do
+          expect(fallback_ports(http_fallback_port: 8080, https_fallback_port: 8443, cipher: 'none')).to(eq(['8080']))
+          expect(fallback_ports(http_fallback_port: 8080)).to(eq(['8080']))
+        end
+
+        it 'gives no port without encryption if only the HTTPS port is set' do
+          expect(fallback_ports(https_fallback_port: 8443, cipher: 'none')).to(eq([]))
+          expect(fallback_ports(https_fallback_port: 8443)).to(eq(['8443']))
+        end
+      end
+
+      describe 'http_fallback' do
+        it 'adds the fallback certificate for true and force' do
+          allow(Ascp::Installation.instance).to(receive(:path)) { |name| "/#{name}" }
+          expect(ascp_args(http_fallback: true)).to(include('-y', '1', '-I', '/fallback_certificate'))
+          expect(ascp_args(http_fallback: 'force')).to(include('-y', 'F', '-I', '/fallback_certificate'))
+          expect(ascp_args(http_fallback: false)).to(include('-y', '0'))
+          expect(ascp_args(http_fallback: false)).not_to(include('-I'))
+        end
+
+        it 'refuses a value other than true, false and force' do
+          expect { ascp_args(http_fallback: '1') }.to(raise_error(ParameterError, /http_fallback/))
+        end
+      end
+
+      describe 'compression, read_threads, write_threads' do
+        it 'are given to ascp4' do
+          expect(Log.log).not_to(receive(:warn))
+          exec_spec = described_class.new(job_spec.merge('use_ascp4' => true, 'compression' => 'lz4', 'read_threads' => 4, 'write_threads' => 2), file_list: false).ascp_args
+          expect(exec_spec.exec).to(eq(:ascp4))
+          expect(exec_spec.args).to(include('--compression=lz4', '--read-threads=4', '--write-threads=2'))
+        end
+
+        it 'are ignored by ascp, with a warning' do
+          expect(Log.log).to(receive(:warn)) { |&block| expect(block.call).to(include('compression')) }
+          args = ascp_args(compression: 'lz4')
+          expect(args.grep(/compression/)).to(be_empty)
+        end
+      end
     end
   end
 end

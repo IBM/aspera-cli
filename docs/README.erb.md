@@ -5697,7 +5697,7 @@ Example: parameter to download a Faspex package and decrypt on the fly
 --ts=@json:'{"ssh_port":33002}'
 ```
 
-- Force HTTP fallback mode:
+- Force HTTP fallback mode (agent `direct`; the other agents use HTTP only if FASP fails):
 
 ```shell
 --ts=@json:'{"http_fallback":"force"}'

@@ -51,54 +51,95 @@ module Aspera
         end
       end
 
-      describe '.convert_resume_policy' do
-        it 'converts to the values of transferd, and keeps a value already converted' do
-          ts = {'resume_policy' => 'sparse_csum'}
-          described_class.convert_resume_policy(ts)
-          expect(ts).to(eq({'resume_policy' => 'sparse_checksum'}))
-          described_class.convert_resume_policy(ts)
-          expect(ts).to(eq({'resume_policy' => 'sparse_checksum'}))
-        end
-
-        it 'leaves a transfer spec without resume_policy unchanged' do
-          ts = {'overwrite' => 'never'}
-          described_class.convert_resume_policy(ts)
-          expect(ts).to(eq({'overwrite' => 'never'}))
-        end
-      end
-
-      describe '.agent_names' do
+      describe '.for_agent' do
         it 'renames the parameters that the agent reads under another name' do
           ts = {'overwrite' => 'always', 'resume_policy' => 'none', 'content_protection_password' => 'x', 'sshfp' => 'fp'}
-          described_class.agent_names(ts, :connect)
+          described_class.for_agent(ts, :connect)
           expect(ts).to(eq({'overwrite_policy' => 'always', 'resume' => 'none', 'content_protection_passphrase' => 'x', 'sshfp' => 'fp'}))
         end
 
         it 'renames for the Node API and transferd' do
           ts = {'sshfp' => 'fp', 'preserve_extended_attrs' => 'native', 'remove_empty_source_directory' => true}
           node_ts = ts.dup
-          described_class.agent_names(node_ts, :node)
+          described_class.for_agent(node_ts, :node)
           expect(node_ts).to(eq({'ssh_fingerprint' => 'fp', 'preserve_xattrs' => 'native', 'remove_empty_source_directory' => true}))
-          described_class.agent_names(ts, :transferd)
+          described_class.for_agent(ts, :transferd)
           expect(ts).to(eq({'ssh_fingerprint' => 'fp', 'preserve_extended_attrs' => 'native', 'remove_empty_source_dir' => true}))
         end
 
         it 'keeps the name of the agent if already given' do
           ts = {'overwrite' => 'always', 'overwrite_policy' => 'older'}
-          described_class.agent_names(ts, :connect)
+          described_class.for_agent(ts, :connect)
           expect(ts).to(eq({'overwrite_policy' => 'older'}))
         end
 
         it 'converts the names of an agent into those of another agent' do
           ts = {'ssh_fingerprint' => 'fp', 'preserve_xattrs' => 'native', 'remove_empty_source_directory' => true}
-          described_class.agent_names(ts, :transferd, from: :node)
+          described_class.for_agent(ts, :transferd, from: :node)
           expect(ts).to(eq({'ssh_fingerprint' => 'fp', 'preserve_extended_attrs' => 'native', 'remove_empty_source_dir' => true}))
         end
 
+        it 'converts the values that the agent reads differently, then renames' do
+          ts = {'resume_policy' => 'sparse_csum', 'overwrite' => 'never', 'http_fallback' => 'force'}
+          described_class.for_agent(ts, :connect)
+          expect(ts).to(eq({'resume' => 'sparse_checksum', 'overwrite_policy' => 'none', 'http_fallback' => true}))
+        end
+
+        it 'keeps a value already converted, or not listed' do
+          ts = {'resume_policy' => 'sparse_checksum', 'overwrite' => 'always', 'http_fallback' => false}
+          described_class.for_agent(ts, :transferd)
+          expect(ts).to(eq({'resume_policy' => 'sparse_checksum', 'overwrite' => 'always', 'http_fallback' => false}))
+        end
+
+        it 'converts the values of the schema for the Node API emulator' do
+          ts = {'resume_policy' => 'attrs', 'http_fallback' => 'force'}
+          described_class.for_agent(ts, :transferd, from: :node)
+          expect(ts).to(eq({'resume_policy' => 'attributes', 'http_fallback' => true}))
+        end
+
+        it 'gives force to the Node API as true, and keeps resume_policy' do
+          ts = {'resume_policy' => 'attrs', 'http_fallback' => 'force'}
+          described_class.for_agent(ts, :node)
+          expect(ts).to(eq({'resume_policy' => 'attrs', 'http_fallback' => true}))
+        end
+
         it 'leaves the transfer spec of agent direct unchanged' do
-          ts = {'overwrite' => 'always', 'sshfp' => 'fp'}
-          described_class.agent_names(ts, :direct)
-          expect(ts).to(eq({'overwrite' => 'always', 'sshfp' => 'fp'}))
+          ts = {'overwrite' => 'never', 'sshfp' => 'fp', 'resume_policy' => 'attrs', 'http_fallback' => 'force'}
+          described_class.for_agent(ts, :direct)
+          expect(ts).to(eq({'overwrite' => 'never', 'sshfp' => 'fp', 'resume_policy' => 'attrs', 'http_fallback' => 'force'}))
+        end
+      end
+
+      describe 'schema of http_fallback' do
+        it 'accepts true, false and force only' do
+          errors = ->(value) { Schema::Validator.instance.errors({'http_fallback' => value}, Schema::Registry::TRANSFER_SPEC, partial: true) }
+          [true, false, 'force'].each { |value| expect(errors.call(value)).to(be_empty, value.inspect) }
+          ['1', '0', 1, 'yes'].each { |value| expect(errors.call(value)).not_to(be_empty, value.inspect) }
+        end
+      end
+
+      describe '.replace_deprecated' do
+        it 'renames remove_empty_source_dir to remove_empty_source_directory, with a warning' do
+          ts = {'remove_empty_source_dir' => true}
+          expect(Log.log).to(receive(:warn)) { |&block| expect(block.call).to(include('remove_empty_source_directory')) }
+          described_class.replace_deprecated(ts)
+          expect(ts).to(eq({'remove_empty_source_directory' => true}))
+        end
+
+        it 'keeps the value of the new name if both are given' do
+          ts = {'remove_empty_source_dir' => true, 'remove_empty_source_directory' => false}
+          allow(Log.log).to(receive(:warn))
+          described_class.replace_deprecated(ts)
+          expect(ts).to(eq({'remove_empty_source_directory' => false}))
+        end
+
+        it 'replaces a deprecated parameter by a known parameter' do
+          properties = described_class::SCHEMA.current['properties']
+          properties.each do |name, node|
+            next unless node.key?('x-replaced-by')
+            expect(properties).to(have_key(node['x-replaced-by']), name)
+            expect(node).to(have_key('x-deprecation'), name)
+          end
         end
       end
 
@@ -121,10 +162,14 @@ module Aspera
           end
         end
 
-        it 'gives x-agent-names only for agents that support the parameter' do
+        it 'gives x-agent-read only for agents that support the parameter: a name and values of the enum' do
           described_class::SCHEMA.current['properties'].each do |name, node|
-            node.fetch('x-agent-names', {}).each_key do |agent|
-              expect(CommandLineBuilder.supported_by_agent(agent, node)).to(be(true), "#{name}: x-agent-names for #{agent}")
+            node.fetch('x-agent-read', {}).each do |agent, read|
+              expect(CommandLineBuilder.supported_by_agent(agent, node)).to(be(true), "#{name}: x-agent-read for #{agent}")
+              expect(read.keys).to(satisfy { |keys| !keys.empty? && (keys - %w[name values]).empty? }, "#{name}: x-agent-read of #{agent}: #{read.keys}")
+              expect(read['name']).to(be_a(String), "#{name}: name for #{agent}") if read.key?('name')
+              values = read.fetch('values', {})
+              expect(values.keys - node.fetch('enum', values.keys)).to(be_empty, "#{name}: values for #{agent} not in the enum")
             end
           end
         end
@@ -155,6 +200,12 @@ module Aspera
         it 'gives the name read by an agent, if not the same' do
           expect(rows['sshfp']['description']).to(include('(sent as `ssh_fingerprint` to N, T)'))
           expect(rows['cipher']['description']).not_to(include(a_string_starting_with('(sent as')))
+        end
+
+        it 'gives the values read by an agent, if not the same' do
+          expect(rows['resume_policy']['description']).to(include('(values sent to C, D, H, T: `attrs` as `attributes`, `sparse_csum` as `sparse_checksum`, `full_csum` as `full_checksum`)'))
+          expect(rows['overwrite']['description']).to(include('(values sent to C: `never` as `none`)'))
+          expect(rows['cipher']['description']).not_to(include(a_string_starting_with('(values sent')))
         end
 
         it 'hides parameters supported by no agent' do

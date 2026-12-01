@@ -363,9 +363,8 @@ module Aspera
         # @param transfer_spec [Hash] transfer spec, local paths relative to the docroot (modified)
         # @return [String] transfer id
         def start(transfer_spec)
-          Aspera::Transfer::Spec.convert_resume_policy(transfer_spec)
           # The client uses the names of the Node API
-          Aspera::Transfer::Spec.agent_names(transfer_spec, :transferd, from: :node)
+          Aspera::Transfer::Spec.for_agent(transfer_spec, :transferd, from: :node)
           # copy without secrets, returned in transfer `start_spec`
           start_spec = Secret::Hider.instance.hidden_copy(transfer_spec)
           Log.dump(:start_spec, start_spec)

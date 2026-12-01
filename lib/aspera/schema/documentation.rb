@@ -89,7 +89,7 @@ module Aspera
           item['type'] = code.call(item_type) unless item_type.nil?
           @extra_columns.each { |column, value| item[column] = value.call(node, @formatter) }
           description = []
-          description.push("DEPRECATED: #{node['x-deprecation']}") if node.key?('x-deprecation')
+          description.push("DEPRECATED: #{@formatter.markdown_text(node['x-deprecation'])}") if node.key?('x-deprecation')
           # Render Markdown formatting and split lines
           description.concat(@formatter.markdown_text(node['description']).split("\n")) if node.key?('description')
           description.push('Required.') if required

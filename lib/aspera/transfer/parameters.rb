@@ -25,7 +25,7 @@ module Aspera
   module Transfer
     # Translate transfer specification to `ascp` parameter list
     class Parameters
-      HTTP_FALLBACK_ACTIVATION_VALUES = ['1', 1, true, 'force'].freeze
+      HTTP_FALLBACK_ACTIVATION_VALUES = [Spec::HTTP_FALLBACK_TRUE, Spec::HTTP_FALLBACK_FORCE].freeze
 
       class << self
         # temp file list files are created here
@@ -196,9 +196,26 @@ module Aspera
           ssh_args.each { |arg| @builder.add_command_line_options("--ssh-arg=#{arg}") }
         end
 
+        # One HTTP fallback port (`-t`): HTTPS port if the transfer is encrypted, as the Node API does
+        http_port = @builder.read_param('http_fallback_port')
+        https_port = @builder.read_param('https_fallback_port')
+        fallback_port = https_port.nil? || @job_spec['cipher'].eql?(Spec::CIPHER_NONE) ? http_port : https_port
+        @builder.add_command_line_options('-t', fallback_port) unless fallback_port.nil?
+
         base64_destination = false
+        use_ascp4 = @builder.read_param('use_ascp4')
+        # Options of `ascp4` only: ignored by `ascp`, as the Node API does
+        ASCP4_ONLY.each do |name|
+          value = @builder.read_param(name)
+          next if value.nil?
+          if use_ascp4
+            @builder.add_command_line_options("#{Spec::SCHEMA.current['properties'][name]['x-cli-option']}=#{value}")
+          else
+            Log.log.warn { "Transfer spec parameter #{name} is ignored: only with use_ascp4" }
+          end
+        end
         # symbol must be index of Ascp::Installation.paths
-        if @builder.read_param('use_ascp4')
+        if use_ascp4
           exec_spec.exec = :ascp4
         else
           exec_spec.exec = :ascp
@@ -232,7 +249,9 @@ module Aspera
       DELETE_EQUIV = %w[remove_after_transfer remove_empty_directories remove_empty_source_directory].freeze
       # `ascp` options to provide a file list
       FILE_LIST_OPTIONS = ['--file-list', '--file-pair-list'].freeze
-      private_constant :DELETE_EQUIV, :FILE_LIST_OPTIONS
+      # Parameters given to `ascp4` only
+      ASCP4_ONLY = %w[compression read_threads write_threads].freeze
+      private_constant :DELETE_EQUIV, :FILE_LIST_OPTIONS, :ASCP4_ONLY
     end
   end
 end

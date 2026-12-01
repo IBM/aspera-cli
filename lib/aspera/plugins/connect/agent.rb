@@ -117,10 +117,7 @@ module Aspera
 
         # :reek:UnusedParameters token_regenerator
         def start_transfer(transfer_spec, token_regenerator: nil)
-          # Connect reads the values of `transferd`, and `none` for `never`
-          Aspera::Transfer::Spec.convert_resume_policy(transfer_spec)
-          transfer_spec['overwrite'] = 'none' if transfer_spec['overwrite'].eql?('never')
-          Aspera::Transfer::Spec.agent_names(transfer_spec, :connect)
+          Aspera::Transfer::Spec.for_agent(transfer_spec, :connect)
           if transfer_spec['direction'] == 'send'
             Log.log.warn { "Connect requires upload selection using GUI, ignoring #{transfer_spec['paths']}".red }
             transfer_spec.delete('paths')

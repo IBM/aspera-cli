@@ -103,8 +103,7 @@ module Aspera
 
         # :reek:UnusedParameters token_regenerator
         def start_transfer(transfer_spec, token_regenerator: nil)
-          Aspera::Transfer::Spec.convert_resume_policy(transfer_spec)
-          Aspera::Transfer::Spec.agent_names(transfer_spec, :desktop)
+          Aspera::Transfer::Spec.for_agent(transfer_spec, :desktop)
           @request_id = SecureRandom.uuid
           # if there is a token, we ask the client app to use well known ssh private keys
           # instead of asking password

@@ -38,14 +38,6 @@ module Aspera
       # Value of agent for documentation with one column per agent
       DOC_OVERVIEW = :overview
       class << self
-        # Values of `resume_policy` read by `transferd`
-        POLICY_FIX = {
-          'none'        => 'none',
-          'attrs'       => 'attributes',
-          'sparse_csum' => 'sparse_checksum',
-          'full_csum'   => 'full_checksum'
-        }.freeze
-        private_constant :POLICY_FIX
         # translate upload/download to send/receive
         def transfer_type_to_direction(transfer_type)
           XFER_TYPE_TO_DIR.fetch(transfer_type)
@@ -71,20 +63,26 @@ module Aspera
           EXCLUDE_TIMES.each { |key| transfer_spec[key] = transfer_spec[key].to_s if transfer_spec[key].is_a?(Integer) }
         end
 
-        # Values of `resume_policy` read by `transferd` (also `desktop`, `httpgw` and `connect`), e.g. `sparse_checksum` for `sparse_csum`.
-        # A value already in that form is kept.
+        # Rename the deprecated parameters to the parameter that replaces them (`x-replaced-by` of the schema), with a warning.
+        # If both are present, the value of the deprecated one is dropped.
         # @param transfer_spec [Hash] Transfer spec, modified in place
-        def convert_resume_policy(transfer_spec)
-          transfer_spec['resume_policy'] = POLICY_FIX.fetch(transfer_spec['resume_policy'], transfer_spec['resume_policy']) if transfer_spec.key?('resume_policy')
+        def replace_deprecated(transfer_spec)
+          SCHEMA.current['properties'].each do |name, node|
+            next unless node.key?('x-replaced-by') && transfer_spec.key?(name)
+            Log.log.warn { "Transfer spec parameter #{name} is deprecated, use #{node['x-replaced-by']}" }
+            rename_parameters(transfer_spec, {name => node['x-replaced-by']})
+          end
         end
 
-        # Rename the parameters that an agent reads under another name (`x-agent-names` of the schema).
+        # Adapt the transfer spec to an agent that reads some names or values differently (`x-agent-read` of the schema).
+        # A value is converted only if listed: e.g. a value already in the form of the agent is kept.
         # A parameter is not renamed if the transfer spec already has the name of the agent.
         # @param transfer_spec [Hash]        Transfer spec, modified in place
         # @param agent         [Symbol]      Agent that receives the transfer spec
-        # @param from          [Symbol, nil] Agent whose names the transfer spec already uses (e.g. `node` for the Node API emulator), `nil`: names of the schema
-        def agent_names(transfer_spec, agent, from: nil)
+        # @param from          [Symbol, nil] Agent whose names the transfer spec already uses (e.g. `node` for the Node API emulator), `nil`: names of the schema. Values are those of the schema.
+        def for_agent(transfer_spec, agent, from: nil)
           rename_parameters(transfer_spec, agent_name_map(from).invert) unless from.nil?
+          convert_values(transfer_spec, agent)
           rename_parameters(transfer_spec, agent_name_map(agent))
         end
 
@@ -107,8 +105,19 @@ module Aspera
         # @return [Hash{String => String}] Name in the schema => name read by the agent
         def agent_name_map(agent)
           SCHEMA.current['properties'].each_with_object({}) do |(name, node), result|
-            agent_name = node['x-agent-names']&.fetch(agent.to_s, nil)
+            agent_name = node.dig('x-agent-read', agent.to_s, 'name')
             result[name] = agent_name unless agent_name.nil?
+          end
+        end
+
+        # @param transfer_spec [Hash]   Transfer spec with the names of the schema, modified in place
+        # @param agent         [Symbol] Agent that receives the transfer spec
+        def convert_values(transfer_spec, agent)
+          SCHEMA.current['properties'].each do |name, node|
+            values = node.dig('x-agent-read', agent.to_s, 'values')
+            next unless transfer_spec.key?(name) && values&.key?(transfer_spec[name])
+            Log.log.debug { "#{name}: #{transfer_spec[name]} sent as #{values[transfer_spec[name]]} to #{agent}" }
+            transfer_spec[name] = values[transfer_spec[name]]
           end
         end
 
@@ -133,23 +142,34 @@ module Aspera
           return if agents.empty? || (agent && !agents.include?(agent))
           lines = []
           lines.push("(#{agents.map { |i| Agent::Factory::ALL[i][:short].to_s.upcase }.sort.join(', ')})") if agents_line && !agents.length.eql?(Agent::Factory::ALL.length)
+          agent_read = node.fetch('x-agent-read', {})
           # Name read by an agent, if not the same: one line per name
-          node['x-agent-names']&.group_by { |_, name| name }&.each do |name, pairs|
-            shorts = pairs.filter_map { |sym, _| Agent::Factory::ALL[sym.to_sym]&.fetch(:short)&.to_s&.upcase }.sort.join(', ')
-            lines.push("(sent as #{formatter.markdown_text("`#{name}`")} to #{shorts})")
+          agent_read.filter_map { |sym, read| [sym, read['name']] if read.key?('name') }.group_by { |_, name| name }.each do |name, pairs|
+            lines.push("(sent as #{formatter.markdown_text("`#{name}`")} to #{agent_shorts(pairs)})")
+          end
+          # Values read by an agent, if not the same: one line per conversion
+          agent_read.filter_map { |sym, read| [sym, read['values']] if read.key?('values') }.group_by { |_, values| values }.each do |values, pairs|
+            conversions = values.map { |value, agent_value| "#{formatter.markdown_text("`#{value}`")} as #{formatter.markdown_text("`#{agent_value}`")}" }.join(', ')
+            lines.push("(values sent to #{agent_shorts(pairs)}: #{conversions})")
           end
           lines.concat(CommandLineBuilder.doc_lines(node, formatter))
+        end
+
+        # @param pairs [Array<Array>] Pairs of agent name and value, from an extension of the schema
+        # @return [String] Short names of the agents, sorted, e.g. `C, D, H`
+        def agent_shorts(pairs)
+          pairs.filter_map { |sym, _| Agent::Factory::ALL[sym.to_sym]&.fetch(:short)&.to_s&.upcase }.sort.join(', ')
         end
       end
       # Schema of the parameters, documented with the agents that support them and their option of the command line of `ascp`
       Schema::Registry.register(Schema::Registry::TRANSFER_SPEC, File.join(__dir__, 'spec.schema.yaml'), doc_options: -> { doc_options })
       SCHEMA = CommandLineBuilder.read_schema(Schema::Registry::TRANSFER_SPEC, ascp: true)
-      # Define constants for enums of parameters: <parameter>_<enum>, e.g. CIPHER_AES_128, DIRECTION_SEND, ...
+      # Define constants for enums of parameters: <parameter>_<enum>, e.g. CIPHER_AES_128, DIRECTION_SEND, HTTP_FALLBACK_TRUE, ...
       SCHEMA.current['properties'].each do |name, description|
         next unless description['enum'].is_a?(Array)
         const_set(:"#{name.to_s.upcase}_ENUM_VALUES", description['enum'])
         description['enum'].each do |enum|
-          const_set("#{name.to_s.upcase}_#{enum.upcase.gsub(/[^A-Z0-9]/, '_')}", enum.freeze)
+          const_set("#{name.to_s.upcase}_#{enum.to_s.upcase.gsub(/[^A-Z0-9]/, '_')}", enum.freeze)
         end
       end
       # DIRECTION_* are read from yaml

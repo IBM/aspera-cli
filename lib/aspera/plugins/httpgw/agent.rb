@@ -78,9 +78,7 @@ module Aspera
           Aspera.assert_type(transfer_spec['paths'], Array) { 'paths' }
           Aspera.assert_type(transfer_spec['token'], String, type: ParameterError) { 'only token based transfer is supported in GW' }
           Log.dump(:user_spec, transfer_spec)
-          # The gateway reads the values of `transferd`, to which it gives the transfer spec
-          Aspera::Transfer::Spec.convert_resume_policy(transfer_spec)
-          Aspera::Transfer::Spec.agent_names(transfer_spec, :httpgw)
+          Aspera::Transfer::Spec.for_agent(transfer_spec, :httpgw)
           transfer_spec['authentication'] ||= 'token'
           @last_job_id     = SecureRandom.uuid
           @transfer_error  = nil
