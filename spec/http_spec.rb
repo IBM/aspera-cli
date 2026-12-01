@@ -129,6 +129,24 @@ module Aspera
         it 'rejects an unknown SSL option as a command line error' do
           expect { build_http(['--http-options=@json:{"ssl_options":["NO_SUCH_OPTION"]}']) }.to(raise_error(BadArgument, /Unknown ssl_option: OP_NO_SUCH_OPTION/))
         end
+
+        it 'gives a key not in the schema to the Net::HTTP session' do
+          http = build_http(['--http-options=@json:{"verify_hostname":false}'])
+          expect(http.http_options).to(eq('verify_hostname' => false))
+        end
+
+        it 'does not set a callback of Rest::Parameters' do
+          session_cb = Rest::Parameters.instance.session_cb
+          http = build_http(['--http-options=@json:{"session_cb":"x"}'])
+          expect(Rest::Parameters.instance.session_cb).to(equal(session_cb))
+          expect(http.http_options).to(eq('session_cb' => 'x'))
+        end
+
+        it 'rejects a folder separator in download_partial_suffix' do
+          ['/../x', '\\..\\x'].each do |suffix|
+            expect { build_http(["--http-options.download_partial_suffix=#{suffix}"]) }.to(raise_error(BadArgument, /download_partial_suffix/))
+          end
+        end
       end
 
       describe 'option insecure' do
@@ -151,11 +169,26 @@ module Aspera
           '--http-proxy=http://proxy:8080',
           '--http-options=@json:{"ca_file":"/x"}',
           '--http-options=@json:{"verify_mode":"none"}',
-          '--http-options=@json:{"ssl_options":["IGNORE_UNEXPECTED_EOF"]}'
+          '--http-options=@json:{"ssl_options":["IGNORE_UNEXPECTED_EOF"]}',
+          # Setters of Net::HTTP not in the schema: redirect the connection, or weaken TLS
+          '--http-options=@json:{"verify_hostname":false}',
+          '--http-options=@json:{"proxy_address":"proxy","proxy_port":8080}',
+          '--http-options=@json:{"proxy_from_env":false}',
+          '--http-options.ipaddr=192.0.2.1',
+          '--http-options=@json:{"session_cb":"x"}'
         ].each do |option|
           it "refuses #{option}" do
             expect { build_http([option]) }.to(raise_error(BadArgument, /disabled by security level high/))
           end
+        end
+
+        it 'accepts the keys of the schema without x-security' do
+          expect { build_http(['--http-options=@json:{"read_timeout":10,"retry_max":2,"user_agent":"x","token_refresh_max_age":"12h"}']) }.not_to(raise_error)
+        end
+
+        it 'accepts a key not in the schema at level low' do
+          Security.instance.reset
+          expect(build_http(['--http-options=@json:{"verify_hostname":false}']).http_options).to(eq('verify_hostname' => false))
         end
       end
     end

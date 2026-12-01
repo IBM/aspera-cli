@@ -367,7 +367,11 @@ components:
         `SSL` (`ssl_options`), and `OAuth` (`token_*`, `jwt_*`).
         Any remaining key is forwarded as a setter to the `Net::HTTP` session
         (e.g. `ca_file`, `verify_mode`) — the list below covers the common ones.
-      additionalProperties: true
+        A key not in the list is available at security level `low` only.
+      # A setter of `Net::HTTP` not listed can redirect the connection or weaken TLS (e.g. `verify_hostname`, `proxy_address`, `ipaddr`):
+      # a client could intercept the connections (and the credentials) of the server (man-in-the-middle): available at level low only
+      additionalProperties:
+        x-security: low
       properties:
         read_timeout:
           oneOf:
@@ -428,7 +432,9 @@ components:
           description: Value sent in the `User-Agent` HTTP request header. (Rest)
         download_partial_suffix:
           type: string
-          description: File suffix appended to the target filename while a download is in progress. (Rest)
+          # Appended to the path of the file: a folder separator would write outside the destination folder
+          pattern: '^[^/\\]*$'
+          description: File suffix appended to the target filename while a download is in progress, without folder separator. (Rest)
           default: .http_partial
         retry_on_error:
           type: boolean

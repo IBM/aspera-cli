@@ -3002,7 +3002,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
-| Options `insecure`, `ignore_certificate`, `cert_stores`, `http_proxy`, and keys `ca_file`, `verify_mode`, `ssl_options` of option `http_options` | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
+| Options `insecure`, `ignore_certificate`, `cert_stores`, `http_proxy`, and keys `ca_file`, `verify_mode`, `ssl_options` of option `http_options`, and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
 At other levels, an option is refused when the client sets it (command line, or preset given as a `Hash`, for example `--preset=@json:...`), and a command is not listed by `config commands`.
@@ -4646,7 +4646,7 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http_o
 | Field | Type | Description |
 | ----------------------- | -------------- | -------------------------------------------------------------------------------- |
 | `ca_file` | `String` | File with the CA certificates that verify the certificate of the server (HTTPS). (SSL) |
-| `download_partial_suffix` | `String` | File suffix appended to the target filename while a download is in progress. (Rest)<br/>Default: `.http_partial`. |
+| `download_partial_suffix` | `String` | File suffix appended to the target filename while a download is in progress, without folder separator. (Rest)<br/>Default: `.http_partial`. |
 | `jwt_accepted_offset_sec` | `String, Number` | Tolerance of clock difference with the server: a generated JWT is valid since this duration in the past (`nbf`). (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `300`. |
 | `jwt_expiry_offset_sec` | `String, Number` | Validity of a generated JWT, used to request a token. (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `3600`. |
 | `keep_alive_timeout` | `String, Number` | Maximum time in seconds to keep an idle persistent connection open. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `2`. |
@@ -4666,7 +4666,7 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http_o
 | `write_timeout` | `String, Number` | Maximum time in seconds to wait for data to be written to the server. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `60`. |
 
 Time values are durations: a number of **seconds** (`Integer` or `Float`), or a `String`, e.g. `30s`, `12h`, `1d`, `1h 30m`, `1d 02:00:00`.
-Any additional key is forwarded as a setter to the `Net::HTTP` session.
+Any additional key is forwarded as a setter to the `Net::HTTP` session, at security level `low` only (see [Security Level](#security-level)).
 For a full list, refer to the Ruby library: [`Net::HTTP`](https://github.com/ruby/net-http/blob/master/lib/net/http.rb).
 
 Like any other option, those can be set either on command line, or in configuration file, either in a global preset or server-specific one.

@@ -239,16 +239,26 @@ module Aspera
           Integer(value, 10, exception: false) || value
         end
 
+        # A key not declared in the schema has the `x-security` of `additionalProperties` (a schema) at the top level of the option, e.g. a setter of `Net::HTTP` in `http_options`.
         # @param value [Object] Value of the option
         # @raise [BadArgument] If a sub-option with `x-security` in the schema is present and refused at current level
         def check_sub_options_security(value)
           return unless @schema && value.is_a?(Hash)
-          Schema::Registry.instance.reader(@schema).each_property do |property, _name, full_name, _required|
+          reader = Schema::Registry.instance.reader(@schema)
+          declared = Set.new
+          reader.each_property do |property, _name, full_name, _required|
+            declared.add(full_name.split('.').first)
             level = property['x-security']
             next if level.nil?
             # Value of the sub-option, if given (a `nil` value clears it)
             given = full_name.split('.').reduce(value) { |node, key| node.is_a?(Hash) ? node.find { |k, _| k.to_s.eql?(key) }&.last : nil }
             Security.instance.check_level(level.to_sym, "option #{@option}.#{full_name}") unless given.nil?
+          end
+          additional = reader.current['additionalProperties']
+          return unless additional.is_a?(Hash) && additional.key?('x-security')
+          value.each do |key, given|
+            next if given.nil? || declared.include?(key.to_s)
+            Security.instance.check_level(additional['x-security'].to_sym, "option #{@option}.#{key}")
           end
         end
 

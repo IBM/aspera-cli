@@ -35,7 +35,13 @@ module Aspera
         token_cache_max_age token_refresh_threshold token_refresh_max_age jwt_accepted_offset_sec jwt_expiry_offset_sec
       ].freeze
 
-      private_constant :CERT_EXT, :SELF_SIGNED_CERT, :DURATION_KEYS
+      # Keys of `http_options` that are parameters of `Rest::Parameters` (not its callbacks, e.g. `session_cb`)
+      REST_KEYS = %i[
+        user_agent download_partial_suffix
+        retry_on_error retry_on_timeout retry_on_unavailable retry_max retry_sleep
+      ].freeze
+
+      private_constant :CERT_EXT, :SELF_SIGNED_CERT, :DURATION_KEYS, :REST_KEYS
 
       class << self
         # @param value [Numeric, String] Duration: number of seconds, or string, e.g. `12h`, `1d`, `1h 30m`, `0.5`
@@ -71,7 +77,7 @@ module Aspera
       attr_reader   :ignore_cert_host_port, :http_options
 
       # Setter for http_options: dispatch each key to its target singleton immediately.
-      # Keys matching Rest::Parameters setters go to Rest::Parameters, 'ssl_options' goes to SSL,
+      # Keys of `REST_KEYS` go to Rest::Parameters, 'ssl_options' goes to SSL,
       # keys matching OAuth::Factory.instance.parameters go to OAuth, and the rest are kept
       # in @http_options for Net::HTTP session configuration in update_session.
       # This runs on every assignment (JSON hash, dotted notation, preset merge) so timing
@@ -89,9 +95,8 @@ module Aspera
           rescue ParameterError => e
             raise BadArgument, "Option http_options: #{k}: #{e.message}"
           end
-          method = "#{k}=".to_sym
-          if Rest::Parameters.instance.respond_to?(method)
-            Rest::Parameters.instance.send(method, v)
+          if REST_KEYS.include?(k.to_sym)
+            Rest::Parameters.instance.send(:"#{k}=", v)
           elsif k.to_s.eql?('ssl_options')
             begin
               Aspera::SSL.option_list = v
