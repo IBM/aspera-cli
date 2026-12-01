@@ -142,7 +142,7 @@ aoc_webauth_profile_refresh:
     - user
     - profile
     - show
-    - --http-options.token_refresh_threshold=10000000000
+    - --http.token_refresh_threshold=10000000000
 aoc_files_browse_root:
   template: awa_user_suite
   args:
@@ -1396,7 +1396,7 @@ aoc_adm_package_list:
     - admin
     - package
     - list
-    - --http-options.read_timeout=120.0
+    - --http.read_timeout=120.0
 aoc_adm_saml_list:
   args:
     - --preset=aoc_admin
@@ -1776,7 +1776,7 @@ aoc_adm_user_shared_folders:
     - user
     - shared_folders
     - "@extend:%name:@preset:awa.user_email@"
-    - --http-options.read_timeout=300
+    - --http.read_timeout=300
 aoc_pack_dl_counts:
   $comment: Package found by aoc_pack_recv_id (polled until received) and downloaded by aoc_pack_recv.
   depends_on:

@@ -386,11 +386,11 @@ components:
     HttpOptions:
       type: object
       description: >-
-        HTTP/S connection parameters for REST calls (not `ascp` WSS).
+        HTTP/S connection parameters for REST calls and HTTP Gateway (not `ascp` WSS).
 
-        Keys are dispatched at startup to three targets:
+        Keys are dispatched at startup to four targets:
         `Rest::Parameters` (`user_agent`, `download_partial_suffix`, `retry_*`),
-        `SSL` (`ssl_options`), and `OAuth` (`token_*`, `jwt_*`).
+        `SSL` (`ssl_options`), `OAuth` (`token_*`, `jwt_*`), and the proxy of the sessions (`proxy`).
         Any remaining key is forwarded as a setter to the `Net::HTTP` session
         (e.g. `ca_file`, `verify_mode`) — the list below covers the common ones.
         A key not in the list is available at security level `low` only.
@@ -442,6 +442,33 @@ components:
             type: string
           # OpenSSL flags can weaken the validation of the server certificate (man-in-the-middle): available at level low only
           x-security: low
+        proxy:
+          type: object
+          additionalProperties: false
+          title: Proxy of the HTTP/S connections, by URL or PAC script, and its credentials
+          description: >-
+            Proxy of the HTTP/S connections, by URL (`url`) or by proxy auto-configuration script (`pac`), and its credentials.
+            Without `url` and `pac`, the proxy is the one of environment variable `http_proxy`. (Proxy)
+          # A proxy receives the connections (and the credentials) of the server (man-in-the-middle), a PAC script is JavaScript code: available at level low only
+          x-security: low
+          properties:
+            url:
+              type: string
+              description: >-
+                URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`.
+                Not for the hosts of environment variable `no_proxy`. Exclusive with `pac`.
+            pac:
+              type: string
+              title: Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`
+              description: >-
+                Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`, e.g. `@file:proxy.pac` or `@uri:https://<HOST>/proxy.pac`:
+                the first proxy of type `PROXY` that it returns is used, none for `DIRECT`. Exclusive with `url`.
+            username:
+              type: string
+              description: User name for the proxy (`url`, or the one returned by `pac`).
+            password:
+              type: string
+              description: Password for the proxy (`url`, or the one returned by `pac`).
         ca_file:
           type: string
           x-cli-complete: file
@@ -474,6 +501,10 @@ components:
           type: boolean
           description: Retry the request on HTTP 503 Service Unavailable. (Rest)
           default: true
+        retry_on_rate_limit:
+          type: boolean
+          description: Retry the request on HTTP 429 Too Many Requests, after the delay given by the server (`Retry-After`). (Rest)
+          default: true
         retry_max:
           type: integer
           description: Maximum number of retry attempts. (Rest)
@@ -484,7 +515,7 @@ components:
             - type: number
               minimum: 0
           description: >-
-            Delay in seconds between retry attempts. (Rest)
+            Delay in seconds between retry attempts, unless the server gives one (`Retry-After`). (Rest)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
           default: 4
         token_cache_max_age:

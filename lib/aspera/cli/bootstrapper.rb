@@ -11,7 +11,6 @@ require_relative 'transfer_progress'
 require_relative 'preset_manager'
 require_relative 'vault_manager'
 require_relative 'http'
-require_relative '../proxy_auto_config'
 require_relative '../environment'
 require_relative '../persistency_folder'
 require_relative '../rest'
@@ -34,7 +33,6 @@ module Aspera
     #   - register @preset / @vault extended-value handlers
     #   - configure global singletons: Rest::Parameters, OAuth::Factory, SSL, Rest::ErrorAnalyzer
     #     (those of transfers are configured by the service `transfer`)
-    #   - set up the PAC proxy executor (option :fpac)
     class Bootstrapper
       # Folder name inside $HOME for all Aspera tool data (~/.aspera)
       ASPERA_HOME_FOLDER_NAME  = '.aspera'
@@ -75,7 +73,6 @@ module Aspera
         @config_file = config_file
         @vault = vault
         @vault_password = vault_password
-        @pac_exec = nil
       end
 
       # Run the full bootstrap sequence.
@@ -90,7 +87,6 @@ module Aspera
         setup_config_file
         setup_extended_value_handlers
         setup_progress_bar
-        setup_pac_executor
         setup_rest_runtime
       end
 
@@ -164,23 +160,6 @@ module Aspera
         @context.progress_bar = TransferProgress.new if @context.options.get_option(:progress_bar)
         # Log lines do not overwrite the progress bar
         Log.instance.status_line = @context.progress_bar
-      end
-
-      # Declare + parse :fpac / :proxy_credentials: sets up PAC executor
-      def setup_pac_executor
-        @context.options.declare(:fpac, description: 'Proxy auto configuration script', security: :low)
-        @context.options.declare(:proxy_credentials, description: 'HTTP proxy credentials for fpac: user, password', allowed: [Array, NilClass])
-        @context.options.parse_options!
-        pac_script = @context.options.get_option(:fpac)
-        return unless pac_script
-
-        @context.pac_executor = ProxyAutoConfig.new(pac_script).register_uri_generic
-        proxy_user_pass = @context.options.get_option(:proxy_credentials)
-        if proxy_user_pass
-          Aspera.assert(proxy_user_pass.length.eql?(2), type: Cli::BadArgument) { "proxy_credentials shall have two elements (#{proxy_user_pass.length})" }
-          @context.pac_executor.proxy_user = proxy_user_pass[0]
-          @context.pac_executor.proxy_pass = proxy_user_pass[1]
-        end
       end
 
       # Configure global singletons: Rest::Parameters, SSL, Rest::ErrorAnalyzer.

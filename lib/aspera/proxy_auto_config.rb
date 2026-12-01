@@ -8,23 +8,6 @@ require_relative 'assert'
 require 'uri'
 require 'resolv'
 
-module URI
-  class Generic
-    # save original method that finds proxy in URI::Generic, it uses env var http_proxy
-    alias_method :find_proxy_orig, :find_proxy
-    class << self
-      # Register a custom proxy finder block
-      # @yieldparam url [String] The URL to find proxy for
-      # @yieldreturn [String, nil] Proxy URL or nil to fallback to original method
-      def register_proxy_finder
-        Aspera.assert(block_given?, 'block required for register_proxy_finder')
-        # overload the method in URI : call user's provided block and fallback to original method
-        define_method(:find_proxy) { |env_vars = ENV| yield(to_s) || find_proxy_orig(env_vars) }
-      end
-    end
-  end
-end
-
 module Aspera
   # Evaluate a proxy auto config script
   class ProxyAutoConfig
@@ -64,21 +47,13 @@ END_OF_JAVASCRIPT
 
     public
 
-    attr_writer :proxy_user, :proxy_pass
-
     # @param proxy_auto_config [String] the proxy auto config script to be evaluated
     def initialize(proxy_auto_config)
       # user provided javascript with FindProxyForURL function
       @proxy_auto_config = proxy_auto_config
       # avoid multiple execution, this does not support load balancing
       @cache = {}
-      @proxy_user = @proxy_pass = @pac_functions = nil
-    end
-
-    def register_uri_generic
-      URI::Generic.register_proxy_finder { |url_str| get_proxies(url_str).first }
-      # allow chaining
-      return self
+      @pac_functions = nil
     end
 
     # execute proxy auto config script for the given URL : https://en.wikipedia.org/wiki/Proxy_auto-config
@@ -101,7 +76,8 @@ END_OF_JAVASCRIPT
       return @cache[simple_url]
     end
 
-    # used to replace URI::Generic.find_proxy
+    # Proxies of the PAC script for a URL (credentials, if any, are given by the caller)
+    # @param service_url [String] URL of the server
     # @return [Array<URI>] list of URIs, possibly empty
     def get_proxies(service_url)
       # prepare result
@@ -129,11 +105,7 @@ END_OF_JAVASCRIPT
           begin
             # PAC proxy addresses are <host>:<port>
             if /:[0-9]+$/.match?(addr_port)
-              uri = URI.parse("proxy://#{addr_port}")
-              # ruby v>2.6 allows
-              uri.user = @proxy_user
-              uri.password = @proxy_pass
-              uri_list.push(uri)
+              uri_list.push(URI.parse("proxy://#{addr_port}"))
             else
               Log.log.warn { "PAC: PROXY must be <address>:<port>, ignoring #{addr_port}" }
             end

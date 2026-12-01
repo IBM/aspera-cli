@@ -13,7 +13,10 @@ require_relative 'option/declarator'
 require_relative '../rest'
 require_relative '../oauth/client/factory'
 require_relative '../ssl'
+require_relative '../proxy_auto_config'
+require_relative '../secret/hider'
 require 'openssl'
+require 'uri'
 
 module Aspera
   module Cli
@@ -28,20 +31,26 @@ module Aspera
       # OpenSSL constant that disables peer verification (VERIFY_NONE)
       SELF_SIGNED_CERT = OpenSSL::SSL.const_get(:enon_yfirev.to_s.upcase.reverse) # cspell: disable-line
 
-      # Keys of `http_options` that are durations in seconds: a number, or a string decoded by {Units::Duration}
+      # Keys of option `http` that are durations in seconds: a number, or a string decoded by {Units::Duration}
       DURATION_KEYS = %i[
         read_timeout write_timeout open_timeout keep_alive_timeout
         retry_sleep
         token_cache_max_age token_refresh_threshold token_refresh_max_age jwt_accepted_offset_sec jwt_expiry_offset_sec
       ].freeze
 
-      # Keys of `http_options` that are parameters of `Rest::Parameters` (not its callbacks, e.g. `session_cb`)
+      # Keys of option `http` that are parameters of `Rest::Parameters` (not its callbacks, e.g. `session_cb`)
       REST_KEYS = %i[
         user_agent download_partial_suffix
-        retry_on_error retry_on_timeout retry_on_unavailable retry_max retry_sleep
+        retry_on_error retry_on_timeout retry_on_unavailable retry_on_rate_limit retry_max retry_sleep
       ].freeze
 
-      private_constant :CERT_EXT, :SELF_SIGNED_CERT, :DURATION_KEYS, :REST_KEYS
+      # Keys of `http.proxy`, see `#proxy=`
+      PROXY_KEYS = %w[url pac username password].freeze
+
+      # Schemes of `http.proxy.url`: `https` (TLS to the proxy) requires `Net::HTTP#proxy_use_ssl=` (not in Ruby 3.3)
+      PROXY_SCHEMES = %w[http https].freeze
+
+      private_constant :CERT_EXT, :SELF_SIGNED_CERT, :DURATION_KEYS, :REST_KEYS, :PROXY_KEYS, :PROXY_SCHEMES
 
       class << self
         # @param value [Numeric, String] Duration: number of seconds, or string, e.g. `12h`, `1d`, `1h 30m`, `0.5`
@@ -60,40 +69,54 @@ module Aspera
       option :ignore_certificate, description: 'HTTP/S: Do not validate certificate for these URLs',        allowed: Option::Type::STRING_ARRAY,            on_set: :ignore_cert_host_port=, security: :low
       option :warn_insecure,      description: 'HTTP/S: Issue a warning if certificate is ignored',         allowed: Option::Type::BOOLEAN, default: true,  on_set: :warn_insecure=
       option :cert_stores,        description: 'HTTP/S: List of folder with trusted certificates',          allowed: Option::Type::STRING_ARRAY,            on_set: :trusted_cert_locations=, security: :low
-      option :http_options,       schema: Schema::Registry::HTTP_OPTIONS,                                                                           on_set: :http_options=
-      option :http_proxy,         description: 'HTTP/S: URL for proxy with optional credentials',                                                   on_set: :http_proxy=, security: :low
+      option :http,               schema: Schema::Registry::HTTP_OPTIONS, help_depth: 2,                                                            on_set: :http=
+      # Deprecated options: same state as option `http` (merged, see `#http=` and `#proxy=`)
+      option :http_options,       schema: Schema::Registry::HTTP_OPTIONS, deprecation: {last: '4.30.0', message: 'use --http'},                     on_set: :http=
+      option :http_proxy,         description: 'HTTP/S: URL for proxy with optional credentials',                                                   on_set: :http_proxy=, security: :low,
+        deprecation: {last: '4.30.0', message: 'use --http.proxy.url, credentials in --http.proxy.username and --http.proxy.password'}
+      option :fpac,               description: 'Proxy auto configuration script',                                                                   on_set: :fpac=, security: :low,
+        deprecation: {last: '4.30.0', message: 'use --http.proxy.pac'}
+      option :proxy_credentials,  description: 'HTTP proxy credentials for fpac: user, password',                     allowed: [Array, NilClass],       on_set: :proxy_credentials=,
+        deprecation: {last: '4.30.0', message: 'use --http.proxy.username and --http.proxy.password'}
 
       def initialize
         @insecure              = false
         @warn_insecure         = true
         @ignore_cert_host_port = []
-        @http_options          = {}
+        @session_options       = {}
+        @proxy                 = {}
+        @proxy_pac             = nil
         @ssl_warned_urls       = []
         @certificate_store     = nil
         @certificate_paths     = nil
       end
 
       attr_accessor :insecure, :warn_insecure
-      attr_reader   :ignore_cert_host_port, :http_options
+      # @return [Hash] Setters of the `Net::HTTP` session: keys of option `http` not dispatched elsewhere, see `#http=`
+      attr_reader   :session_options
+      # @return [Hash] Proxy: keys of `PROXY_KEYS` that are set, see `#proxy=`
+      attr_reader   :proxy
+      attr_reader   :ignore_cert_host_port
 
-      # Setter for http_options: dispatch each key to its target singleton immediately.
-      # Keys of `REST_KEYS` go to Rest::Parameters, 'ssl_options' goes to SSL,
+      # Setter for option `http` (and deprecated `http_options`): dispatch each key to its target immediately.
+      # Keys of `REST_KEYS` go to Rest::Parameters, 'ssl_options' goes to SSL, `proxy` to `#proxy=`,
       # keys matching OAuth::Factory.instance.parameters go to OAuth, and the rest are kept
-      # in @http_options for Net::HTTP session configuration in update_session.
+      # in `session_options` for Net::HTTP session configuration in update_session.
       # This runs on every assignment (JSON hash, dotted notation, preset merge) so timing
       # of option parsing never matters.
+      # Both options set the same state: a key is merged with the current one (a `nil` value removes a key of `session_options`),
+      # so that a key of one option is not removed by the other one.
       # Durations (`DURATION_KEYS`) are converted to seconds first.
-      # @param new_options [Hash] merged http_options hash
+      # @param new_options [Hash] merged value of the option
       # @return [nil]
-      # @raise [BadArgument] if a duration or an SSL option is invalid
-      def http_options=(new_options)
+      # @raise [BadArgument] if a duration, an SSL option or the proxy is invalid
+      def http=(new_options)
         Aspera.assert_type(new_options, Hash)
-        kept = {}
         new_options.each do |k, v|
           begin
             v = self.class.duration_seconds(v) if DURATION_KEYS.include?(k.to_sym)
           rescue ParameterError => e
-            raise BadArgument, "Option http_options: #{k}: #{e.message}"
+            raise BadArgument, "Option http: #{k}: #{e.message}"
           end
           if REST_KEYS.include?(k.to_sym)
             Rest::Parameters.instance.send(:"#{k}=", v)
@@ -103,13 +126,16 @@ module Aspera
             rescue ParameterError => e
               raise BadArgument, e.message
             end
+          elsif k.to_s.eql?('proxy')
+            self.proxy = v.nil? ? PROXY_KEYS.to_h { |key| [key, nil] } : v
           elsif OAuth::Factory.instance.parameters.key?(k.to_sym)
             OAuth::Factory.instance.parameters[k.to_sym] = v
+          elsif v.nil?
+            @session_options.delete(k)
           else
-            kept[k] = v
+            @session_options[k] = v
           end
         end
-        @http_options = kept
         nil
       end
 
@@ -117,9 +143,60 @@ module Aspera
       # Proxy
       # ------------------------------------------------------------------
 
+      # Proxy of the HTTP/S sessions: key `proxy` of option `http`, merged with the current one, also set by deprecated options.
+      # @param value [Hash] Keys of `PROXY_KEYS`: `url` or `pac`, and credentials `username` and `password`; a `nil` value removes a key
+      # @return [nil]
+      # @raise [BadArgument] if a key is unknown, if both `url` and `pac` are set, or if `url` is not valid
+      def proxy=(value)
+        Aspera.assert_type(value, Hash, type: BadArgument) { 'Option http.proxy' }
+        value.each do |k, v|
+          Aspera.assert_values(k.to_s, PROXY_KEYS, type: BadArgument) { 'Option http.proxy: key' }
+          v.nil? ? @proxy.delete(k.to_s) : @proxy[k.to_s] = v
+        end
+        Aspera.assert(@proxy['url'].nil? || @proxy['pac'].nil?, type: BadArgument) { 'Option http.proxy: url and pac are exclusive' }
+        check_proxy_url(@proxy['url']) unless @proxy['url'].nil?
+        @proxy_pac = @proxy['pac'].nil? ? nil : ProxyAutoConfig.new(@proxy['pac'])
+        nil
+      end
+
+      # Deprecated option `http_proxy`: URL of the proxy, with optional credentials, converted to keys of `http.proxy`
+      # @param value [String] URL, e.g. `http://<USER>:<PASSWORD>@proxy.example.com:3128`
       def http_proxy=(value)
-        URI.parse(value)
-        ENV['http_proxy'] = value
+        uri = parse_proxy_url(value)
+        proxy = {'url' => "#{uri.scheme}://#{uri.host}:#{uri.port}"}
+        # Credentials are percent-encoded in a URL
+        proxy['username'] = URI.decode_uri_component(uri.user) unless uri.user.nil?
+        proxy['password'] = URI.decode_uri_component(uri.password) unless uri.password.nil?
+        Secret::Hider.instance.add_secret_values(proxy['password'])
+        self.proxy = proxy
+      end
+
+      # Deprecated option `fpac`: converted to `http.proxy.pac`
+      # @param value [String, nil] PAC script
+      def fpac=(value)
+        self.proxy = {'pac' => value}
+      end
+
+      # Deprecated option `proxy_credentials`: converted to `http.proxy.username` and `http.proxy.password`
+      # @param value [Array<String>, nil] User name and password
+      def proxy_credentials=(value)
+        Aspera.assert(value.nil? || value.length.eql?(2), type: BadArgument) { "Option proxy_credentials: shall have two elements (#{value.length})" }
+        username, password = value
+        Secret::Hider.instance.add_secret_values(password)
+        self.proxy = {'username' => username, 'password' => password}
+      end
+
+      # Proxies for a URL, according to `http.proxy`, without credentials.
+      # @param url [String] URL of the server
+      # @return [Array<URI>, nil] Proxies to use in this order, empty for a direct connection; `nil` if no proxy is configured (environment variable `http_proxy`)
+      def proxies(url)
+        return @proxy_pac.get_proxies(url) unless @proxy_pac.nil?
+        return if @proxy['url'].nil?
+        uri = URI.parse(url)
+        # As for environment variable `http_proxy`: not for the hosts of `no_proxy`
+        no_proxy = ENV['no_proxy'] || ENV.fetch('NO_PROXY', nil)
+        return [] if no_proxy && !URI::Generic.use_proxy?(uri.hostname, uri.hostname, uri.port, no_proxy)
+        [URI.parse(@proxy['url'])]
       end
 
       # ------------------------------------------------------------------
@@ -223,7 +300,9 @@ module Aspera
         http_session.verify_mode = SELF_SIGNED_CERT if http_session.use_ssl? && ignore_cert?(http_session.address, http_session.port)
         http_session.cert_store = @certificate_store if @certificate_store
         Log.log.debug { "Using cert store #{http_session.cert_store} (#{@certificate_store})" } unless http_session.cert_store.nil?
-        @http_options.each do |k, v|
+        apply_proxy(http_session)
+        # After the proxy: a setter of `Net::HTTP` (level low) has the last word, e.g. `proxy_address`
+        @session_options.each do |k, v|
           method = "#{k}=".to_sym
           if http_session.respond_to?(method)
             http_session.send(method, v)
@@ -232,6 +311,56 @@ module Aspera
           end
         end
         nil
+      end
+
+      private
+
+      # Set the proxy of `http.proxy` on the session, if configured: else, the session uses the one of environment variable `http_proxy`.
+      # @param http_session [Net::HTTP] Session, not started
+      # @return [nil]
+      def apply_proxy(http_session)
+        host = http_session.address
+        host = "[#{host}]" if host.include?(':')
+        proxy_list = proxies("#{http_session.use_ssl? ? 'https' : 'http'}://#{host}:#{http_session.port}")
+        return if proxy_list.nil?
+        # Configured: not the environment, also for a direct connection (PAC `DIRECT`, `no_proxy`)
+        http_session.proxy_from_env = false
+        proxy = proxy_list.first
+        return if proxy.nil?
+        Log.log.debug { "Proxy for #{host}: #{proxy}" }
+        http_session.proxy_address = proxy.hostname
+        http_session.proxy_port = proxy.port
+        http_session.proxy_user = @proxy['username']
+        http_session.proxy_pass = @proxy['password']
+        http_session.proxy_use_ssl = true if proxy.scheme.eql?('https')
+        nil
+      end
+
+      # @param url [String] URL of a proxy
+      # @return [URI] Parsed URL
+      # @raise [BadArgument] if not a URL with a scheme of `PROXY_SCHEMES` and a host (the message does not include the URL: it may have credentials)
+      def parse_proxy_url(url)
+        Aspera.assert_type(url, String, type: BadArgument) { 'Proxy URL' }
+        uri =
+          begin
+            URI.parse(url)
+          rescue URI::InvalidURIError
+            raise BadArgument, 'Proxy URL: not a valid URL, expect e.g. http://proxy.example.com:3128'
+          end
+        Aspera.assert_values(uri.scheme, PROXY_SCHEMES, type: BadArgument) { 'Proxy URL: scheme' }
+        Aspera.assert(!uri.host.to_s.empty?, type: BadArgument) { 'Proxy URL: no host' }
+        Aspera.assert(uri.scheme.eql?('http') || Net::HTTP.method_defined?(:proxy_use_ssl=), type: BadArgument) do
+          'Proxy URL: scheme https (TLS to the proxy) is not supported by this version of Ruby (Net::HTTP)'
+        end
+        uri
+      end
+
+      # @param url [String] Value of `http.proxy.url`
+      # @raise [BadArgument] if not valid, or with credentials: they go in `username` and `password` (hidden as secrets)
+      def check_proxy_url(url)
+        Aspera.assert(parse_proxy_url(url).userinfo.nil?, type: BadArgument) do
+          'Option http.proxy.url: give the credentials in http.proxy.username and http.proxy.password'
+        end
       end
     end
   end

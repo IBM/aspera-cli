@@ -64,9 +64,9 @@ module Aspera
           exception:   OpenSSL::SSL::SSLError,
           match:       /unexpected eof while reading/,
           remediation: [
-            'Look at parameter ssl_options in http_options.',
+            'Look at parameter ssl_options of option http.',
             'Refer to the manual for more information.',
-            %q{Try: --http-options=@json:'{"ssl_options":["IGNORE_UNEXPECTED_EOF"]}'}
+            %q{Try: --http.ssl_options=@list:,IGNORE_UNEXPECTED_EOF}
           ]
         },
         {

@@ -40,8 +40,6 @@ module Aspera
       attr_accessor(*MEMBERS)
       # Optional: nil when progress bar is disabled
       attr_accessor :progress_bar
-      # Optional: nil when no PAC script is configured
-      attr_accessor :pac_executor
       # `true` when help is requested (`-h`)
       attr_accessor :help_requested
 
@@ -51,7 +49,6 @@ module Aspera
       def initialize(registry: BundleRegistry.instance)
         MEMBERS.each { |i| instance_variable_set(:"@#{i}", nil) }
         @progress_bar = nil
-        @pac_executor = nil
         @help_requested = false
         @registry = registry
         # Services created, by name

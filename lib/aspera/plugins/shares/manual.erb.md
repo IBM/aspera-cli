@@ -80,7 +80,7 @@ Option `ui.web_auth` selects how the result of the login is received (see [Web l
 
 The token is saved, and renewed with its refresh token: the browser is opened again only if this fails.
 Shares gives a token and a refresh token that both expire after 24 hours: then a new login is needed, unless the token is refreshed before (see `token_refresh_max_age` in [HTTP socket parameters](#http-socket-parameters)).
-For example, with `--http-options.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as no more than 12 hours pass between two commands (24 hours minus `token_refresh_max_age`).
+For example, with `--http.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as no more than 12 hours pass between two commands (24 hours minus `token_refresh_max_age`).
 A higher value shortens this interval: with `24h` or more, the token is refreshed too late, when the refresh token has already expired.
 The patch [`docs/shares/zz_oauth2_token_lifetimes.rb`](shares/zz_oauth2_token_lifetimes.rb) of the GitHub repository gives different lifetimes: 1 hour for the token, and 15 days for the refresh token, from the login or the last refresh (values set in the file).
 <%=tool%> then refreshes the token when it expires: the session lasts as long as a command is executed at least once every 15 days, without `token_refresh_max_age`.

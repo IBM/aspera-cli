@@ -146,7 +146,7 @@ RSpec.describe(Aspera::Rest) do
       @servers = []
       @threads = []
       @params = Aspera::Rest::Parameters.instance
-      @saved = %i[retry_max retry_sleep retry_on_error retry_on_timeout session_cb].to_h { |k| [k, @params.send(k)] }
+      @saved = %i[retry_max retry_sleep retry_on_error retry_on_timeout retry_on_rate_limit session_cb].to_h { |k| [k, @params.send(k)] }
       @params.retry_sleep = 0
       # Fail fast instead of hanging on default 60s timeouts
       @params.session_cb = ->(http) { http.open_timeout = http.read_timeout = http.write_timeout = 5 }
@@ -342,6 +342,89 @@ RSpec.describe(Aspera::Rest) do
         @params.retry_max = 0
         fail_once(Errno::ECONNRESET)
         expect { Aspera::Rest::Client.new(base_url: @url).read('echo') }.to(raise_error(Errno::ECONNRESET))
+      end
+    end
+
+    describe 'rate limit' do
+      # Server answers 429 with the given `Retry-After` to the first request, then the query
+      def limited_once(retry_after)
+        @requests = 0
+        start_server('/echo' => lambda do |req, res|
+          @requests += 1
+          if @requests.eql?(1)
+            res.status = 429
+            res['Retry-After'] = retry_after unless retry_after.nil?
+          else
+            res['Content-Type'] = 'application/json'
+            res.body = JSON.generate({'query' => req.query_string})
+          end
+        end)
+      end
+
+      # Client whose waits are recorded, not done
+      def api(url)
+        Aspera::Rest::Client.new(base_url: url).tap do |rest|
+          allow(rest).to(receive(:sleep))
+        end
+      end
+
+      it 'retries after the delay of Retry-After' do
+        rest = api(limited_once('7'))
+        expect(rest.read('echo', {'a' => '1'})['query']).to(eq('a=1'))
+        expect(@requests).to(eq(2))
+        expect(rest).to(have_received(:sleep).with(7))
+      end
+
+      it 'retries after the date of Retry-After' do
+        rest = api(limited_once((Time.now + 30).httpdate))
+        rest.read('echo')
+        expect(rest).to(have_received(:sleep).with(be_within(2).of(30)))
+      end
+
+      it 'retries after retry_sleep without Retry-After or with an invalid one' do
+        @params.retry_sleep = 3
+        [nil, 'soon'].each do |retry_after|
+          rest = api(limited_once(retry_after))
+          rest.read('echo')
+          expect(rest).to(have_received(:sleep).with(3))
+        end
+      end
+
+      it 'does not retry if not retry_on_rate_limit' do
+        @params.retry_on_rate_limit = false
+        rest = api(limited_once('7'))
+        expect { rest.read('echo') }.to(raise_error(Aspera::Rest::CallError) { |e| expect(e.response.code).to(eq('429')) })
+        expect(@requests).to(eq(1))
+        expect(rest).not_to(have_received(:sleep))
+      end
+
+      it 'does not retry more than retry_max' do
+        @params.retry_max = 0
+        expect { api(limited_once('7')).read('echo') }.to(raise_error(Aspera::Rest::CallError))
+        expect(@requests).to(eq(1))
+      end
+    end
+
+    describe 'pace' do
+      it 'spaces the requests to a host, also of other clients' do
+        starts = []
+        url = start_server('/echo' => lambda do |req, res|
+          starts.push(Process.clock_gettime(Process::CLOCK_MONOTONIC))
+          echo.call(req, res)
+        end)
+        Aspera::Rest::Client.new(base_url: url, pace: 0.3).read('echo')
+        Aspera::Rest::Client.new(base_url: url, pace: 0.3).read('echo')
+        expect(starts[1] - starts[0]).to(be >= 0.29)
+      end
+
+      it 'keeps the pace in a copy' do
+        expect(Aspera::Rest::Client.new(base_url: 'https://localhost', pace: 2).params[:pace]).to(eq(2))
+      end
+
+      it 'refuses a pace that is not a number of seconds' do
+        ['1', -1].each do |pace|
+          expect { Aspera::Rest::Client.new(base_url: 'https://localhost', pace: pace) }.to(raise_error(Aspera::AssertError, /pace: expecting seconds >= 0/))
+        end
       end
     end
 

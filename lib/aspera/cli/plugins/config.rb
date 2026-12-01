@@ -228,11 +228,12 @@ module Aspera
         )
         command :smtp_settings, description: 'Show the current SMTP settings', action: ->(**) { Result::SingleObject.new(context.mailer.email_settings) }
         command(
-          :proxy_check, description: 'Check the proxy returned by the PAC script for a given URL',
+          :proxy_check, description: 'Check the proxies used for a given URL: of option http.proxy (PAC script or URL)',
           arguments: [{name: :server_url}],
           action: lambda do |server_url:, **|
-            Aspera.assert(!context.pac_executor.nil?, type: Cli::BadArgument) { 'No PAC script configured, use --fpac' }
-            Result::ValueList.new(context.pac_executor.get_proxies(server_url), name: 'proxy')
+            proxy_list = http_config.proxies(server_url)
+            Aspera.assert(!proxy_list.nil?, type: Cli::BadArgument) { 'No proxy configured, use --http.proxy.pac or --http.proxy.url' }
+            Result::ValueList.new(proxy_list, name: 'proxy')
           end
         )
         command :check_update, description: 'Check if a newer version of the gem is available', action: ->(**) { Result::SingleObject.new(check_gem_version) }

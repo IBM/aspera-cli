@@ -252,7 +252,7 @@ module Aspera
           Integer(value, 10, exception: false) || value
         end
 
-        # A key not declared in the schema has the `x-security` of `additionalProperties` (a schema) at the top level of the option, e.g. a setter of `Net::HTTP` in `http_options`.
+        # A key not declared in the schema has the `x-security` of `additionalProperties` (a schema) at the top level of the option, e.g. a setter of `Net::HTTP` in `http`.
         # @param value [Object] Value of the option
         # @raise [BadArgument] If a sub-option with `x-security` in the schema is present and refused at current level
         def check_sub_options_security(value)

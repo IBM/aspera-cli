@@ -11,6 +11,7 @@ require 'net/http'
 require 'net/https'
 require 'uri'
 require 'base64'
+require 'time'
 
 module Aspera
   # HTTP REST client and helpers
@@ -111,7 +112,7 @@ module Aspera
       def start_http_session(base_url)
         uri = URI.parse(base_url)
         Aspera.assert_values(uri.scheme, %w[http https]) { 'URI scheme' }
-        # This honors http_proxy env var
+        # Proxy: of environment variable `http_proxy`, or set by `session_cb` (option `http.proxy`)
         http_session = Net::HTTP.new(uri.host, uri.port)
         http_session.use_ssl = uri.scheme.eql?('https')
         # Set http options in callback, such as timeout and cert. verification
@@ -179,6 +180,19 @@ module Aspera
           [key, value]
         end.to_h
         {type: media_type, parameters: parameters}
+      end
+
+      # Delay asked by the server before a new request: header `Retry-After` (e.g. HTTP 429, 503), seconds or HTTP date
+      # @param response [Net::HTTPResponse, nil] Response
+      # @return [Numeric, nil] Seconds to wait (`0` for a past date), `nil` if no header, or not valid
+      def retry_after(response)
+        value = response&.[]('Retry-After')&.strip
+        return if value.nil?
+        return value.to_i if value.match?(/\A\d+\z/)
+        [Time.httpdate(value) - Time.now, 0].max
+      rescue ArgumentError
+        Log.log.debug { "Retry-After: not a delay: #{value}" }
+        nil
       end
     end
   end

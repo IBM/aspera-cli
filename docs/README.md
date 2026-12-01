@@ -2552,7 +2552,7 @@ The following decoders are supported:
 | `s`      | Any      | `String` | Converts argument to `String`. |
 | `secret` | `String` | `String` | Ask password interactively: on terminal (hides input), or on a web page if option `ui` is `graphical`. Argument is the prompt. |
 | `stdin`  | `String` | `String` | Read from stdin. Argument: `<empty>` (text), `bin` (binary), `chomp` (text without the last end of line), or `stream` (read by a command that reads a file, see [Standard Input](#standard-input)). |
-| `uri`    | `String` | `String` | Read value from specified URL. Supported schemes: `http:`, `https:`, `data:`, `file:`. For example, `--fpac=@uri:http://serv/f.pac` or `--key=@uri:file:/path/to/key.pem` |
+| `uri`    | `String` | `String` | Read value from specified URL. Supported schemes: `http:`, `https:`, `data:`, `file:`. For example, `--http.proxy.pac=@uri:http://serv/f.pac` or `--key=@uri:file:/path/to/key.pem` |
 | `val`    | `String` | `String` | Prevent decoding by the decoders on the right. For example, `--key=@val:@file:foo` sets the option `key` to value `@file:foo`. |
 | `vault`  | `String` | `String` | Read a secret from the [Secret Vault](#secret-vault): `<label>.<field>`, or a [reference](#vault-secret-references) `//<store>/<path>[?<options>][#<field>]`. For example, `--password=@vault:my_label.password` |
 | `yaml`   | `String` | Any      | Decode YAML. |
@@ -2849,7 +2849,7 @@ This works for any `Hash` option or positional parameter that has a defined sche
 
 #### Schema Validation
 
-The value of an option or **Command Parameter** with a schema defined by `ascli` (e.g. options `ts`, `transfer`, `out`, `http_options`, argument of `orchestrator workflows start`) is validated against it before the action.
+The value of an option or **Command Parameter** with a schema defined by `ascli` (e.g. options `ts`, `transfer`, `out`, `http`, argument of `orchestrator workflows start`) is validated against it before the action.
 An invalid value is rejected with the path of the invalid element and the reason:
 
 ```shell
@@ -2995,7 +2995,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Feature | Why |
 |---|---|
 | Option `notify_template` | ERB template: Ruby code |
-| Option `fpac` | Proxy auto configuration: JavaScript code |
+| Option `http`, key `proxy.pac` (and deprecated option `fpac`) | Proxy auto configuration: JavaScript code |
 | Option `ui`, key `command` | Command executed to open a URL |
 | Options `sdk_url` and `locations_url` | The SDK, including `ascp`, is downloaded from this location, then executed |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
@@ -3008,7 +3008,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
-| Options `insecure`, `ignore_certificate`, `cert_stores`, `http_proxy`, and keys `ca_file`, `verify_mode`, `ssl_options` of option `http_options`, and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
+| Options `insecure`, `ignore_certificate`, `cert_stores`, and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
 At other levels, an option is refused when the client sets it (command line, or preset given as a `Hash`, for example `--preset=@json:...`), and a command is not listed by `config commands`.
@@ -3090,7 +3090,7 @@ A cached token is deleted when it can no longer be used:
 - A token with a refresh token: when the refresh token expires, if the server gives its lifetime (`refresh_expires_in`), else `token_cache_max_age` (default: 30 days) after the token was obtained (or refreshed).
 - A token without refresh token: when it expires, or `token_cache_max_age` after it was obtained if its expiration is not known.
 
-`token_cache_max_age`, `token_refresh_threshold` and `token_refresh_max_age` are parameters of option `http_options` (see [HTTP socket parameters](#http-socket-parameters)).
+`token_cache_max_age`, `token_refresh_threshold` and `token_refresh_max_age` are parameters of option `http` (see [HTTP socket parameters](#http-socket-parameters)).
 
 Commands:
 
@@ -3312,7 +3312,7 @@ When a plugin is invoked, the preset associated with the name of the plugin is l
 > To set global default options, use the `GLOBAL` keyword (see [Plugin: `config`](#plugin-config-configuration)).
 > Option `-N` skips it too.
 > To skip only the preset of the plugin, load the global one by its name: `-N -P@preset:default.config`.
-> Options used at startup (`progress_bar`, `fpac`, `proxy_credentials`) are not taken from a preset loaded with `-P`.
+> Option `progress_bar`, used at startup, is not taken from a preset loaded with `-P`.
 
 Operations on this preset are done using regular `config` operations:
 
@@ -3472,7 +3472,7 @@ echo @uri:/etc/hosts
 echo @uri:file:/etc/hosts
 echo @uri:http://ifconfig.me
 echo @uri:https://ifconfig.me
-echo @uri:https://ifconfig.me/ip --cert-stores=@ruby:[OpenSSL::X509::DEFAULT_CERT_DIR,OpenSSL::X509::DEFAULT_CERT_FILE] --http-options.ssl_options=@list:,CIPHER_SERVER_PREFERENCE,-NETSCAPE_CA_DN_BUG --insecure=yes
+echo @uri:https://ifconfig.me/ip --cert-stores=@ruby:[OpenSSL::X509::DEFAULT_CERT_DIR,OpenSSL::X509::DEFAULT_CERT_FILE] --http.ssl_options=@list:,CIPHER_SERVER_PREFERENCE,-NETSCAPE_CA_DN_BUG --insecure=yes
 echo @vault:my_preset.password
 echo @zlib:@stdin:
 echo hello
@@ -3511,7 +3511,7 @@ preset set conf_name param @none:
 preset set conf_name param value
 preset set default shares conf_name
 preset show conf_name
-proxy_check --fpac=@file:proxy.pac https://eudemo.asperademo.com --proxy-credentials=@list:,user,pass
+proxy_check --http.proxy.pac=@file:proxy.pac https://eudemo.asperademo.com --http.proxy.username=user --http.proxy.password=<PASSWORD>
 pubkey @file:my_key
 remote_certificate chain https://node.example.com/path
 remote_certificate name https://node.example.com/path
@@ -4653,7 +4653,7 @@ It is preferable to add the certificate to the trusted store.
 When certificate validation is skipped, a warning is displayed.
 To disable this warning, set the option `warn_insecure` to `no`.
 
-HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http_options`:
+HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` (deprecated: `http_options`):
 
 | Field | Type | Description |
 | ----------------------- | -------------- | -------------------------------------------------------------------------------- |
@@ -4663,12 +4663,18 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http_o
 | `jwt_expiry_offset_sec` | `String, Number` | Validity of a generated JWT, used to request a token. (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `3600`. |
 | `keep_alive_timeout` | `String, Number` | Maximum time in seconds to keep an idle persistent connection open. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `2`. |
 | `open_timeout` | `String, Number` | Maximum time in seconds to wait for a connection to be established. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `60`. |
+| `proxy` | `Hash` | Proxy of the HTTP/S connections, by URL (`url`) or by proxy auto-configuration script (`pac`), and its credentials. Without `url` and `pac`, the proxy is the one of environment variable `http_proxy`. (Proxy) |
+| `proxy.pac` | `String` | Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`, e.g. `@file:proxy.pac` or `@uri:https://<HOST>/proxy.pac`: the first proxy of type `PROXY` that it returns is used, none for `DIRECT`. Exclusive with `url`. |
+| `proxy.password` | `String` | Password for the proxy (`url`, or the one returned by `pac`). |
+| `proxy.url` | `String` | URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`. Not for the hosts of environment variable `no_proxy`. Exclusive with `pac`. |
+| `proxy.username` | `String` | User name for the proxy (`url`, or the one returned by `pac`). |
 | `read_timeout` | `String, Number` | Maximum time in seconds to wait for data to be read from the server. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `60`. |
 | `retry_max` | `Integer` | Maximum number of retry attempts. (Rest)<br/>Default: `1`. |
 | `retry_on_error` | `Bool` | Retry the request on any HTTP error response. (Rest)<br/>Default: `false`. |
+| `retry_on_rate_limit` | `Bool` | Retry the request on HTTP 429 Too Many Requests, after the delay given by the server (`Retry-After`). (Rest)<br/>Default: `true`. |
 | `retry_on_timeout` | `Bool` | Retry the request on connection timeout. (Rest)<br/>Default: `true`. |
 | `retry_on_unavailable` | `Bool` | Retry the request on HTTP 503 Service Unavailable. (Rest)<br/>Default: `true`. |
-| `retry_sleep` | `String, Number` | Delay in seconds between retry attempts. (Rest) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `4`. |
+| `retry_sleep` | `String, Number` | Delay in seconds between retry attempts, unless the server gives one (`Retry-After`). (Rest) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `4`. |
 | `ssl_options` | `Array[String]` | List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`). (SSL) |
 | `token_cache_max_age` | `String, Number` | Age in seconds (since it was obtained) after which a cached OAuth token is discarded, when the end of its validity is not known: a refresh token whose lifetime is not given by the server, or a token without expiration. A token is otherwise discarded when it expires, and its refresh token, if any. (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `30d`. |
 | `token_refresh_max_age` | `String, Number` | Age in seconds (since it was obtained) above which the token is proactively refreshed, `0` for no limit. E.g. keeps a session alive when the refresh token expires at the same time as the token (Shares). (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `0`. |
@@ -4678,6 +4684,9 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http_o
 | `write_timeout` | `String, Number` | Maximum time in seconds to wait for data to be written to the server. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `60`. |
 
 Time values are durations: a number of **seconds** (`Integer` or `Float`), or a `String`, e.g. `30s`, `12h`, `1d`, `1h 30m`, `1d 02:00:00`.
+
+A request is retried, up to `retry_max` times, on a connection timeout (`retry_on_timeout`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
+It waits the delay given by the server (header `Retry-After` of HTTP 429 and 503), else `retry_sleep`.
 Any additional key is forwarded as a setter to the `Net::HTTP` session, at security level `low` only (see [Security Level](#security-level)).
 For a full list, refer to the Ruby library: [`Net::HTTP`](https://github.com/ruby/net-http/blob/master/lib/net/http.rb).
 
@@ -4686,7 +4695,7 @@ Like any other option, those can be set either on command line, or in configurat
 Example:
 
 ```shell
-ascli aoc admin package list --http-options=@json:'{"read_timeout":10.0}'
+ascli aoc admin package list --http.read_timeout=10
 ```
 
 With a server whose token and refresh token expire at the same time (e.g. Shares: 24 hours), `token_refresh_max_age` refreshes the token before its refresh token expires.
@@ -4695,7 +4704,7 @@ A higher value shortens this interval: a value equal to or greater than the life
 For example, with Shares, a command at least every 12 hours keeps the session alive:
 
 ```shell
-ascli shares files browse / --http-options.token_refresh_max_age=12h
+ascli shares files browse / --http.token_refresh_max_age=12h
 ```
 
 The option `ssl_options` corresponds to a list of options as listed in `man SSL_CTX_set_options`.
@@ -4725,46 +4734,43 @@ See the following sections.
 #### Proxy for REST and HTTP Gateway
 
 REST API calls and transfers based on HTTP Gateway both use Ruby's `Net::HTTP` class.
-See [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy).
 
-When Ruby HTTP is used, there are two possibilities to define an HTTP proxy to be used.
+The proxy is defined by key `proxy` of option `http`, either by URL (`url`), or by a [Proxy Auto Configuration (PAC)](https://en.wikipedia.org/wiki/Proxy_auto-config) script (`pac`), and if the proxy requires credentials: `username` and `password`.
 
-The `http_proxy` environment variable (**lower case**) can be set to the **URL** of the proxy (with optional credentials).
+```shell
+ascli --http.proxy.url=http://proxy.example.com:3128 --http.proxy.username=<USERNAME> --http.proxy.password=<PASSWORD> ...
+```
+
+`url` is the URL of the proxy, without credentials: scheme `http` (or `https` for a TLS connection to the proxy, not supported by Ruby 3.3), host and port, e.g. `http://proxy.example.com:3128`.
+The credentials are given in `username` and `password`: the password is hidden in logs and in the display of presets, and can be a reference, e.g. `@vault:`.
+The hosts listed in environment variable `no_proxy` are connected directly.
+
+Without `url` and `pac`, `Net::HTTP` uses the proxy of environment variable `http_proxy` (**lower case**), see [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy): the URL of the proxy, with optional credentials.
 Syntax is: `(http|https)://[user:password@]host:port`.
 For example, `http://myproxy.org.net:3128`.
 
 > [!NOTE]
 > Ruby expects a URL and `myproxy.org.net:3128` alone is **not** valid.
 
-Credentials for proxy are optional but can also be specified:
-
 ```shell
 export http_proxy=http://<USERNAME>:<PASSWORD>@proxy.example.com:3128
 ```
 
-Option `http_proxy` does the same (set env var) but on command line:
-
-```shell
-ascli --http-proxy=http://<USERNAME>:<PASSWORD>@host:port ...
-```
-
-Alternatively, the `fpac` option (function for proxy auto config) can be set to a [Proxy Auto Configuration (PAC)](https://en.wikipedia.org/wiki/Proxy_auto-config) JavaScript value.
-
-> [!NOTE]
-> Proxy credentials are not supported in PAC files.
-
-To read the script from a URL (`http:`, `https:` and `file:`), use prefix: `@uri:`.
+`pac` is a JavaScript script that defines function `FindProxyForURL`.
+The first proxy of type `PROXY` that it returns for the URL of the server is used, with the credentials of `username` and `password`, if any.
+For `DIRECT`, the connection is direct.
+To read the script from a file or a URL (`http:`, `https:` and `file:`), use prefix: `@file:` or `@uri:`.
 A minimal script can be specified to define the use of a local proxy:
 
 ```shell
-ascli --fpac='function FindProxyForURL(url, host){return "PROXY localhost:3128"}' ...
+ascli --http.proxy.pac='function FindProxyForURL(url, host){return "PROXY localhost:3128"}' ...
 ```
 
-The result of a PAC file can be tested with command: `config proxy_check`.
+The proxies used for a URL (by `pac`, or `url`) can be tested with command: `config proxy_check`.
 Example, using command line option:
 
 ```shell
-ascli config proxy_check --fpac='function FindProxyForURL(url, host) {return "PROXY proxy.example.com:3128;DIRECT";}' http://example.com
+ascli config proxy_check --http.proxy.pac='function FindProxyForURL(url, host) {return "PROXY proxy.example.com:3128;DIRECT";}' http://example.com
 ```
 
 ```text
@@ -4772,7 +4778,7 @@ proxy://proxy.example.com:3128
 ```
 
 ```shell
-ascli config proxy_check --fpac=@file:./proxy.pac http://www.example.com
+ascli config proxy_check --http.proxy.pac=@file:./proxy.pac http://www.example.com
 ```
 
 ```text
@@ -4780,22 +4786,15 @@ proxy://proxy.example.com:8080
 ```
 
 ```shell
-ascli config proxy_check --fpac=@uri:http://server/proxy.pac http://www.example.com
+ascli config proxy_check --http.proxy.pac=@uri:http://server/proxy.pac http://www.example.com
 ```
 
 ```text
 proxy://proxy.example.com:8080
 ```
 
-If the proxy found with the PAC requires credentials, then use option `proxy_credentials` with username and password provided as an `Array`:
-
-```shell
-ascli --proxy-credentials=@json:'["<USERNAME>","<PASSWORD>"]' ...
-```
-
-```shell
-ascli --proxy-credentials=@list::<USERNAME>:<PASSWORD> ...
-```
+> [!NOTE]
+> Deprecated options, still accepted: `http_proxy` (URL with optional credentials) sets `url`, `username` and `password`, `fpac` sets `pac`, and `proxy_credentials` (`Array` of username and password) sets `username` and `password`.
 
 #### Proxy for Legacy Aspera HTTP/S Fallback
 
@@ -6955,140 +6954,143 @@ EXIT STATUS
         130  Interrupted by user (Ctrl-C)
 
 OPTIONS: global
-    --interactive=yes|no                            Use interactive input of missing params
-    --ask-options=yes|no                            Ask even optional options
-    --out=HASH                                      Output rendering options
-      --out.format=ENUM                             Output format
-      --out.level=info|data|error                   Output verbosity level (which information to display)
-      --out.file=VALUE                              Destination file for results (use `-` for stdout)
-      --out.fields=VALUE                            Comma-separated list of fields to display, or a special value: `ALL` for all fields, `DEF` for default fields
-      --out.select=VALUE                            Select only matching items from a list: `Hash` of field/value, or Ruby lambda (`@ruby:`) returning `true` for items to keep
-      --out.query=VALUE                             JMESPath expression (or Ruby lambda) applied to the result, before `select` and `fields`
-      --out.table=HASH                              Terminal table rendering options
-      --out.flat=yes|no                             Display deep hash values as additional top-level keys
-      --out.secrets=yes|no                          Show secrets in command output
-      --out.colors=yes|no                           Use ANSI colors and styles in terminal output and logs
-      --out.utf8=yes|no                             Use Unicode characters in terminal output (e.g. table borders, check marks, hidden secrets), else ASCII replacements
-      --out.img=HASH                                Options for displaying images and thumbnails in the terminal
-    --format=ENUM                                   Output format (also: --out.format)
-    --fields=LIST                                   Comma separated list of: fields, or ALL, or DEF (also: --out.fields)
-    --select=HASH                                   Select only some items in lists: column, value (also: --out.select)
--h, --help                                          Show this message
-    --show-config                                   Display parameters used for the provided action
--v, --version                                       Display version
-    --ui=HASH                                       User interface
-      --ui.mode=ENUM                                Where URLs are opened and secrets are entered, terminal or browser
-      --ui.web_auth=port|paste                      How the result of a web login (`--auth=web`, SSO) is received
-      --ui.hidden_silent=yes|no                     Secrets typed or pasted on a terminal are read without any feedback (no echo, no mark), as `getpass`
-      --ui.command=LIST                             Command that opens a URL, instead of the system default
-    --invalid-characters=VALUE                      Replacement character and invalid filename characters
-    --log-level=ENUM                                Log level
-    --log-format=VALUE                              Log formatter
-    --logger=stderr|stdout|syslog                   Logging method
-    --log=HASH                                      Logging options
-      --log.level=ENUM                              Minimum log level displayed
-      --log.type=stderr|stdout|syslog               Log output destination
-      --log.format=default|caller|standard          Log line formatter
-      --log.secrets=yes|no                          Show passwords and secrets in logs
-    --security=HASH                                 Security restrictions
-      --security.level=low|medium|high              Restriction of the access to local resources
-      --security.allowed_paths=LIST                 With level `medium`: files and folders that `@file:` can read
-      --security.writable_paths=LIST                With levels `medium` and `high`: folders where files can be written (downloaded files, results of `config download`), none by default
-    --lock=HASH                                     Prevent dual execution of a command, e.g. in cron
-      --lock.port=INT                               Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it
-      --lock.file=VALUE                             File locked while the command runs (created if needed, not deleted): a second instance cannot lock it
-    --once-only=yes|no                              Process only new items (some commands)
-    --dry-run=yes|no                                Do not perform changes, only show what would be done
-    --log-secrets=yes|no                            Show passwords in logs
-    --temp=HASH                                     Temporary files
-      --temp.folder=VALUE                           Folder for temporary files, e.g. certificate for WSS transfers, logs of `transferd`
-      --temp.clean=yes|no                           Delete temporary files created by the command when it ends
-      --temp.expiry=VALUE                           Age after which file lists of `ascp` left by previous commands (e.g. interrupted) are deleted, when a command starts
-    --pid-file=VALUE                                Write process identifier to file, delete on exit
-    --parser=none|json|ruby|yaml                    Default parser for structured parameters and options
-    --home=VALUE                                    Home folder for tool
-    --config-file=VALUE                             Path to YAML file with preset configuration (DEF: config.yaml in folder of option home, @none: no configuration file)
--N, --no-default                                    Do not load the default presets (section default): global and of plugin
-    --secret=VALUE                                  Secret for access keys
-    --vault=HASH                                    Secret vault configuration
-    --vault-password=VALUE                          Vault password
-    --progress-bar=yes|no                           Display progress bar
-    --fpac=VALUE                                    Proxy auto configuration script
-    --proxy-credentials=LIST                        HTTP proxy credentials for fpac: user, password
-    --sql=VALUE                                     SQL suffix appended to sqlite3 queries for admin subcommands (e.g. WHERE clause)
-    --ascp-logs=HASH                                Ascp: log analysis
-      --ascp-logs.period=INT                        Snapshot period, in minutes
-      --ascp-logs.zero_bytes=yes|no                 Include sessions without transferred bytes
-      --ascp-logs.mtu=INT                           MTU, when not found in logs
-      --ascp-logs.resolve=yes|no                    Resolve peer addresses to host names
-      --ascp-logs.timezone=VALUE                    Time zone of the log lines (`UTC` or `+HH:MM`), to read a log from another time zone
-      --ascp-logs.health_minutes=INT                Window in minutes to report transfer errors and low efficiency
-      --ascp-logs.remote_max_size=INT               Maximum total size in bytes of the log files read from a server (`server logs`)
-      --ascp-logs.thresholds=HASH                   Diagnostic thresholds
--P, --preset=VALUE                                  Load the named option preset from current config file
-    --version-check-days=INT                        Period in days to check new version (zero to disable)
-    --plugin-folder=LIST                            Folders where to find additional plugins (DEF: folder plugins of the configuration folder)
-    --sdk-url=VALUE                                 Ascp: URL to get Aspera Transfer Executables
-    --locations-url=LIST                            Ascp: URLs to get download locations of Aspera Transfer Daemon
-    --sdk-folder=VALUE                              Ascp: Path to folder with ascp (or product with "product:")
-    --smtp=HASH                                     SMTP email server configuration
-      --smtp.server=VALUE                           SMTP server address
-      --smtp.tls=yes|no                             Enable `STARTTLS` (port 587)
-      --smtp.ssl=yes|no                             Enable `TLS/SSL` (port 465)
-      --smtp.port=INT                               Port for the SMTP service
-      --smtp.domain=VALUE                           Email domain of the user
-      --smtp.username=VALUE                         User to authenticate on the SMTP server
-      --smtp.password=VALUE                         Password for the above `username`
-      --smtp.auth=login|plain|cram_md5|xoauth2      Login method of `username` on the SMTP server: with `password`, or with an OAuth token for `xoauth2` (see `oauth`)
-      --smtp.oauth=HASH                             For `auth` `xoauth2`: parameters of the OAuth token creator
-      --smtp.from_email=VALUE                       Sender address (used in `From:` header and as reply-to)
-      --smtp.from_name=VALUE                        Display name of the sender
-    --notify-to=VALUE                               Email: Recipient for notification of transfers
-    --notify-template=VALUE                         Email: ERB template for notification of transfers
-    --cache-tokens=yes|no                           Save and reuse OAuth tokens
-    --expand-mounts=yes|no                          Commands: list commands of sub-trees provided by another plugin
-    --insecure=yes|no                               HTTP/S: Do not validate any certificate
-    --ignore-certificate=LIST                       HTTP/S: Do not validate certificate for these URLs
-    --warn-insecure=yes|no                          HTTP/S: Issue a warning if certificate is ignored
-    --cert-stores=LIST                              HTTP/S: List of folder with trusted certificates
-    --http-options=HASH                             HTTP/S connection parameters for REST calls (not `ascp` WSS)
-      --http-options.read_timeout=VALUE             Maximum time in seconds to wait for data to be read from the server
-      --http-options.write_timeout=VALUE            Maximum time in seconds to wait for data to be written to the server
-      --http-options.open_timeout=VALUE             Maximum time in seconds to wait for a connection to be established
-      --http-options.keep_alive_timeout=VALUE       Maximum time in seconds to keep an idle persistent connection open
-      --http-options.ssl_options=LIST               List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`)
-      --http-options.ca_file=VALUE                  File with the CA certificates that verify the certificate of the server (HTTPS)
-      --http-options.verify_mode=VALUE              OpenSSL verify mode of the server certificate, e.g. `none` to disable validation
-      --http-options.user_agent=VALUE               Value sent in the `User-Agent` HTTP request header
-      --http-options.download_partial_suffix=VALUE  File suffix appended to the target filename while a download is in progress, without folder separator
-      --http-options.retry_on_error=yes|no          Retry the request on any HTTP error response
-      --http-options.retry_on_timeout=yes|no        Retry the request on connection timeout
-      --http-options.retry_on_unavailable=yes|no    Retry the request on HTTP 503 Service Unavailable
-      --http-options.retry_max=INT                  Maximum number of retry attempts
-      --http-options.retry_sleep=VALUE              Delay in seconds between retry attempts
-      --http-options.token_cache_max_age=VALUE      Age after which a cached OAuth token is discarded, when the end of its validity is not known
-      --http-options.token_refresh_threshold=VALUE  Remaining token lifetime in seconds below which the token is proactively refreshed
-      --http-options.token_refresh_max_age=VALUE    Age in seconds (since it was obtained) above which the token is proactively refreshed, `0` for no limit
-      --http-options.jwt_accepted_offset_sec=VALUE  Tolerance of clock difference with the server: a generated JWT is valid since this duration in the past (`nbf`)
-      --http-options.jwt_expiry_offset_sec=VALUE    Validity of a generated JWT, used to request a token
-    --http-proxy=VALUE                              HTTP/S: URL for proxy with optional credentials
-    --query=HASH                                    Query parameters sent to the API by some commands (list/delete), not a filter of the output (see --out.query)
-    --bulk=yes|no                                   Bulk operation (only some)
-    --bfail=yes|no                                  Bulk operation error handling
-    --poll=HASH                                     Repeat a read-only command
-      --poll.interval=VALUE                         Time to wait after a run, before the next one
-      --poll.max=INT                                Maximum number of runs
-      --poll.timeout=VALUE                          Maximum time since the start of the first run
-      --poll.until=VALUE                            JMESPath expression: polling stops when it is true
-      --poll.show=change|each|last                  Which results are displayed
-      --poll.errors=fail|retry                      What an error of a run does (e.g. an API error, an entity not found yet)
-    --ts=HASH                                       Override transfer spec values (parameters: --ts=help, or the manual)
-    --to-folder=VALUE                               Destination folder for transferred files
-    --sources=VALUE                                 How list of transferred files is provided (@args,@ts,Array)
-    --src-type=list|pair                            Type of file list
-    --transfer=HASH                                 Transfer agent type, or agent parameters with optional agent key
-      --transfer.agent=VALUE                        Name of the transfer agent
-      --transfer.asynchronous=yes|no                Return after the start of the transfer, with the identifier of the job, instead of waiting for its end (see `config agents jobs`)
+    --interactive=yes|no                        Use interactive input of missing params
+    --ask-options=yes|no                        Ask even optional options
+    --out=HASH                                  Output rendering options
+      --out.format=ENUM                         Output format
+      --out.level=info|data|error               Output verbosity level (which information to display)
+      --out.file=VALUE                          Destination file for results (use `-` for stdout)
+      --out.fields=VALUE                        Comma-separated list of fields to display, or a special value: `ALL` for all fields, `DEF` for default fields
+      --out.select=VALUE                        Select only matching items from a list: `Hash` of field/value, or Ruby lambda (`@ruby:`) returning `true` for items to keep
+      --out.query=VALUE                         JMESPath expression (or Ruby lambda) applied to the result, before `select` and `fields`
+      --out.table=HASH                          Terminal table rendering options
+      --out.flat=yes|no                         Display deep hash values as additional top-level keys
+      --out.secrets=yes|no                      Show secrets in command output
+      --out.colors=yes|no                       Use ANSI colors and styles in terminal output and logs
+      --out.utf8=yes|no                         Use Unicode characters in terminal output (e.g. table borders, check marks, hidden secrets), else ASCII replacements
+      --out.img=HASH                            Options for displaying images and thumbnails in the terminal
+    --format=ENUM                               Output format (also: --out.format)
+    --fields=LIST                               Comma separated list of: fields, or ALL, or DEF (also: --out.fields)
+    --select=HASH                               Select only some items in lists: column, value (also: --out.select)
+-h, --help                                      Show this message
+    --show-config                               Display parameters used for the provided action
+-v, --version                                   Display version
+    --ui=HASH                                   User interface
+      --ui.mode=ENUM                            Where URLs are opened and secrets are entered, terminal or browser
+      --ui.web_auth=port|paste                  How the result of a web login (`--auth=web`, SSO) is received
+      --ui.hidden_silent=yes|no                 Secrets typed or pasted on a terminal are read without any feedback (no echo, no mark), as `getpass`
+      --ui.command=LIST                         Command that opens a URL, instead of the system default
+    --invalid-characters=VALUE                  Replacement character and invalid filename characters
+    --log-level=ENUM                            Log level
+    --log-format=VALUE                          Log formatter
+    --logger=stderr|stdout|syslog               Logging method
+    --log=HASH                                  Logging options
+      --log.level=ENUM                          Minimum log level displayed
+      --log.type=stderr|stdout|syslog           Log output destination
+      --log.format=default|caller|standard      Log line formatter
+      --log.secrets=yes|no                      Show passwords and secrets in logs
+    --security=HASH                             Security restrictions
+      --security.level=low|medium|high          Restriction of the access to local resources
+      --security.allowed_paths=LIST             With level `medium`: files and folders that `@file:` can read
+      --security.writable_paths=LIST            With levels `medium` and `high`: folders where files can be written (downloaded files, results of `config download`), none by default
+    --lock=HASH                                 Prevent dual execution of a command, e.g. in cron
+      --lock.port=INT                           Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it
+      --lock.file=VALUE                         File locked while the command runs (created if needed, not deleted): a second instance cannot lock it
+    --once-only=yes|no                          Process only new items (some commands)
+    --dry-run=yes|no                            Do not perform changes, only show what would be done
+    --log-secrets=yes|no                        Show passwords in logs
+    --temp=HASH                                 Temporary files
+      --temp.folder=VALUE                       Folder for temporary files, e.g. certificate for WSS transfers, logs of `transferd`
+      --temp.clean=yes|no                       Delete temporary files created by the command when it ends
+      --temp.expiry=VALUE                       Age after which file lists of `ascp` left by previous commands (e.g. interrupted) are deleted, when a command starts
+    --pid-file=VALUE                            Write process identifier to file, delete on exit
+    --parser=none|json|ruby|yaml                Default parser for structured parameters and options
+    --home=VALUE                                Home folder for tool
+    --config-file=VALUE                         Path to YAML file with preset configuration (DEF: config.yaml in folder of option home, @none: no configuration file)
+-N, --no-default                                Do not load the default presets (section default): global and of plugin
+    --secret=VALUE                              Secret for access keys
+    --vault=HASH                                Secret vault configuration
+    --vault-password=VALUE                      Vault password
+    --progress-bar=yes|no                       Display progress bar
+    --sql=VALUE                                 SQL suffix appended to sqlite3 queries for admin subcommands (e.g. WHERE clause)
+    --ascp-logs=HASH                            Ascp: log analysis
+      --ascp-logs.period=INT                    Snapshot period, in minutes
+      --ascp-logs.zero_bytes=yes|no             Include sessions without transferred bytes
+      --ascp-logs.mtu=INT                       MTU, when not found in logs
+      --ascp-logs.resolve=yes|no                Resolve peer addresses to host names
+      --ascp-logs.timezone=VALUE                Time zone of the log lines (`UTC` or `+HH:MM`), to read a log from another time zone
+      --ascp-logs.health_minutes=INT            Window in minutes to report transfer errors and low efficiency
+      --ascp-logs.remote_max_size=INT           Maximum total size in bytes of the log files read from a server (`server logs`)
+      --ascp-logs.thresholds=HASH               Diagnostic thresholds
+-P, --preset=VALUE                              Load the named option preset from current config file
+    --version-check-days=INT                    Period in days to check new version (zero to disable)
+    --plugin-folder=LIST                        Folders where to find additional plugins (DEF: folder plugins of the configuration folder)
+    --sdk-url=VALUE                             Ascp: URL to get Aspera Transfer Executables
+    --locations-url=LIST                        Ascp: URLs to get download locations of Aspera Transfer Daemon
+    --sdk-folder=VALUE                          Ascp: Path to folder with ascp (or product with "product:")
+    --smtp=HASH                                 SMTP email server configuration
+      --smtp.server=VALUE                       SMTP server address
+      --smtp.tls=yes|no                         Enable `STARTTLS` (port 587)
+      --smtp.ssl=yes|no                         Enable `TLS/SSL` (port 465)
+      --smtp.port=INT                           Port for the SMTP service
+      --smtp.domain=VALUE                       Email domain of the user
+      --smtp.username=VALUE                     User to authenticate on the SMTP server
+      --smtp.password=VALUE                     Password for the above `username`
+      --smtp.auth=login|plain|cram_md5|xoauth2  Login method of `username` on the SMTP server: with `password`, or with an OAuth token for `xoauth2` (see `oauth`)
+      --smtp.oauth=HASH                         For `auth` `xoauth2`: parameters of the OAuth token creator
+      --smtp.from_email=VALUE                   Sender address (used in `From:` header and as reply-to)
+      --smtp.from_name=VALUE                    Display name of the sender
+    --notify-to=VALUE                           Email: Recipient for notification of transfers
+    --notify-template=VALUE                     Email: ERB template for notification of transfers
+    --cache-tokens=yes|no                       Save and reuse OAuth tokens
+    --expand-mounts=yes|no                      Commands: list commands of sub-trees provided by another plugin
+    --insecure=yes|no                           HTTP/S: Do not validate any certificate
+    --ignore-certificate=LIST                   HTTP/S: Do not validate certificate for these URLs
+    --warn-insecure=yes|no                      HTTP/S: Issue a warning if certificate is ignored
+    --cert-stores=LIST                          HTTP/S: List of folder with trusted certificates
+    --http=HASH                                 HTTP/S connection parameters for REST calls and HTTP Gateway (not `ascp` WSS)
+      --http.read_timeout=VALUE                 Maximum time in seconds to wait for data to be read from the server
+      --http.write_timeout=VALUE                Maximum time in seconds to wait for data to be written to the server
+      --http.open_timeout=VALUE                 Maximum time in seconds to wait for a connection to be established
+      --http.keep_alive_timeout=VALUE           Maximum time in seconds to keep an idle persistent connection open
+      --http.ssl_options=LIST                   List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`)
+      --http.proxy=HASH                         Proxy of the HTTP/S connections, by URL or PAC script, and its credentials
+      --http.proxy.url=VALUE                    URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`
+      --http.proxy.pac=VALUE                    Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`
+      --http.proxy.username=VALUE               User name for the proxy (`url`, or the one returned by `pac`)
+      --http.proxy.password=VALUE               Password for the proxy (`url`, or the one returned by `pac`)
+      --http.ca_file=VALUE                      File with the CA certificates that verify the certificate of the server (HTTPS)
+      --http.verify_mode=VALUE                  OpenSSL verify mode of the server certificate, e.g. `none` to disable validation
+      --http.user_agent=VALUE                   Value sent in the `User-Agent` HTTP request header
+      --http.download_partial_suffix=VALUE      File suffix appended to the target filename while a download is in progress, without folder separator
+      --http.retry_on_error=yes|no              Retry the request on any HTTP error response
+      --http.retry_on_timeout=yes|no            Retry the request on connection timeout
+      --http.retry_on_unavailable=yes|no        Retry the request on HTTP 503 Service Unavailable
+      --http.retry_on_rate_limit=yes|no         Retry the request on HTTP 429 Too Many Requests, after the delay given by the server (`Retry-After`)
+      --http.retry_max=INT                      Maximum number of retry attempts
+      --http.retry_sleep=VALUE                  Delay in seconds between retry attempts, unless the server gives one (`Retry-After`)
+      --http.token_cache_max_age=VALUE          Age after which a cached OAuth token is discarded, when the end of its validity is not known
+      --http.token_refresh_threshold=VALUE      Remaining token lifetime in seconds below which the token is proactively refreshed
+      --http.token_refresh_max_age=VALUE        Age in seconds (since it was obtained) above which the token is proactively refreshed, `0` for no limit
+      --http.jwt_accepted_offset_sec=VALUE      Tolerance of clock difference with the server: a generated JWT is valid since this duration in the past (`nbf`)
+      --http.jwt_expiry_offset_sec=VALUE        Validity of a generated JWT, used to request a token
+    --query=HASH                                Query parameters sent to the API by some commands (list/delete), not a filter of the output (see --out.query)
+    --bulk=yes|no                               Bulk operation (only some)
+    --bfail=yes|no                              Bulk operation error handling
+    --poll=HASH                                 Repeat a read-only command
+      --poll.interval=VALUE                     Time to wait after a run, before the next one
+      --poll.max=INT                            Maximum number of runs
+      --poll.timeout=VALUE                      Maximum time since the start of the first run
+      --poll.until=VALUE                        JMESPath expression: polling stops when it is true
+      --poll.show=change|each|last              Which results are displayed
+      --poll.errors=fail|retry                  What an error of a run does (e.g. an API error, an entity not found yet)
+    --ts=HASH                                   Override transfer spec values (parameters: --ts=help, or the manual)
+    --to-folder=VALUE                           Destination folder for transferred files
+    --sources=VALUE                             How list of transferred files is provided (@args,@ts,Array)
+    --src-type=list|pair                        Type of file list
+    --transfer=HASH                             Transfer agent type, or agent parameters with optional agent key
+      --transfer.agent=VALUE                    Name of the transfer agent
+      --transfer.asynchronous=yes|no            Return after the start of the transfer, with the identifier of the job, instead of waiting for its end (see `config agents jobs`)
 
 PLUGINS
     alee            Aspera License Entitlement Engine
@@ -7203,6 +7205,8 @@ A plugin is, in a plugin folder (option `plugin_folder`, by default folder `plug
   - `auth`: `{type: :basic, username:, password:}`, or `{type: :oauth2, grant_method: :web, client_id:, ...}` (see `lib/aspera/oauth/client`).
     Parameters `path_authorize` and `path_token` are paths from `base_url`, or absolute URLs, when the token is created on another host than the authorization page.
     Parameter `token_field` is the field of the token in the answer (default `access_token`), or a dot-separated path of a nested field, e.g. `authed_user.access_token` for a Slack user token.
+  - `pace`: minimum seconds between the starts of two requests to the host of `base_url`, for all the clients of the process with a pace, e.g. for a site used with the session of a user: `Rest::Client.new(base_url:, pace: options.get_option(:pace))`, with an option `pace` of the plugin (`option :pace, allowed: Float, default: 1.0`).
+    HTTP 429 is retried by the client (see `retry_on_rate_limit` in [HTTP socket parameters](#http-socket-parameters)).
   - Raw body, e.g. binary, sent as is: `call(operation: 'PUT', body: <String or IO>, headers: {'Content-Type' => '<MIME_TYPE>'})`.
     An `IO` (e.g. `File.open(path, 'rb')`) is streamed from its current position, without loading the file in memory.
 - **Errors**: raise `Cli::BadArgument` (wrong argument or option) or `Cli::Error`.
@@ -9453,7 +9457,7 @@ admin node list
 admin operation list
 admin organization modify @json:'{"name":"<AOC_ADM_ORG_NAME>"}'
 admin organization show
-admin package list --http-options.read_timeout=120.0
+admin package list --http.read_timeout=120.0
 admin saml_configuration create @json:'{"name":"test_saml_ascli","enabled":false,"sso_target_url":"https://idp.example.com/saml/sso","fingerprint":"00:01:02:03:04:05:06:07:08:09:0A:0B:0C:0D:0E:0F:10:11:12:13","attribute_mapping":{"email":"email","first_name":"given_name","last_name":"surname","member_of":"groups"}}'
 admin saml_configuration delete %name:test_saml_ascli
 admin saml_configuration list
@@ -9470,7 +9474,7 @@ admin user list --out.query='[?ats_admin].{name: name, email: email}'
 admin user modify %name:my_user_email @: deactivated=false
 admin user notifications %name:my_user_email show
 admin user preferences %name:my_user_email show
-admin user shared_folders %name:my_user_email --http-options.read_timeout=300
+admin user shared_folders %name:my_user_email --http.read_timeout=300
 admin watermark_profile list
 admin workspace dropbox %name:my_other_workspace list
 admin workspace list
@@ -10422,7 +10426,7 @@ delete my_upload_folder/test_file.bin
 download my_upload_folder/test_file.bin --to-folder=.
 emulator @json:'{"url":"http://localhost:12348","username":"sim","password":"<PASSWORD>","password_min_bits":0,"docroot":"/data"}'
 health
-info --fpac='function FindProxyForURL(url,host){return "DIRECT"}'
+info --http.proxy.pac='function FindProxyForURL(url,host){return "DIRECT"}'
 license
 mkdir my_upload_folder/a_folder
 mkfile my_upload_folder/a_file1 'hello world'
@@ -11497,7 +11501,7 @@ Option `ui.web_auth` selects how the result of the login is received (see [Web l
 
 The token is saved, and renewed with its refresh token: the browser is opened again only if this fails.
 Shares gives a token and a refresh token that both expire after 24 hours: then a new login is needed, unless the token is refreshed before (see `token_refresh_max_age` in [HTTP socket parameters](#http-socket-parameters)).
-For example, with `--http-options.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as no more than 12 hours pass between two commands (24 hours minus `token_refresh_max_age`).
+For example, with `--http.token_refresh_max_age=12h` (or in the preset of Shares), a command executed between 12 and 24 hours after the last refresh refreshes the token: the session lasts as long as no more than 12 hours pass between two commands (24 hours minus `token_refresh_max_age`).
 A higher value shortens this interval: with `24h` or more, the token is refreshed too late, when the refresh token has already expired.
 The patch [`docs/shares/zz_oauth2_token_lifetimes.rb`](shares/zz_oauth2_token_lifetimes.rb) of the GitHub repository gives different lifetimes: 1 hour for the token, and 15 days for the refresh token, from the login or the last refresh (values set in the file).
 `ascli` then refreshes the token when it expires: the session lasts as long as a command is executed at least once every 15 days, without `token_refresh_max_age`.
@@ -14012,10 +14016,10 @@ For example:
 ### Error: "SSL_read: unexpected eof while reading"
 
 Newer OpenSSL libraries expect a clean SSL close.
-To deactivate this error, enable option `IGNORE_UNEXPECTED_EOF` for `ssl_options` in option `http_options`.
+To deactivate this error, enable option `IGNORE_UNEXPECTED_EOF` in key `ssl_options` of option `http`.
 
 ```shell
---http-options=@json:'{"ssl_options":["IGNORE_UNEXPECTED_EOF"]}'
+--http.ssl_options=@list:,IGNORE_UNEXPECTED_EOF
 ```
 
 ### Error: `ascp`: `/lib64/libc.so.6`: version `GLIBC_2.28` not found

@@ -5,6 +5,7 @@
 
 require_relative '../mime'
 require_relative 'parameters'
+require_relative 'pacer'
 require_relative 'util'
 require_relative 'call_error'
 require_relative 'error_analyzer'
@@ -20,6 +21,7 @@ require 'json'
 require 'securerandom'
 require 'fileutils'
 require 'pathname'
+require 'uri'
 using Rainbow
 
 # Cancel method for HTTP
@@ -64,7 +66,8 @@ module Aspera
           not_auth_codes: @not_auth_codes.dup, # Array
           redirect_max:   @redirect_max,       # Integer
           headers:        @headers.dup,        # Hash
-          errors:         @errors              # Array (frozen)
+          errors:         @errors,             # Array (frozen)
+          pace:           @pace                # Numeric, nil
         }
       end
 
@@ -82,13 +85,16 @@ module Aspera
       # @param redirect_max   [Integer] max redirection allowed
       # @param headers        [Hash]    default headers to include in all calls
       # @param errors         [Array<String>] Names of the error handlers of the product of the API (`ErrorAnalyzer#add_handler`), tried before the generic ones
+      # @param pace           [Numeric, nil] Minimum seconds between the starts of two requests to the host of `base_url`, by all clients
+      #   with a pace (see `Pacer`), e.g. for a site used with the session of a user; `nil`: no wait
       def initialize(
         base_url:,
         auth: {type: :none},
         not_auth_codes: ['401'],
         redirect_max: 0,
         headers: {},
-        errors: []
+        errors: [],
+        pace: nil
       )
         Aspera.assert_type(base_url, String)
         # base url with no trailing slashes (note: string may be frozen)
@@ -112,6 +118,10 @@ module Aspera
         @headers['User-Agent'] ||= Parameters.instance.user_agent
         @errors = errors.dup.freeze
         ErrorAnalyzer.instance.assert_handlers(@errors)
+        Aspera.assert(pace.nil? || (pace.is_a?(Numeric) && !pace.negative?)) { "pace: expecting seconds >= 0, but have #{pace.inspect}" }
+        @pace = pace
+        # Host of the requests, for the pace
+        @pace_host = URI.parse(@base_url).host unless @pace.nil?
         # OAuth object (created on demand)
         @oauth = nil
       end
@@ -187,6 +197,7 @@ module Aspera
           req = build_request(operation, subpath, req_query, content_type, body, req_headers)
           result_mime = nil
           file_saved = false
+          Pacer.instance.wait(@pace_host, @pace) unless @pace.nil?
           # make http request (pipelined)
           http_session.request(req) do |response|
             result_http = response
@@ -228,7 +239,7 @@ module Aspera
             end
           end
           if retry_error?(e) && (error_tries -= 1).positive?
-            retry_sleep
+            retry_sleep(e.response)
             retry
           end
           # redirect ? (any code beginning with 3)
@@ -275,14 +286,23 @@ module Aspera
         (settings.retry_on_timeout && response.body&.include?('failed: connect timed out')) ||
           # AoC sometimes not available
           (settings.retry_on_unavailable && UNAVAILABLE_CODES.include?(response.code.to_s)) ||
+          # the server limits the rate of requests
+          (settings.retry_on_rate_limit && RATE_LIMIT_CODES.include?(response.code.to_s)) ||
           # possibility to retry anything if it fails
           settings.retry_on_error
       end
 
-      # Wait before retry, according to Parameters
+      # Wait before retry: as told by the server (header `Retry-After`), else according to Parameters
+      # @param response [Net::HTTPResponse, nil] Response of the request to retry, `nil` for a network error
       # @return [void]
-      def retry_sleep
-        sleep(Parameters.instance.retry_sleep) unless Parameters.instance.retry_sleep.eql?(0)
+      def retry_sleep(response = nil)
+        delay = Rest.retry_after(response)
+        if delay.nil?
+          delay = Parameters.instance.retry_sleep
+        else
+          Log.log.warn { "HTTP #{response.code}: retry in #{delay.ceil}s (Retry-After)" }
+        end
+        sleep(delay) if delay.positive?
       end
 
       # Forward the call to the location of a redirect response.
@@ -536,6 +556,8 @@ module Aspera
 
       # HTTP codes of service unavailable
       UNAVAILABLE_CODES = ['503'].freeze
+      # HTTP codes of too many requests
+      RATE_LIMIT_CODES = ['429'].freeze
       # Network errors that can be retried
       NETWORK_ERRORS = [
         Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout,
@@ -544,7 +566,7 @@ module Aspera
       # Headers not forwarded on redirect to another server (lower case)
       CREDENTIAL_HEADERS = %w[authorization cookie].freeze
 
-      private_constant :UNAVAILABLE_CODES, :NETWORK_ERRORS, :CREDENTIAL_HEADERS
+      private_constant :UNAVAILABLE_CODES, :RATE_LIMIT_CODES, :NETWORK_ERRORS, :CREDENTIAL_HEADERS
     end
   end
 end

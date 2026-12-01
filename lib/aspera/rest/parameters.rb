@@ -27,9 +27,11 @@ module Aspera
       attr_accessor :retry_on_timeout
       # @return [Boolean] Retry on HTTP code 503 (service unavailable)
       attr_accessor :retry_on_unavailable
+      # @return [Boolean] Retry on HTTP code 429 (too many requests)
+      attr_accessor :retry_on_rate_limit
       # @return [Integer] Maximum number of retries on error (first call not included)
       attr_accessor :retry_max
-      # @return [Integer] Seconds to wait before retry
+      # @return [Integer] Seconds to wait before retry, unless the server tells (header `Retry-After`)
       attr_accessor :retry_sleep
       # @return [Proc, nil] Called on new HTTP session, with the `Net::HTTP` as argument, e.g. to set timeouts or certificate verification
       attr_accessor :session_cb
@@ -47,6 +49,7 @@ module Aspera
         @retry_on_error = false
         @retry_on_timeout = true
         @retry_on_unavailable = true
+        @retry_on_rate_limit = true
         @retry_max = 1
         @retry_sleep = 4
         @session_cb = nil

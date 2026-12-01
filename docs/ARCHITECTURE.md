@@ -67,7 +67,7 @@ The `Runner` class orchestrates the full command lifecycle:
 - **`run_with_result`**: Pure computation entry point — initializes all agents and options, resolves the target plugin, executes the action, and returns a `Result` object. Raises on error. Used by the MCP server ([`mcp/tool.rb`](../lib/aspera/cli/mcp/tool.rb)) to run commands in-process.
 
 All shared objects are held in a `Context` instance and passed to plugins by reference.
-Members: `options` (`Parser`), `transfer` (service `transfer` of bundle `xfer`: `Plugins::Xfer::TransferAgent`, created on first use), `config` (`Plugins::Config`), `formatter`, `persistency`, `man_header`, `presets` (`PresetManager`), `vault` (`VaultManager`), `http_config` (`Http`), `main_folder`, `mailer` (`Mailer`), `secret_finder`, plus `progress_bar`, `pac_executor` and `help_requested`.
+Members: `options` (`Parser`), `transfer` (service `transfer` of bundle `xfer`: `Plugins::Xfer::TransferAgent`, created on first use), `config` (`Plugins::Config`), `formatter`, `persistency`, `man_header`, `presets` (`PresetManager`), `vault` (`VaultManager`), `http_config` (`Http`), `main_folder`, `mailer` (`Mailer`), `secret_finder`, plus `progress_bar` and `help_requested`.
 
 `Runner#init_agents_and_options` builds the context in this order:
 
@@ -77,7 +77,6 @@ Members: `options` (`Parser`), `transfer` (service `transfer` of bundle `xfer`: 
    - plugin lookup folders
    - `@preset:` and `@vault:` extended-value handlers
    - global singletons: `Rest::Parameters`, `OAuth::Factory`, SSL, `Rest::ErrorAnalyzer` (those of transfers, `Ascp::Installation` and `Transfer::Parameters`, are set by the service `transfer` when it is created)
-   - PAC proxy executor (option `fpac`)
 3. `Plugins::Config` (only a CLI plugin: option declaration and command handlers), then `Mailer` and `SecretFinder`
 
 `Context#validate` checks that all mandatory members are set.
@@ -564,6 +563,7 @@ Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/resul
 |---|---|
 | [`client.rb`](../lib/aspera/rest/client.rb) | `Rest::Client`: the HTTP client |
 | [`parameters.rb`](../lib/aspera/rest/parameters.rb) | `Rest::Parameters`: global settings (singleton) |
+| [`pacer.rb`](../lib/aspera/rest/pacer.rb) | `Rest::Pacer`: minimum time between the requests to a host, shared by the clients with a pace (`Rest::Client.new(pace:)`, singleton) |
 | [`util.rb`](../lib/aspera/rest/util.rb) | `Rest.build_uri`, `Rest.php_style`, `Rest.query_to_h`, `Rest.parse_header`, `Rest.basic_authorization`, `Rest.start_http_session`, … |
 | [`call_error.rb`](../lib/aspera/rest/call_error.rb) | `Rest::CallError`: raised on HTTP call errors |
 | [`error_analyzer.rb`](../lib/aspera/rest/error_analyzer.rb) | `Rest::ErrorAnalyzer`: finds the error of a response, the first handler that finds one gives it (singleton); message: the error, its details, then for a code other than 2XX an excerpt of the body if no handler recognizes it, and the method, URL and HTTP status; `Rest::CallError` has its message, `error_code` and `details` |
@@ -575,11 +575,12 @@ Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/resul
 - **HTTP Methods**: GET, POST, PUT, PATCH, DELETE, CANCEL
 - **Authentication**: Basic, Bearer token, OAuth 2.0
 - **Content Types**: JSON, form-encoded, multipart
-- **Error Handling**: Automatic retry logic, error analysis
+- **Error Handling**: Automatic retry logic (network errors, HTTP 503 and 429, with the delay of `Retry-After`), error analysis
+- **Pace**: optional minimum time between the requests to a host (`pace:`)
 - **Progress Tracking**: File upload/download progress
 - **Session Management**: Connection pooling, SSL/TLS configuration, proxy auto-config ([`proxy_auto_config.rb`](../lib/aspera/proxy_auto_config.rb))
 
-Global HTTP settings are held in the `Rest::Parameters` singleton. The CLI HTTP/S and TLS options (`insecure`, `ignore_certificate`, `cert_stores`, `http_options`, `http_proxy`, …) are declared and applied by [`Cli::Http`](../lib/aspera/cli/http.rb) (`Context#http_config`). Paginated listing is handled by `Rest::List`.
+Global HTTP settings are held in the `Rest::Parameters` singleton. The CLI HTTP/S and TLS options (`insecure`, `ignore_certificate`, `cert_stores`, `http` with its key `proxy`, …) are declared and applied by [`Cli::Http`](../lib/aspera/cli/http.rb) (`Context#http_config`). Paginated listing is handled by `Rest::List`.
 
 #### Product API Clients
 
@@ -1239,7 +1240,7 @@ Commands sent by an MCP client (`mcp server`) are untrusted input: they run in t
 **MCP mode shall not allow the execution of custom code, nor writing where the client chooses.**
 A feature that does one of the following is available only at level `low`:
 
-- Executes code or a command: ERB (`notify_template`), JavaScript (`fpac`), a command (`ui.command`), a downloaded executable (`sdk_url`), scripts (`faspex5 postprocessing`)
+- Executes code or a command: ERB (`notify_template`), JavaScript (`http.proxy.pac`), a command (`ui.command`), a downloaded executable (`sdk_url`), scripts (`faspex5 postprocessing`)
 - Loads code: Ruby plugins (folder `plugins` of the configuration folder, `plugin_folder`), and what selects where they are loaded from (`home`)
 - Writes a file chosen by the client: `out.file`, `pid_file`; downloaded files go only in `writable_paths`
 

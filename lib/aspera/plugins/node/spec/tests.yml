@@ -35,7 +35,7 @@ nd_info:
   args:
     - node
     - info
-    - --fpac=function FindProxyForURL(url,host){return "DIRECT"}
+    - --http.proxy.pac=function FindProxyForURL(url,host){return "DIRECT"}
 nd_license:
   $comment: Requires special node ACL.
   args:

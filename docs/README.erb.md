@@ -2471,7 +2471,7 @@ The following decoders are supported:
 | `s`      | Any      | `String` | Converts argument to `String`. |
 | `secret` | `String` | `String` | Ask password interactively: on terminal (hides input), or on a web page if option `ui` is `graphical`. Argument is the prompt. |
 | `stdin`  | `String` | `String` | Read from stdin. Argument: `<empty>` (text), `bin` (binary), `chomp` (text without the last end of line), or `stream` (read by a command that reads a file, see [Standard Input](#standard-input)). |
-| `uri`    | `String` | `String` | Read value from specified URL. Supported schemes: `http:`, `https:`, `data:`, `file:`. For example, `--fpac=@uri:http://serv/f.pac` or `--key=@uri:file:/path/to/key.pem` |
+| `uri`    | `String` | `String` | Read value from specified URL. Supported schemes: `http:`, `https:`, `data:`, `file:`. For example, `--http.proxy.pac=@uri:http://serv/f.pac` or `--key=@uri:file:/path/to/key.pem` |
 | `val`    | `String` | `String` | Prevent decoding by the decoders on the right. For example, `--key=@val:@file:foo` sets the option `key` to value `@file:foo`. |
 | `vault`  | `String` | `String` | Read a secret from the [Secret Vault](#secret-vault): `<label>.<field>`, or a [reference](#vault-secret-references) `//<store>/<path>[?<options>][#<field>]`. For example, `--password=@vault:my_label.password` |
 | `yaml`   | `String` | Any      | Decode YAML. |
@@ -2768,7 +2768,7 @@ This works for any `Hash` option or positional parameter that has a defined sche
 
 #### Schema Validation
 
-The value of an option or **Command Parameter** with a schema defined by <%=tool%> (e.g. options `ts`, `transfer`, `out`, `http_options`, argument of `orchestrator workflows start`) is validated against it before the action.
+The value of an option or **Command Parameter** with a schema defined by <%=tool%> (e.g. options `ts`, `transfer`, `out`, `http`, argument of `orchestrator workflows start`) is validated against it before the action.
 An invalid value is rejected with the path of the invalid element and the reason:
 
 ```shell
@@ -2914,7 +2914,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Feature | Why |
 |---|---|
 | Option `notify_template` | ERB template: Ruby code |
-| Option `fpac` | Proxy auto configuration: JavaScript code |
+| Option `http`, key `proxy.pac` (and deprecated option `fpac`) | Proxy auto configuration: JavaScript code |
 | Option `ui`, key `command` | Command executed to open a URL |
 | Options `sdk_url` and `locations_url` | The SDK, including `ascp`, is downloaded from this location, then executed |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
@@ -2927,7 +2927,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
-| Options `insecure`, `ignore_certificate`, `cert_stores`, `http_proxy`, and keys `ca_file`, `verify_mode`, `ssl_options` of option `http_options`, and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
+| Options `insecure`, `ignore_certificate`, `cert_stores`, and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
 At other levels, an option is refused when the client sets it (command line, or preset given as a `Hash`, for example `--preset=@json:...`), and a command is not listed by `config commands`.
@@ -3009,7 +3009,7 @@ A cached token is deleted when it can no longer be used:
 - A token with a refresh token: when the refresh token expires, if the server gives its lifetime (`refresh_expires_in`), else `token_cache_max_age` (default: 30 days) after the token was obtained (or refreshed).
 - A token without refresh token: when it expires, or `token_cache_max_age` after it was obtained if its expiration is not known.
 
-`token_cache_max_age`, `token_refresh_threshold` and `token_refresh_max_age` are parameters of option `http_options` (see [HTTP socket parameters](#http-socket-parameters)).
+`token_cache_max_age`, `token_refresh_threshold` and `token_refresh_max_age` are parameters of option `http` (see [HTTP socket parameters](#http-socket-parameters)).
 
 Commands:
 
@@ -3231,7 +3231,7 @@ When a plugin is invoked, the preset associated with the name of the plugin is l
 > To set global default options, use the `GLOBAL` keyword (see [Plugin: `config`](#plugin-config-configuration)).
 > Option `-N` skips it too.
 > To skip only the preset of the plugin, load the global one by its name: `-N -P@preset:default.config`.
-> Options used at startup (`progress_bar`, `fpac`, `proxy_credentials`) are not taken from a preset loaded with `-P`.
+> Option `progress_bar`, used at startup, is not taken from a preset loaded with `-P`.
 
 Operations on this preset are done using regular `config` operations:
 
@@ -4382,11 +4382,14 @@ It is preferable to add the certificate to the trusted store.
 When certificate validation is skipped, a warning is displayed.
 To disable this warning, set the option `warn_insecure` to `no`.
 
-HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http_options`:
+HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` (deprecated: `http_options`):
 
 <%=schema_to_table(Aspera::Schema::Registry::HTTP_OPTIONS)%>
 
 Time values are durations: a number of **seconds** (`Integer` or `Float`), or a `String`, e.g. `30s`, `12h`, `1d`, `1h 30m`, `1d 02:00:00`.
+
+A request is retried, up to `retry_max` times, on a connection timeout (`retry_on_timeout`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
+It waits the delay given by the server (header `Retry-After` of HTTP 429 and 503), else `retry_sleep`.
 Any additional key is forwarded as a setter to the `Net::HTTP` session, at security level `low` only (see [Security Level](#security-level)).
 For a full list, refer to the Ruby library: [`Net::HTTP`](https://github.com/ruby/net-http/blob/master/lib/net/http.rb).
 
@@ -4395,7 +4398,7 @@ Like any other option, those can be set either on command line, or in configurat
 Example:
 
 ```shell
-<%=cmd%> aoc admin package list --http-options=@json:'{"read_timeout":10.0}'
+<%=cmd%> aoc admin package list --http.read_timeout=10
 ```
 
 With a server whose token and refresh token expire at the same time (e.g. Shares: 24 hours), `token_refresh_max_age` refreshes the token before its refresh token expires.
@@ -4404,7 +4407,7 @@ A higher value shortens this interval: a value equal to or greater than the life
 For example, with Shares, a command at least every 12 hours keeps the session alive:
 
 ```shell
-<%=cmd%> shares files browse / --http-options.token_refresh_max_age=12h
+<%=cmd%> shares files browse / --http.token_refresh_max_age=12h
 ```
 
 The option `ssl_options` corresponds to a list of options as listed in `man SSL_CTX_set_options`.
@@ -4434,46 +4437,43 @@ See the following sections.
 #### Proxy for REST and HTTP Gateway
 
 REST API calls and transfers based on HTTP Gateway both use Ruby's `Net::HTTP` class.
-See [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy).
 
-When Ruby HTTP is used, there are two possibilities to define an HTTP proxy to be used.
+The proxy is defined by key `proxy` of option `http`, either by URL (`url`), or by a [Proxy Auto Configuration (PAC)](https://en.wikipedia.org/wiki/Proxy_auto-config) script (`pac`), and if the proxy requires credentials: `username` and `password`.
 
-The `http_proxy` environment variable (**lower case**) can be set to the **URL** of the proxy (with optional credentials).
+```shell
+<%=cmd%> --http.proxy.url=http://proxy.example.com:3128 --http.proxy.username=<%=ph :username%> --http.proxy.password=<%=ph(:password)%> ...
+```
+
+`url` is the URL of the proxy, without credentials: scheme `http` (or `https` for a TLS connection to the proxy, not supported by Ruby 3.3), host and port, e.g. `http://proxy.example.com:3128`.
+The credentials are given in `username` and `password`: the password is hidden in logs and in the display of presets, and can be a reference, e.g. `@vault:`.
+The hosts listed in environment variable `no_proxy` are connected directly.
+
+Without `url` and `pac`, `Net::HTTP` uses the proxy of environment variable `http_proxy` (**lower case**), see [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy): the URL of the proxy, with optional credentials.
 Syntax is: `(http|https)://[user:password@]host:port`.
 For example, `http://myproxy.org.net:3128`.
 
 > [!NOTE]
 > Ruby expects a URL and `myproxy.org.net:3128` alone is **not** valid.
 
-Credentials for proxy are optional but can also be specified:
-
 ```shell
 export http_proxy=http://<%=ph :username%>:<%=ph :password%>@proxy.example.com:3128
 ```
 
-Option `http_proxy` does the same (set env var) but on command line:
-
-```shell
-<%=cmd%> --http-proxy=http://<%=ph :username%>:<%=ph :password%>@host:port ...
-```
-
-Alternatively, the `fpac` option (function for proxy auto config) can be set to a [Proxy Auto Configuration (PAC)](https://en.wikipedia.org/wiki/Proxy_auto-config) JavaScript value.
-
-> [!NOTE]
-> Proxy credentials are not supported in PAC files.
-
-To read the script from a URL (`http:`, `https:` and `file:`), use prefix: `@uri:`.
+`pac` is a JavaScript script that defines function `FindProxyForURL`.
+The first proxy of type `PROXY` that it returns for the URL of the server is used, with the credentials of `username` and `password`, if any.
+For `DIRECT`, the connection is direct.
+To read the script from a file or a URL (`http:`, `https:` and `file:`), use prefix: `@file:` or `@uri:`.
 A minimal script can be specified to define the use of a local proxy:
 
 ```shell
-<%=cmd%> --fpac='function FindProxyForURL(url, host){return "PROXY localhost:3128"}' ...
+<%=cmd%> --http.proxy.pac='function FindProxyForURL(url, host){return "PROXY localhost:3128"}' ...
 ```
 
-The result of a PAC file can be tested with command: `config proxy_check`.
+The proxies used for a URL (by `pac`, or `url`) can be tested with command: `config proxy_check`.
 Example, using command line option:
 
 ```shell
-<%=cmd%> config proxy_check --fpac='function FindProxyForURL(url, host) {return "PROXY proxy.example.com:3128;DIRECT";}' http://example.com
+<%=cmd%> config proxy_check --http.proxy.pac='function FindProxyForURL(url, host) {return "PROXY proxy.example.com:3128;DIRECT";}' http://example.com
 ```
 
 ```text
@@ -4481,7 +4481,7 @@ proxy://proxy.example.com:3128
 ```
 
 ```shell
-<%=cmd%> config proxy_check --fpac=@file:./proxy.pac http://www.example.com
+<%=cmd%> config proxy_check --http.proxy.pac=@file:./proxy.pac http://www.example.com
 ```
 
 ```text
@@ -4489,22 +4489,15 @@ proxy://proxy.example.com:8080
 ```
 
 ```shell
-<%=cmd%> config proxy_check --fpac=@uri:http://server/proxy.pac http://www.example.com
+<%=cmd%> config proxy_check --http.proxy.pac=@uri:http://server/proxy.pac http://www.example.com
 ```
 
 ```text
 proxy://proxy.example.com:8080
 ```
 
-If the proxy found with the PAC requires credentials, then use option `proxy_credentials` with username and password provided as an `Array`:
-
-```shell
-<%=cmd%> --proxy-credentials=@json:'["<%=ph :username%>","<%=ph :password%>"]' ...
-```
-
-```shell
-<%=cmd%> --proxy-credentials=@list::<%=ph(:username)%>:<%=ph(:password)%> ...
-```
+> [!NOTE]
+> Deprecated options, still accepted: `http_proxy` (URL with optional credentials) sets `url`, `username` and `password`, `fpac` sets `pac`, and `proxy_credentials` (`Array` of username and password) sets `username` and `password`.
 
 #### Proxy for Legacy Aspera HTTP/S Fallback
 
@@ -6513,6 +6506,8 @@ A plugin is, in a plugin folder (option `plugin_folder`, by default folder `plug
   - `auth`: `{type: :basic, username:, password:}`, or `{type: :oauth2, grant_method: :web, client_id:, ...}` (see `lib/aspera/oauth/client`).
     Parameters `path_authorize` and `path_token` are paths from `base_url`, or absolute URLs, when the token is created on another host than the authorization page.
     Parameter `token_field` is the field of the token in the answer (default `access_token`), or a dot-separated path of a nested field, e.g. `authed_user.access_token` for a Slack user token.
+  - `pace`: minimum seconds between the starts of two requests to the host of `base_url`, for all the clients of the process with a pace, e.g. for a site used with the session of a user: `Rest::Client.new(base_url:, pace: options.get_option(:pace))`, with an option `pace` of the plugin (`option :pace, allowed: Float, default: 1.0`).
+    HTTP 429 is retried by the client (see `retry_on_rate_limit` in [HTTP socket parameters](#http-socket-parameters)).
   - Raw body, e.g. binary, sent as is: `call(operation: 'PUT', body: <String or IO>, headers: {'Content-Type' => '<MIME_TYPE>'})`.
     An `IO` (e.g. `File.open(path, 'rb')`) is streamed from its current position, without loading the file in memory.
 - **Errors**: raise `Cli::BadArgument` (wrong argument or option) or `Cli::Error`.
@@ -8350,10 +8345,10 @@ For example:
 ### Error: "SSL_read: unexpected eof while reading"
 
 Newer OpenSSL libraries expect a clean SSL close.
-To deactivate this error, enable option `IGNORE_UNEXPECTED_EOF` for `ssl_options` in option `http_options`.
+To deactivate this error, enable option `IGNORE_UNEXPECTED_EOF` in key `ssl_options` of option `http`.
 
 ```shell
---http-options=@json:'{"ssl_options":["IGNORE_UNEXPECTED_EOF"]}'
+--http.ssl_options=@list:,IGNORE_UNEXPECTED_EOF
 ```
 
 ### Error: `ascp`: `/lib64/libc.so.6`: version `GLIBC_2.28` not found

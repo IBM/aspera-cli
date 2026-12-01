@@ -43,6 +43,7 @@ getpass
 getpwnam
 getservername
 gettime
+httpdate
 httpport
 iglob
 includer
