@@ -5,7 +5,7 @@
 
 # Unit tests for Aspera::Cli::Mailer: login methods of option `smtp`, OAuth token for `xoauth2`.
 # With a fake `Net::SMTP`, then with the real one, a local SMTP server and a local token endpoint.
-# cspell:ignore AEHLO
+# cspell:ignore AEHLO gsmtp
 
 require 'spec_helper'
 require_relative '../lib/aspera/cli/parser'
@@ -48,10 +48,12 @@ module Aspera
       let(:sent) { [] }
       # Passwords or tokens refused by the server
       let(:refused) { [] }
+      # Reply of the server when it refuses the login
+      let(:refusal_reply) { "535 5.7.3 Authentication unsuccessful\r\n" }
 
       before do
         # Methods of the fake objects run with the fake as `self`: the lists are given as local variables
-        start_list, sent_list, refused_list = starts, sent, refused
+        start_list, sent_list, refused_list, refusal = starts, sent, refused, refusal_reply
         allow(Net::SMTP).to(receive(:new)) do |_server, _port|
           session = Object.new
           session.define_singleton_method(:send_message) { |*args| sent_list.push(args) }
@@ -60,7 +62,7 @@ module Aspera
           smtp.define_singleton_method(:enable_tls) { nil }
           smtp.define_singleton_method(:start) do |*args, &block|
             start_list.push(args)
-            raise Net::SMTPAuthenticationError, '535 5.7.3 Authentication unsuccessful' if refused_list.include?(args[2])
+            raise Net::SMTPAuthenticationError, Net::SMTP::Response.parse(refusal) if refused_list.include?(args[2])
             block.call(session)
           end
           smtp
@@ -95,10 +97,21 @@ module Aspera
         expect(starts).to(eq([['example.com', sender, password, :plain]]))
       end
 
-      it 'does not retry when the password is refused' do
+      it 'does not retry when the password is refused, and reports an authentication error' do
         refused.push(password)
-        expect { send_email('server' => 'smtp.example.com', 'username' => sender, 'password' => password) }.to(raise_error(Net::SMTPAuthenticationError))
+        expect { send_email('server' => 'smtp.example.com', 'username' => sender, 'password' => password) }
+          .to(raise_error(AuthenticationError, 'SMTP server smtp.example.com refused the login of sender@example.com: 535 5.7.3 Authentication unsuccessful'))
         expect(starts.size).to(eq(1))
+      end
+
+      describe 'with a reply of several lines' do
+        let(:refusal_reply) { "535-5.7.8 Username and Password not accepted. For more information, go to\r\n535 5.7.8  https://support.google.com/mail/?p=BadCredentials - gsmtp\r\n" }
+
+        it 'reports all the lines of the reply' do
+          refused.push(password)
+          expect { send_email('server' => 'smtp.example.com', 'username' => sender, 'password' => password) }
+            .to(raise_error(AuthenticationError, /: 535 5.7.8 Username and Password not accepted. For more information, go to https:\S+BadCredentials - gsmtp\z/))
+        end
       end
 
       it 'logs in with the token of oauth, given with symbols, the sender in the cache id' do
@@ -129,7 +142,7 @@ module Aspera
         allow(OAuth::Factory.instance).to(receive(:create).and_return(token_creator))
         refused.push(*tokens)
         expect { send_email('server' => 'smtp.example.com', 'username' => sender, 'auth' => 'xoauth2', 'oauth' => oauth) }
-          .to(raise_error(Net::SMTPAuthenticationError))
+          .to(raise_error(AuthenticationError, /refused the login of sender@example.com: 535 5.7.3/))
         expect(starts.size).to(eq(2))
         expect(token_creator).to(have_received(:renew_token).once)
         expect(sent).to(be_empty)

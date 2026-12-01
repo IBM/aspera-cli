@@ -102,8 +102,9 @@ module Aspera
             smtp_session.send_message(msg_with_headers, values[:from_email], values[:to])
           end
         rescue Net::SMTPAuthenticationError => e
+          # Credentials refused by the server, not a bug: e.g. a revoked password, the exit code tells it
+          raise AuthenticationError, "SMTP server #{mail_conf[:server]} refused the login of #{mail_conf[:username]}: #{smtp_reply(e)}" if token_creator.nil? || token_renewed
           # The cached token may be refused before its expiry (e.g. revoked): one retry with a new token
-          raise if token_creator.nil? || token_renewed
           Log.log.debug { "SMTP authentication failed: #{e.message.strip}: new token" }
           start_options[2] = token_creator.renew_token
           token_renewed = true
@@ -113,6 +114,15 @@ module Aspera
       end
 
       private
+
+      # `Exception#message` of an error of `Net::SMTP` is the first line of the reply, e.g. without the help URL of Gmail on the next line.
+      # @param error [Net::SMTPError] Error of `Net::SMTP`
+      # @return [String] All the lines of the reply, on one line, reply code and enhanced status code once
+      def smtp_reply(error)
+        return error.message.strip if error.response.nil?
+        first, *others = error.response.string.lines.map(&:strip).reject(&:empty?)
+        [first.sub(/\A(\d{3})-/, '\1 '), *others.map { |line| line.sub(/\A\d{3}[- ](?:\d\.\d{1,3}\.\d{1,3} +)?/, '') }].join(' ')
+      end
 
       # @param mail_conf [Hash] Email server settings, see {#email_settings}, with key `oauth`
       # @return [OAuth::Base] Token creator of `oauth`, its cache id includes the sender `username`
