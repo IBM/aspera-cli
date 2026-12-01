@@ -28,6 +28,7 @@ endgroup
 ENODEV
 ENOTTY
 enummodule
+ESMTP
 ESRCH
 execjs
 exitstatus

@@ -3,16 +3,21 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-# Unit tests for Aspera::Cli::Mailer: login methods of option `smtp`, OAuth token for `xoauth2`. No SMTP server, no token end point.
+# Unit tests for Aspera::Cli::Mailer: login methods of option `smtp`, OAuth token for `xoauth2`.
+# With a fake `Net::SMTP`, then with the real one, a local SMTP server and a local token endpoint.
+# cspell:ignore AEHLO
 
 require 'spec_helper'
 require_relative '../lib/aspera/cli/parser'
 require_relative '../lib/aspera/cli/mailer'
 require_relative '../lib/aspera/schema/registry'
 require_relative '../lib/aspera/oauth/client/generic'
+require_relative 'oauth_token_endpoint_helper'
+require 'base64'
 require 'json'
 require 'net/smtp'
 require 'securerandom'
+require 'socket'
 
 module Aspera
   module Cli
@@ -151,6 +156,117 @@ module Aspera
         shown = JSON.generate(Secret::Hider.instance.hidden_copy(settings))
         expect(shown).to(include(client_id))
         expect(shown).not_to(include(client_secret))
+      end
+
+      describe 'with a local SMTP server and token endpoint' do
+        include_context('with a local OAuth token endpoint')
+
+        # Strings received by the SMTP server with `AUTH XOAUTH2`, decoded
+        attr_reader :smtp_logins
+        # Messages received by the SMTP server
+        attr_reader :smtp_messages
+        # Tokens that the SMTP server refuses, though issued by the token endpoint
+        attr_reader :revoked
+
+        before { allow(Net::SMTP).to(receive(:new).and_call_original) }
+
+        # SMTP server without TLS: `AUTH XOAUTH2` accepted for the sender with a token issued by the token endpoint, and not revoked
+        around do |example|
+          @smtp_logins = []
+          @smtp_messages = []
+          @revoked = []
+          server = TCPServer.new('127.0.0.1', 0)
+          thread = Thread.new do
+            loop do
+              connection = server.accept
+              begin
+                smtp_session(connection)
+              ensure
+                connection.close
+              end
+            end
+          rescue IOError
+            # Server closed: end of example
+          end
+          @smtp_port = server.addr[1]
+          example.run
+        ensure
+          server&.close
+          thread&.join
+        end
+
+        # @param io [TCPSocket] Connection of the client
+        def smtp_session(io)
+          reply = ->(line) { io.write("#{line}\r\n") }
+          reply.call('220 smtp.example.com ESMTP')
+          while (command = io.gets&.chomp)
+            case command
+            when /\AEHLO /
+              reply.call('250-smtp.example.com')
+              reply.call('250 AUTH LOGIN XOAUTH2')
+            when /\AAUTH XOAUTH2 (\S+)\z/
+              login = Base64.strict_decode64(Regexp.last_match(1))
+              smtp_logins.push(login)
+              user, auth = login.split("\x01").map { |field| field.split('=', 2).last }
+              token = auth.delete_prefix('Bearer ')
+              accepted = user.eql?(sender) && token_requests.any? { |request| request[:token].eql?(token) } && !revoked.include?(token)
+              reply.call(accepted ? '235 2.7.0 Authentication successful' : '535 5.7.3 Authentication unsuccessful')
+            when /\A(MAIL FROM|RCPT TO):/
+              reply.call('250 OK')
+            when 'DATA'
+              reply.call('354 End data with <CR><LF>.<CR><LF>')
+              message = +''
+              while (line = io.gets) && !line.eql?(".\r\n")
+                message << line
+              end
+              smtp_messages.push(message)
+              reply.call('250 OK')
+            when 'QUIT'
+              reply.call('221 Bye')
+              break
+            else
+              reply.call('502 Command not implemented')
+            end
+          end
+        end
+
+        # Send an email with `xoauth2` to the local SMTP server, token of the local token endpoint
+        def send_with_token
+          send_email(
+            'server'   => '127.0.0.1',
+            'port'     => @smtp_port,
+            'tls'      => false,
+            'username' => sender,
+            'auth'     => 'xoauth2',
+            'oauth'    => oauth.merge('base_url' => token_endpoint_url)
+          )
+        end
+
+        it 'sends with a token of the token endpoint, the client with HTTP Basic' do
+          send_with_token
+          expect(token_requests.size).to(eq(1))
+          expect(token_requests.first[:authorization]).to(eq("Basic #{Base64.strict_encode64("#{client_id}:#{client_secret}")}"))
+          expect(token_requests.first[:body]).to(eq('grant_type' => 'client_credentials', 'scope' => 'https://outlook.office365.com/.default'))
+          expect(smtp_logins).to(eq(["user=#{sender}\x01auth=Bearer #{token_requests.first[:token]}\x01\x01"]))
+          expect(smtp_messages.size).to(eq(1))
+          expect(smtp_messages.first).to(include('To recipient@example.com'))
+        end
+
+        it 'reuses the cached token for the next email' do
+          2.times { send_with_token }
+          expect(token_requests.size).to(eq(1))
+          expect(smtp_logins.size).to(eq(2))
+          expect(smtp_messages.size).to(eq(2))
+        end
+
+        it 'gets a new token when the cached one is refused, and logs in again' do
+          send_with_token
+          revoked.push(token_requests.first[:token])
+          send_with_token
+          expect(token_requests.size).to(eq(2))
+          expect(smtp_logins.map { |login| login[/Bearer ([^\x01]+)/, 1] }).to(eq([token_requests.first[:token], token_requests.first[:token], token_requests.last[:token]]))
+          expect(smtp_messages.size).to(eq(2))
+        end
       end
     end
   end
