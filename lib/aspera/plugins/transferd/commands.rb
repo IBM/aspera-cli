@@ -92,20 +92,30 @@ module Aspera
             end
           )
         end
-        command :info, description: 'Show information on a running daemon',
-          action: ->(**) { Cli::Result::SingleObject.new(daemon_client.info(daemon_params)) }
+        # Parameters first: they are checked (credentials, security level) before the gem `grpc` of the client is needed
+        command(
+          :info, description: 'Show information on a running daemon',
+          action: lambda do |**|
+            params = daemon_params
+            Cli::Result::SingleObject.new(daemon_client.info(params))
+          end
+        )
         command :transfers, description: 'Query the transfers of a running daemon'
         commands_under :transfers do
           command(
             :show, description: 'Show the status of a transfer (the daemon keeps it for some time after its end)',
             arguments: [{name: :transfer_id}],
-            action: ->(transfer_id:, **) { Cli::Result::SingleObject.new(daemon_client.transfer_status(transfer_id, daemon_params)) }
+            action: lambda do |transfer_id:, **|
+              params = daemon_params
+              Cli::Result::SingleObject.new(daemon_client.transfer_status(transfer_id, params))
+            end
           )
           command(
             :cancel, description: 'Stop a transfer',
             arguments: [{name: :transfer_id}],
             action: lambda do |transfer_id:, **|
-              daemon_client.transfer_cancel(transfer_id, daemon_params)
+              params = daemon_params
+              daemon_client.transfer_cancel(transfer_id, params)
               Cli::Result::Status.new("Transfer #{transfer_id} stopped")
             end
           )
