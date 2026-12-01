@@ -10,14 +10,20 @@ module Aspera
   module OAuth
     # Generic token creator
     class Generic < Base
+      # @param cache_ids [Array] Unique identifiers of the caller for the cache id, added to those of this creator
+      # @param base_params [Hash] Parameters of {Base}, e.g. `auth` of the token end point: with `type: :basic`, the client
+      #   authenticates with HTTP Basic (RFC 6749 2.3.1), its `username` is the client ID, unless `params` has `client_id`
       def initialize(
         grant_type:,
         response_type: nil,
         apikey: nil,
         receiver_client_ids: nil,
+        cache_ids: [],
         **base_params
       )
-        super(**base_params, cache_ids: [grant_type&.split(':')&.last, apikey, response_type])
+        Aspera.assert_type(cache_ids, Array) { 'cache ids' }
+        basic_client_id = base_params.dig(:auth, :username) if base_params.dig(:auth, :type).eql?(:basic) && base_params.dig(:params, :client_id).nil?
+        super(**base_params, cache_ids: [grant_type&.split(':')&.last, apikey, response_type, *cache_ids, Base.client_id_digest(basic_client_id)])
         @create_params = {
           grant_type: grant_type
         }
