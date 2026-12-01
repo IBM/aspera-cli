@@ -845,6 +845,49 @@ module Aspera
           expect(help).to(include('--str-opt=VALUE'))
         end
 
+        it 'lists one line per key of an option with a schema, with placeholder and description' do
+          opts = build_parser([])
+          opts.declare(:log, description: 'Logging options', schema: Schema::Registry::LOG_OPTIONS)
+          opts.declare(:lock, description: 'Lock', allowed: [Hash, String], shorthand: 'port', schema: Schema::Registry::LOCK_OPTIONS)
+          opts.declare(:ui, description: 'User interface', allowed: [Hash, String], shorthand: 'mode', schema: Schema::Registry::UI_OPTIONS)
+          lines = opts.help_text.lines.map { |line| line.rstrip.squeeze(' ') }
+          expect(lines).to(include(' --log=HASH Logging options'))
+          expect(lines).to(include(' --log.level=ENUM Minimum log level displayed'))
+          expect(lines).to(include(' --log.type=stderr|stdout|syslog Log output destination'))
+          expect(lines).to(include(' --log.secrets=yes|no Show passwords and secrets in logs'))
+          expect(lines).to(include(' --lock.port=INT Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it'))
+          expect(lines).to(include(' --ui.command=LIST Command that opens a URL, instead of the system default'))
+          # Title of the key, when its description starts with a list
+          expect(lines).to(include(' --ui.mode=ENUM Where URLs are opened and secrets are entered, terminal or browser'))
+          # Keys follow their option
+          expect(lines.index(' --log.level=ENUM Minimum log level displayed')).to(eq(lines.index(' --log=HASH Logging options') + 1))
+        end
+
+        it 'lists no key with help_depth 0, nor of an option without schema' do
+          opts = build_parser([])
+          opts.declare(:log, description: 'Logging options', schema: Schema::Registry::LOG_OPTIONS, help_depth: 0)
+          opts.declare(:query, description: 'Query', allowed: [Hash])
+          help = opts.help_text
+          expect(help).to(include('--log=HASH'))
+          expect(help).not_to(include('--log.'))
+          expect(help).not_to(include('--query.'))
+        end
+
+        it 'gives the keys with their allowed values or type, as the options' do
+          opts = build_parser([])
+          opts.declare(:lock, description: 'Lock', allowed: [Hash, String], shorthand: 'port', schema: Schema::Registry::LOCK_OPTIONS)
+          opts.declare(:log, description: 'Logging options', schema: Schema::Registry::LOG_OPTIONS)
+          keys = (opts.help_keys(:lock) + opts.help_keys(:log)).to_h { |key| [key[:name], key[:allowed]] }
+          expect(keys).to(eq({
+            '--lock.port'   => 'Integer',
+            '--lock.file'   => nil,
+            '--log.level'   => 'trace2|trace1|debug|info|warn|error|fatal|unknown',
+            '--log.type'    => 'stderr|stdout|syslog',
+            '--log.format'  => 'default|caller|standard',
+            '--log.secrets' => 'yes|true|no|false'
+          }))
+        end
+
         it 'does not list deprecated options, which are still accepted' do
           opts = build_parser(['--old-opt=1'])
           opts.declare(:new_opt, description: 'New option')

@@ -1760,6 +1760,10 @@ Exceptions and Special Cases:
   The special option `--` ends option parsing.
   All subsequent arguments, including those starting with `-`, are treated as positional arguments.
 - [**dot-path notation**](#dot-path-notation)
+- **Keys of an option of type `Hash`**
+
+  `-h` and `<%=cmd%> config options <PLUGIN>` list them below the option, one line each, e.g. `--out.query=VALUE`: the keys of the first level, not the keys of a variant (e.g. of an agent, for option `transfer`), and not the parameters of option `ts` (see [Transfer Specification](#transfer-specification)).
+  `--<OPTION>=help` displays all of them, with their type and description, e.g. `--ts=help`.
 - **Cumulative Hashes**
 
   When an option of type `Hash` is set, the value is deep-merged with any existing value.

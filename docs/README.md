@@ -1824,6 +1824,10 @@ Exceptions and Special Cases:
   The special option `--` ends option parsing.
   All subsequent arguments, including those starting with `-`, are treated as positional arguments.
 - [**dot-path notation**](#dot-path-notation)
+- **Keys of an option of type `Hash`**
+
+  `-h` and `ascli config options <PLUGIN>` list them below the option, one line each, e.g. `--out.query=VALUE`: the keys of the first level, not the keys of a variant (e.g. of an agent, for option `transfer`), and not the parameters of option `ts` (see [Transfer Specification](#transfer-specification)).
+  `--<OPTION>=help` displays all of them, with their type and description, e.g. `--ts=help`.
 - **Cumulative Hashes**
 
   When an option of type `Hash` is set, the value is deep-merged with any existing value.
@@ -6928,6 +6932,8 @@ COMMANDS
 
 OPTIONS
         Options begin with a '-' (minus), and value is provided on command line.
+        A key of an option of type HASH is set with --<option>.<key>=<value>, e.g. --out.query=<EXPRESSION>.
+        Its keys are shown with --<option>=help, and most of them are listed below the option.
         Special values are supported beginning with special prefix @pfx:, where pfx is one of:
         val, base64, csvt, date, env, file, uri, json, lines, list, none, path, re, ruby, s, secret, stdin, yaml, zlib, extend, preset, vault
         Durations: a number of seconds, or with units w, d, h, m, s, ms, us (e.g. 1h30m), or 1d 02:00:00
@@ -6949,66 +6955,140 @@ EXIT STATUS
         130  Interrupted by user (Ctrl-C)
 
 OPTIONS: global
-    --interactive=yes|no           Use interactive input of missing params
-    --ask-options=yes|no           Ask even optional options
-    --out=HASH                     Output rendering options (dot-notation: format, level, file, fields, select, query, table[.pivot], flat, secrets, colors, utf8, img)
-    --format=ENUM                  Output format (also: --out.format)
-    --fields=LIST                  Comma separated list of: fields, or ALL, or DEF (also: --out.fields)
-    --select=HASH                  Select only some items in lists: column, value (also: --out.select)
--h, --help                         Show this message
-    --show-config                  Display parameters used for the provided action
--v, --version                      Display version
-    --ui=HASH                      User interface (dot-notation: mode, web_auth, hidden_silent, command)
-    --invalid-characters=VALUE     Replacement character and invalid filename characters
-    --log-level=ENUM               Log level
-    --log-format=VALUE             Log formatter
-    --logger=stderr|stdout|syslog  Logging method
-    --log=HASH                     Logging options (dot-notation: level, type, format, secrets)
-    --security=HASH                Security restrictions (dot-notation: level, allowed_paths)
-    --lock=HASH                    Prevent dual execution of a command, e.g. in cron (dot-notation: port, file)
-    --once-only=yes|no             Process only new items (some commands)
-    --dry-run=yes|no               Do not perform changes, only show what would be done
-    --log-secrets=yes|no           Show passwords in logs
-    --temp=HASH                    Temporary files (dot-notation: folder, clean, expiry)
-    --pid-file=VALUE               Write process identifier to file, delete on exit
-    --parser=none|json|ruby|yaml   Default parser for structured parameters and options
-    --home=VALUE                   Home folder for tool
-    --config-file=VALUE            Path to YAML file with preset configuration (DEF: config.yaml in folder of option home, @none: no configuration file)
--N, --no-default                   Do not load the default presets (section default): global and of plugin
-    --secret=VALUE                 Secret for access keys
-    --vault=HASH                   Secret vault configuration
-    --vault-password=VALUE         Vault password
-    --progress-bar=yes|no          Display progress bar
-    --fpac=VALUE                   Proxy auto configuration script
-    --proxy-credentials=LIST       HTTP proxy credentials for fpac: user, password
-    --sql=VALUE                    SQL suffix appended to sqlite3 queries for admin subcommands (e.g. WHERE clause)
-    --ascp-logs=HASH               Ascp: log analysis (dot-notation: period, zero_bytes, mtu, resolve, thresholds, timezone, health_minutes, remote_max_size)
--P, --preset=VALUE                 Load the named option preset from current config file
-    --version-check-days=INT       Period in days to check new version (zero to disable)
-    --plugin-folder=LIST           Folders where to find additional plugins (DEF: folder plugins of the configuration folder)
-    --sdk-url=VALUE                Ascp: URL to get Aspera Transfer Executables
-    --locations-url=LIST           Ascp: URLs to get download locations of Aspera Transfer Daemon
-    --sdk-folder=VALUE             Ascp: Path to folder with ascp (or product with "product:")
-    --smtp=HASH                    SMTP email server configuration
-    --notify-to=VALUE              Email: Recipient for notification of transfers
-    --notify-template=VALUE        Email: ERB template for notification of transfers
-    --cache-tokens=yes|no          Save and reuse OAuth tokens
-    --expand-mounts=yes|no         Commands: list commands of sub-trees provided by another plugin
-    --insecure=yes|no              HTTP/S: Do not validate any certificate
-    --ignore-certificate=LIST      HTTP/S: Do not validate certificate for these URLs
-    --warn-insecure=yes|no         HTTP/S: Issue a warning if certificate is ignored
-    --cert-stores=LIST             HTTP/S: List of folder with trusted certificates
-    --http-options=HASH            HTTP/S connection parameters for REST calls (not `ascp` WSS)
-    --http-proxy=VALUE             HTTP/S: URL for proxy with optional credentials
-    --query=HASH                   Additional filter for for some commands (list/delete)
-    --bulk=yes|no                  Bulk operation (only some)
-    --bfail=yes|no                 Bulk operation error handling
-    --poll=HASH                    Repeat a read-only command (dot-notation: interval, max, timeout, until, show, errors)
-    --ts=HASH                      Override transfer spec values
-    --to-folder=VALUE              Destination folder for transferred files
-    --sources=VALUE                How list of transferred files is provided (@args,@ts,Array)
-    --src-type=list|pair           Type of file list
-    --transfer=HASH                Transfer agent type, or agent parameters with optional agent key
+    --interactive=yes|no                            Use interactive input of missing params
+    --ask-options=yes|no                            Ask even optional options
+    --out=HASH                                      Output rendering options
+      --out.format=ENUM                             Output format
+      --out.level=info|data|error                   Output verbosity level (which information to display)
+      --out.file=VALUE                              Destination file for results (use `-` for stdout)
+      --out.fields=VALUE                            Comma-separated list of fields to display, or a special value: `ALL` for all fields, `DEF` for default fields
+      --out.select=VALUE                            Select only matching items from a list: `Hash` of field/value, or Ruby lambda (`@ruby:`) returning `true` for items to keep
+      --out.query=VALUE                             JMESPath expression (or Ruby lambda) applied to the result, before `select` and `fields`
+      --out.table=HASH                              Terminal table rendering options
+      --out.flat=yes|no                             Display deep hash values as additional top-level keys
+      --out.secrets=yes|no                          Show secrets in command output
+      --out.colors=yes|no                           Use ANSI colors and styles in terminal output and logs
+      --out.utf8=yes|no                             Use Unicode characters in terminal output (e.g. table borders, check marks, hidden secrets), else ASCII replacements
+      --out.img=HASH                                Options for displaying images and thumbnails in the terminal
+    --format=ENUM                                   Output format (also: --out.format)
+    --fields=LIST                                   Comma separated list of: fields, or ALL, or DEF (also: --out.fields)
+    --select=HASH                                   Select only some items in lists: column, value (also: --out.select)
+-h, --help                                          Show this message
+    --show-config                                   Display parameters used for the provided action
+-v, --version                                       Display version
+    --ui=HASH                                       User interface
+      --ui.mode=ENUM                                Where URLs are opened and secrets are entered, terminal or browser
+      --ui.web_auth=port|paste                      How the result of a web login (`--auth=web`, SSO) is received
+      --ui.hidden_silent=yes|no                     Secrets typed or pasted on a terminal are read without any feedback (no echo, no mark), as `getpass`
+      --ui.command=LIST                             Command that opens a URL, instead of the system default
+    --invalid-characters=VALUE                      Replacement character and invalid filename characters
+    --log-level=ENUM                                Log level
+    --log-format=VALUE                              Log formatter
+    --logger=stderr|stdout|syslog                   Logging method
+    --log=HASH                                      Logging options
+      --log.level=ENUM                              Minimum log level displayed
+      --log.type=stderr|stdout|syslog               Log output destination
+      --log.format=default|caller|standard          Log line formatter
+      --log.secrets=yes|no                          Show passwords and secrets in logs
+    --security=HASH                                 Security restrictions
+      --security.level=low|medium|high              Restriction of the access to local resources
+      --security.allowed_paths=LIST                 With level `medium`: files and folders that `@file:` can read
+      --security.writable_paths=LIST                With levels `medium` and `high`: folders where files can be written (downloaded files, results of `config download`), none by default
+    --lock=HASH                                     Prevent dual execution of a command, e.g. in cron
+      --lock.port=INT                               Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it
+      --lock.file=VALUE                             File locked while the command runs (created if needed, not deleted): a second instance cannot lock it
+    --once-only=yes|no                              Process only new items (some commands)
+    --dry-run=yes|no                                Do not perform changes, only show what would be done
+    --log-secrets=yes|no                            Show passwords in logs
+    --temp=HASH                                     Temporary files
+      --temp.folder=VALUE                           Folder for temporary files, e.g. certificate for WSS transfers, logs of `transferd`
+      --temp.clean=yes|no                           Delete temporary files created by the command when it ends
+      --temp.expiry=VALUE                           Age after which file lists of `ascp` left by previous commands (e.g. interrupted) are deleted, when a command starts
+    --pid-file=VALUE                                Write process identifier to file, delete on exit
+    --parser=none|json|ruby|yaml                    Default parser for structured parameters and options
+    --home=VALUE                                    Home folder for tool
+    --config-file=VALUE                             Path to YAML file with preset configuration (DEF: config.yaml in folder of option home, @none: no configuration file)
+-N, --no-default                                    Do not load the default presets (section default): global and of plugin
+    --secret=VALUE                                  Secret for access keys
+    --vault=HASH                                    Secret vault configuration
+    --vault-password=VALUE                          Vault password
+    --progress-bar=yes|no                           Display progress bar
+    --fpac=VALUE                                    Proxy auto configuration script
+    --proxy-credentials=LIST                        HTTP proxy credentials for fpac: user, password
+    --sql=VALUE                                     SQL suffix appended to sqlite3 queries for admin subcommands (e.g. WHERE clause)
+    --ascp-logs=HASH                                Ascp: log analysis
+      --ascp-logs.period=INT                        Snapshot period, in minutes
+      --ascp-logs.zero_bytes=yes|no                 Include sessions without transferred bytes
+      --ascp-logs.mtu=INT                           MTU, when not found in logs
+      --ascp-logs.resolve=yes|no                    Resolve peer addresses to host names
+      --ascp-logs.timezone=VALUE                    Time zone of the log lines (`UTC` or `+HH:MM`), to read a log from another time zone
+      --ascp-logs.health_minutes=INT                Window in minutes to report transfer errors and low efficiency
+      --ascp-logs.remote_max_size=INT               Maximum total size in bytes of the log files read from a server (`server logs`)
+      --ascp-logs.thresholds=HASH                   Diagnostic thresholds
+-P, --preset=VALUE                                  Load the named option preset from current config file
+    --version-check-days=INT                        Period in days to check new version (zero to disable)
+    --plugin-folder=LIST                            Folders where to find additional plugins (DEF: folder plugins of the configuration folder)
+    --sdk-url=VALUE                                 Ascp: URL to get Aspera Transfer Executables
+    --locations-url=LIST                            Ascp: URLs to get download locations of Aspera Transfer Daemon
+    --sdk-folder=VALUE                              Ascp: Path to folder with ascp (or product with "product:")
+    --smtp=HASH                                     SMTP email server configuration
+      --smtp.server=VALUE                           SMTP server address
+      --smtp.tls=yes|no                             Enable `STARTTLS` (port 587)
+      --smtp.ssl=yes|no                             Enable `TLS/SSL` (port 465)
+      --smtp.port=INT                               Port for the SMTP service
+      --smtp.domain=VALUE                           Email domain of the user
+      --smtp.username=VALUE                         User to authenticate on the SMTP server
+      --smtp.password=VALUE                         Password for the above `username`
+      --smtp.auth=login|plain|cram_md5|xoauth2      Login method of `username` on the SMTP server: with `password`, or with an OAuth token for `xoauth2` (see `oauth`)
+      --smtp.oauth=HASH                             For `auth` `xoauth2`: parameters of the OAuth token creator
+      --smtp.from_email=VALUE                       Sender address (used in `From:` header and as reply-to)
+      --smtp.from_name=VALUE                        Display name of the sender
+    --notify-to=VALUE                               Email: Recipient for notification of transfers
+    --notify-template=VALUE                         Email: ERB template for notification of transfers
+    --cache-tokens=yes|no                           Save and reuse OAuth tokens
+    --expand-mounts=yes|no                          Commands: list commands of sub-trees provided by another plugin
+    --insecure=yes|no                               HTTP/S: Do not validate any certificate
+    --ignore-certificate=LIST                       HTTP/S: Do not validate certificate for these URLs
+    --warn-insecure=yes|no                          HTTP/S: Issue a warning if certificate is ignored
+    --cert-stores=LIST                              HTTP/S: List of folder with trusted certificates
+    --http-options=HASH                             HTTP/S connection parameters for REST calls (not `ascp` WSS)
+      --http-options.read_timeout=VALUE             Maximum time in seconds to wait for data to be read from the server
+      --http-options.write_timeout=VALUE            Maximum time in seconds to wait for data to be written to the server
+      --http-options.open_timeout=VALUE             Maximum time in seconds to wait for a connection to be established
+      --http-options.keep_alive_timeout=VALUE       Maximum time in seconds to keep an idle persistent connection open
+      --http-options.ssl_options=LIST               List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`)
+      --http-options.ca_file=VALUE                  File with the CA certificates that verify the certificate of the server (HTTPS)
+      --http-options.verify_mode=VALUE              OpenSSL verify mode of the server certificate, e.g. `none` to disable validation
+      --http-options.user_agent=VALUE               Value sent in the `User-Agent` HTTP request header
+      --http-options.download_partial_suffix=VALUE  File suffix appended to the target filename while a download is in progress, without folder separator
+      --http-options.retry_on_error=yes|no          Retry the request on any HTTP error response
+      --http-options.retry_on_timeout=yes|no        Retry the request on connection timeout
+      --http-options.retry_on_unavailable=yes|no    Retry the request on HTTP 503 Service Unavailable
+      --http-options.retry_max=INT                  Maximum number of retry attempts
+      --http-options.retry_sleep=VALUE              Delay in seconds between retry attempts
+      --http-options.token_cache_max_age=VALUE      Age after which a cached OAuth token is discarded, when the end of its validity is not known
+      --http-options.token_refresh_threshold=VALUE  Remaining token lifetime in seconds below which the token is proactively refreshed
+      --http-options.token_refresh_max_age=VALUE    Age in seconds (since it was obtained) above which the token is proactively refreshed, `0` for no limit
+      --http-options.jwt_accepted_offset_sec=VALUE  Tolerance of clock difference with the server: a generated JWT is valid since this duration in the past (`nbf`)
+      --http-options.jwt_expiry_offset_sec=VALUE    Validity of a generated JWT, used to request a token
+    --http-proxy=VALUE                              HTTP/S: URL for proxy with optional credentials
+    --query=HASH                                    Query parameters sent to the API by some commands (list/delete), not a filter of the output (see --out.query)
+    --bulk=yes|no                                   Bulk operation (only some)
+    --bfail=yes|no                                  Bulk operation error handling
+    --poll=HASH                                     Repeat a read-only command
+      --poll.interval=VALUE                         Time to wait after a run, before the next one
+      --poll.max=INT                                Maximum number of runs
+      --poll.timeout=VALUE                          Maximum time since the start of the first run
+      --poll.until=VALUE                            JMESPath expression: polling stops when it is true
+      --poll.show=change|each|last                  Which results are displayed
+      --poll.errors=fail|retry                      What an error of a run does (e.g. an API error, an entity not found yet)
+    --ts=HASH                                       Override transfer spec values (parameters: --ts=help, or the manual)
+    --to-folder=VALUE                               Destination folder for transferred files
+    --sources=VALUE                                 How list of transferred files is provided (@args,@ts,Array)
+    --src-type=list|pair                            Type of file list
+    --transfer=HASH                                 Transfer agent type, or agent parameters with optional agent key
+      --transfer.agent=VALUE                        Name of the transfer agent
+      --transfer.asynchronous=yes|no                Return after the start of the transfer, with the identifier of the job, instead of waiting for its end (see `config agents jobs`)
 
 PLUGINS
     alee            Aspera License Entitlement Engine

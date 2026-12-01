@@ -32,10 +32,11 @@ module Aspera
         # @param complete    [Symbol, nil]             Values proposed by shell completion, one of `Complete::KINDS`
         # @param security    [Symbol, nil]             Most restrictive security level at which the option is available (see `Security`)
         # @param sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret (default: `url`), see `Option::Value`
+        # @param help_depth  [Integer, nil]            For an option with a schema: levels of keys listed in help, one line each, `0`: none, `nil`: default, see `Option::Value#help_keys`
         # @param before      [Symbol, nil]             Option of a plugin class to place this one before, e.g. option of a module mounted on another plugin (see `Command::Registry#register_option`)
         def option(name, description: nil,
           short: nil, allowed: nil, default: nil,
-          on_set: nil, shorthand: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil, before: nil)
+          on_set: nil, shorthand: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil, help_depth: nil, before: nil)
           register_option_spec(
             Option.new(
               name:        name,
@@ -49,7 +50,8 @@ module Aspera
               schema:      schema,
               complete:    complete,
               security:    security,
-              sent_to:     sent_to
+              sent_to:     sent_to,
+              help_depth:  help_depth
             ),
             before: before
           )

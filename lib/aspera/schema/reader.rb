@@ -12,11 +12,26 @@ module Aspera
     class Reader
       # Keys of a schema node that provide properties
       PROPERTY_SOURCES = %w[properties allOf oneOf].freeze
-      private_constant :PROPERTY_SOURCES
+      # End of sentence in a description: a period, not of `e.g.` or `i.e.`, followed by a word not in lower case
+      REGEX_SENTENCE_END = /(?<!\be\.g|\bi\.e)\.\s+(?=[^a-z])/
+      private_constant :PROPERTY_SOURCES, :REGEX_SENTENCE_END
 
       attr_reader :current
 
       class << self
+        # @param text [String, nil] description, e.g. of a schema node
+        # @return [String, nil] first sentence of its first line, without final period, `nil` if empty
+        def first_sentence(text)
+          line = text.to_s.lines.first.to_s.strip.tr("\t", ' ').split(REGEX_SENTENCE_END).first.to_s.delete_suffix('.')
+          line.empty? ? nil : line
+        end
+
+        # @param node [Hash] schema node
+        # @return [String, nil] one line for help: its `title`, else the first sentence of its `description`
+        def summary(node)
+          first_sentence(node['title'] || node['description'])
+        end
+
         # Build a synthetic Reader from an OAS `parameters` array (entries with `in: query`).
         # Produces a JSON Schema object whose `properties` map each query param name to its schema,
         # with the OAS-level `description` and `required` merged in.

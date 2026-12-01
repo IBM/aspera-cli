@@ -58,12 +58,10 @@ module Aspera
       MODIFIERS_DECODING = %i[base64 csvt json lines list re ruby s yaml zlib].freeze
       # Modifiers whose value is not evaluated
       MODIFIERS_LITERAL = %i[val extend].freeze
-      # End of sentence in a description: a period, not of `e.g.` or `i.e.`, followed by a word not in lower case
-      REGEX_SENTENCE_END = /(?<!\be\.g|\bi\.e)\.\s+(?=[^a-z])/
       # Maximum length of a hint listing the keys of a structure
       HINT_MAX_LENGTH = 72
       private_constant :COMPLETION_SHELLS, :COMPLETION_FOLDER, :Completion, :Collecting, :Position, :REGEX_EXTEND_ARGS, :REGEX_MODIFIER,
-        :MARKER_MODIFIER, :MODIFIERS_DECODING, :MODIFIERS_LITERAL, :REGEX_SENTENCE_END, :HINT_MAX_LENGTH
+        :MARKER_MODIFIER, :MODIFIERS_DECODING, :MODIFIERS_LITERAL, :HINT_MAX_LENGTH
 
       # List words that can follow the given words, one per line.
       # When a value is expected but cannot be proposed, its type is listed (e.g. `<String>`), or `<file>` (or `<folder>`) for a local path.
@@ -580,10 +578,7 @@ module Aspera
 
       # @param text [String, nil] description
       # @return [String, nil] first sentence of first line, without final period, as displayed by the shell
-      def completion_description(text)
-        line = text.to_s.lines.first.to_s.strip.tr("\t", ' ').split(REGEX_SENTENCE_END).first.to_s.delete_suffix('.')
-        line.empty? ? nil : line
-      end
+      def completion_description(text) = Schema::Reader.first_sentence(text)
 
       # Display the completion script for the given shell.
       # Raw output, not formatted, so that it can be evaluated by the shell.

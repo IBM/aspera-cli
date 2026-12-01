@@ -175,8 +175,10 @@ module Aspera
       # @param complete      [Symbol, nil] values proposed by shell completion, one of `Complete::KINDS`
       # @param security      [Symbol, nil] most restrictive security level at which the option is available, see `Security`
       # @param sent_to       [Symbol, Array<Symbol>, false, nil] for a secret option: options with the URLs that receive the secret (default: `url`), see `Option::Value`
+      # @param help_depth    [Integer] for an option with a schema: levels of keys listed in help, one line each, `0`: none, see `Option::Value#help_keys`
       # @param block [Proc] Block to execute when option is found
-      def declare(option_symbol, description: nil, short: nil, allowed: nil, default: nil, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil, &block)
+      def declare(option_symbol, description: nil, short: nil, allowed: nil, default: nil, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil,
+        help_depth: Option::Value::DEFAULT_HELP_DEPTH, &block)
         Aspera.assert_type(option_symbol, Symbol)
         Aspera.assert(!@registry.declared?(option_symbol)) { "#{option_symbol} already declared" }
         if on_set && allowed.eql?(Option::Type::NONE)
@@ -202,7 +204,8 @@ module Aspera
             schema:      schema,
             complete:    complete,
             security:    security,
-            sent_to:     sent_to
+            sent_to:     sent_to,
+            help_depth:  help_depth
           ),
           short: short
         )
@@ -577,13 +580,45 @@ module Aspera
           short_part = opt.short ? "-#{opt.short}, " : '    '
           flag = "#{short_part}#{symbol_to_option(sym, option_display_value(opt))}"
           rows << [flag, opt.description]
+          help_keys(sym).each { |key| rows << ["      #{key[:name]}#{CommandLine::Option::VALUE_SEP}#{key[:value]}", key[:description]] }
         end
         table = Terminal::Table.new(rows: rows, style: {border: HELP_BORDER, padding_left: 0, padding_right: 2})
         banner.nil? ? table.to_s : "#{banner}\n#{table}"
       end
 
+      # Keys of the `Hash` value of an option listed in help, one line each, see `Option::Value#help_keys`
+      # @param option_symbol [Symbol] name of option
+      # @return [Array<Hash>] for each key:
+      #   `name`: option with dot path of key (e.g. `--out.query`),
+      #   `value`: placeholder of its value in help, as `option_display_value`,
+      #   `allowed`: allowed values or type, as `Option::Value#allowed_info`, `nil` for any `String`,
+      #   `description`: one line
+      def help_keys(option_symbol)
+        option_def(option_symbol).help_keys.map do |path, node|
+          types = Array(node['type']) - ['null']
+          type = KEY_TYPES[types.first] if types.one?
+          {
+            name:        "#{self.class.option_name_to_line(option_symbol)}#{DotContainer::SEPARATOR}#{path}",
+            value:       node['enum'] ? key_enum_display(node['enum']) : type&.first || 'VALUE',
+            allowed:     node['enum'] ? node['enum'].join('|') : type&.last,
+            description: Schema::Reader.summary(node).to_s
+          }
+        end
+      end
+
       # ======================================================
       private
+
+      # JSON type of a key of a `Hash` option (see `#help_keys`) => placeholder of its value in help, and allowed values or type.
+      # A `string`, or a value of several types (e.g. a duration: a number or a string), is any value: `VALUE`.
+      # `type` is a list for a nullable value, e.g. `[string, 'null']`.
+      KEY_TYPES = {
+        'boolean' => ['yes|no', BoolValue::ALL.join('|')],
+        'integer' => %w[INT Integer],
+        'number'  => %w[FLOAT Float],
+        'object'  => %w[HASH Hash],
+        'array'   => %w[LIST Array]
+      }.freeze
 
       # AsciiBorder with all visible characters removed - used by help_text
       HELP_BORDER = Terminal::Table::AsciiBorder.new.tap do |b|
@@ -678,6 +713,10 @@ module Aspera
           end
         end
       end
+
+      # @param values [Array] values of the `enum` of a key
+      # @return [String] placeholder of the value in help, as `option_display_value`
+      def key_enum_display(values) = values.length <= 4 ? values.join('|') : 'ENUM'
 
       # Apply a command line option token if its option is declared, else keep it for later.
       # @param tok [Option] option token

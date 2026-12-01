@@ -42,6 +42,7 @@ components:
       properties:
         mode:
           type: string
+          title: Where URLs are opened and secrets are entered, terminal or browser
           description: >-
             - `auto`: `browser` on Windows and macOS, or if env var `DISPLAY` is set, else `terminal`.
 
@@ -99,6 +100,7 @@ components:
       properties:
         level:
           type: string
+          title: Restriction of the access to local resources
           description: >-
             - `low`: no restriction.
 
@@ -361,6 +363,7 @@ components:
           type: object
           # Open: the keys are the parameters of the token creator of `grant_method`, they depend on it
           additionalProperties: true
+          title: 'For `auth` `xoauth2`: parameters of the OAuth token creator'
           description: >-
             For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`, `jwt`) and its parameters
             (e.g. `base_url`, `grant_type`, `auth`, `params` for `generic`, `payload`, `max_lifetime_sec` for `jwt`).
@@ -489,6 +492,7 @@ components:
             - type: string
             - type: number
               minimum: 0
+          title: Age after which a cached OAuth token is discarded, when the end of its validity is not known
           description: >-
             Age in seconds (since it was obtained) after which a cached OAuth token is discarded, when the end of its validity is not known:
             a refresh token whose lifetime is not given by the server, or a token without expiration.
@@ -898,6 +902,7 @@ components:
             Select only matching items from a list:
             `Hash` of field/value, or Ruby lambda (`@ruby:`) returning `true` for items to keep.
         query:
+          title: JMESPath expression (or Ruby lambda) applied to the result, before `select` and `fields`
           description: >-
             Filter and reshape an object or list result, before `select` and `fields`:
             JMESPath expression (https://jmespath.org), or Ruby lambda (`@ruby:`) called with the data and returning the new data.
@@ -963,6 +968,7 @@ components:
             With `max`, polling stops at the first limit reached.
         until:
           type: string
+          title: 'JMESPath expression: polling stops when it is true'
           description: >-
             JMESPath expression (https://jmespath.org) evaluated on the JSON view of the result data:
             after `--select` (for a list of objects), before `--fields` and `--out.query`.

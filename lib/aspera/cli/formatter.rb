@@ -39,12 +39,9 @@ module Aspera
       SINGLE_OBJECT_COLUMN_NAMES = %i[field value].freeze
       # Terminal: vertical separator for list of strings.
       STR_LST_SEP_VERT = "\n"
-      # Sub-options of option `out`, for help and errors
-      OUT_SUB_OPTIONS = 'format, level, file, fields, select, query, table[.pivot], flat, secrets, colors, utf8, img'
+      private_constant :FIELDS_LESS, :DISPLAY_FORMATS, :DISPLAY_LEVELS, :SINGLE_OBJECT_COLUMN_NAMES, :STR_LST_SEP_VERT
 
-      private_constant :FIELDS_LESS, :DISPLAY_FORMATS, :DISPLAY_LEVELS, :SINGLE_OBJECT_COLUMN_NAMES, :STR_LST_SEP_VERT, :OUT_SUB_OPTIONS
-
-      option :out,          description: "Output rendering options (dot-notation: #{OUT_SUB_OPTIONS})", schema: Schema::Registry::OUT_OPTIONS
+      option :out,          description: 'Output rendering options', schema: Schema::Registry::OUT_OPTIONS
       option :display,      description: 'Output only some information', allowed: DISPLAY_LEVELS, default: :data, deprecation: {last: '4.27.0', message: 'use --out.level'}
       option :format,       description: 'Output format (also: --out.format)', allowed: DISPLAY_FORMATS, default: :table
       option :output,       description: 'Destination for results', deprecation: {last: '4.27.0', message: 'use --out.file'}, complete: :file, security: :low
@@ -199,7 +196,7 @@ module Aspera
             when :colors
               @colors = v
               apply_colors
-            else Aspera.error_unexpected_value(k) { "out sub-option (#{OUT_SUB_OPTIONS})" }
+            else Aspera.error_unexpected_value(k) { 'out sub-option' }
             end
           end
           return

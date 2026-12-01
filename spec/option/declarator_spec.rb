@@ -48,6 +48,16 @@ RSpec.describe(Aspera::Cli::Option::Declarator) do
       expect(parser).to(have_received(:declare).with(:opt_b, hash_including(description: 'Option B', allowed: %i[one two])))
     end
 
+    it 'forwards help_depth, the default one when not given' do
+      parser = Aspera::Cli::Parser.new('test', [])
+      dummy_class.declare_options(parser)
+      expect(parser.option_def(:opt_a).help_depth).to(eq(Aspera::Cli::Option::Value::DEFAULT_HELP_DEPTH))
+      klass = Class.new { extend Aspera::Cli::Option::Declarator }
+      klass.option(:opt_h, description: 'Option H', allowed: [Hash], help_depth: 0)
+      klass.declare_options(parser)
+      expect(parser.option_def(:opt_h).help_depth).to(eq(0))
+    end
+
     it 'skips already declared options' do
       parser = instance_double(Aspera::Cli::Parser)
       allow(parser).to(receive(:option_declared?).with(:opt_a).and_return(true))

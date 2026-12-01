@@ -23,6 +23,8 @@ module Aspera
     class Option
       # Declared option: type, value, and where the value is stored.
       class Value
+        # Default levels of keys of a `Hash` option listed in help, see `#help_keys`
+        DEFAULT_HELP_DEPTH = 1
         # [Symbol] Name of option
         attr_reader :option
         # [Array<Class>, nil] List of allowed types, `nil` for no validation
@@ -40,6 +42,8 @@ module Aspera
         attr_reader :shorthand
         # [Symbol, nil] Values proposed by shell completion, one of `Complete::KINDS`
         attr_reader :complete
+        # [Integer] Levels of keys of the `Hash` value listed in help, from the schema, see `#help_keys`
+        attr_reader :help_depth
         # [Array] List of allowed values (Symbols and specific values)
         attr_accessor :values
         # [String] Help section group name (set by Option::Registry)
@@ -61,12 +65,13 @@ module Aspera
         # @param security [Symbol, nil] Most restrictive security level at which the option is available (e.g. `:low`: executes code), see `Security`
         # @param sent_to [Symbol, Array<Symbol>, false, nil] For a secret option (by name, see `Secret::Hider#secret?`): options with the URLs that receive the secret,
         #   `nil`: option `url`, `false`: none (sent to a fixed host, or used locally)
+        # @param help_depth [Integer] For an option with a schema: levels of keys listed in help (one line each), `0`: none, see `#help_keys`
         # `allowed`:
         # - `nil` No validation, so just a string
         # - `Class` The single allowed Class
         # - `Array<Class>` Multiple allowed classes
         # - `Array<Symbol>` List of allowed values
-        def initialize(option:, description: nil, allowed: Type::STRING, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil)
+        def initialize(option:, description: nil, allowed: Type::STRING, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil, help_depth: DEFAULT_HELP_DEPTH)
           Log.log.trace1 { "option: #{option}, allowed: #{allowed}" }
           @option = option
           @description = description
@@ -91,6 +96,8 @@ module Aspera
           @complete = complete
           Aspera.assert_values(security, Security::LEVELS + [nil]) { "#{@option}: security" }
           @security = security
+          Aspera.assert(help_depth.is_a?(Integer) && !help_depth.negative?) { "#{@option}: help_depth must be an Integer, 0 or more" }
+          @help_depth = help_depth
           @source = nil
           @value = nil
           Aspera.assert(on_set.nil? || on_set.respond_to?(:call)) { "#{@option}: on_set callback must respond to call" }
@@ -102,13 +109,19 @@ module Aspera
           apply_allowed(allowed) unless allowed.nil?
         end
 
-        # @return [String] description of the option: explicit one, or first line of schema description
+        # @return [String] description of the option: explicit one, or title of the schema, or first sentence of its description
         def description
           return @description unless @description.nil?
           return if @schema.nil?
-          schema_node = Schema::Registry.instance.reader(@schema).current
-          first_line = (schema_node['title'] || schema_node['description'].to_s).lines.first.to_s.strip
-          first_line.end_with?('.') ? first_line[0..-2] : first_line
+          Schema::Reader.summary(Schema::Registry.instance.reader(@schema).current)
+        end
+
+        # Keys of the `Hash` value listed in help, one line each: `properties` of the schema, down to `help_depth` levels.
+        # Keys of variants (`oneOf`) are not listed: they depend on the variant, e.g. on the agent for option `transfer`.
+        # @return [Array<Array(String, Hash)>] dot path of each key, and its schema
+        def help_keys
+          return [] if @schema.nil?
+          schema_keys(Schema::Registry.instance.reader(@schema), '', @help_depth)
         end
 
         # @return [String, nil] allowed values, or expected types when not plain `String`, e.g. `Hash|String`
@@ -259,6 +272,18 @@ module Aspera
           value.each do |key, given|
             next if given.nil? || declared.include?(key.to_s)
             Security.instance.check_level(additional['x-security'].to_sym, "option #{@option}.#{key}")
+          end
+        end
+
+        # @param reader [Schema::Reader] schema of an object
+        # @param prefix [String]         dot path of the object, with final dot, empty for the value of the option
+        # @param depth  [Integer]        levels of keys to list
+        # @return [Array<Array(String, Hash)>] dot path of each key, and its schema, followed by its own keys
+        def schema_keys(reader, prefix, depth)
+          return [] if depth.zero? || !reader.current['properties'].is_a?(Hash)
+          reader.current['properties'].each_key.flat_map do |name|
+            property = reader.dig('properties', name)
+            [["#{prefix}#{name}", property.current], *schema_keys(property, "#{prefix}#{name}.", depth - 1)]
           end
         end
 

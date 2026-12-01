@@ -88,7 +88,7 @@ module Aspera
         # Included by other plugins (Ats, Cos, Aoc) via `use_options Node`.
         option :validator,        description: 'Identifier of validator (optional for central)'
         option :asperabrowserurl, description: 'URL of Aspera Browser, web application to browse the node', default: 'https://laurent-martin.github.io/aspera-browser-react/'
-        option :node_api,         description: 'Gen4: use of the Node API (dot-notation: cache, standard_ports, accept_v4)', schema: API_OPTIONS, on_set: Api.method(:api_options=)
+        option :node_api,         description: 'Gen4: use of the Node API', schema: API_OPTIONS, on_set: Api.method(:api_options=)
         option :root_id,          description: 'Gen4: File id of top folder when using access key (override AK root id)'
         option :dynamic_key,      description: 'Private key PEM to use for dynamic key auth', on_set: Api.method(:use_dynamic_key=)
 

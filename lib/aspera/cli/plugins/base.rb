@@ -382,10 +382,10 @@ module Aspera
         # Used by node files find, and preview scan/events/trevents.
         FILTER_ARGS = [{name: :filter, type: [String, Regexp, Proc], description: 'File name filter: String (glob), Regexp, or Proc', mandatory: false, default: nil}].freeze
 
-        option :query, description: 'Additional filter for for some commands (list/delete)', allowed: [Hash, Array, NilClass]
+        option :query, description: 'Query parameters sent to the API by some commands (list/delete), not a filter of the output (see --out.query)', allowed: [Hash, Array, NilClass]
         option :bulk,  description: 'Bulk operation (only some)',                            allowed: Option::Type::BOOLEAN, default: false
         option :bfail, description: 'Bulk operation error handling',                         allowed: Option::Type::BOOLEAN, default: true
-        option :poll,  description: 'Repeat a read-only command (dot-notation: interval, max, timeout, until, show, errors)', schema: Schema::Registry::POLL_OPTIONS
+        option :poll,  description: 'Repeat a read-only command', schema: Schema::Registry::POLL_OPTIONS
 
         def initialize(context:)
           Aspera.assert_type(context, Context) { 'context' }

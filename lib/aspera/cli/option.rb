@@ -26,6 +26,7 @@ module Aspera
     # @!attribute complete    [Symbol, nil]          Values proposed by shell completion, one of `Complete::KINDS` (e.g. `:file`)
     # @!attribute security    [Symbol, nil]          Most restrictive security level at which the option is available (`:low`: executes code), see `Security`
     # @!attribute sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret, see `Option::Value`
+    # @!attribute help_depth  [Integer, nil]         For an option with a schema: levels of keys listed in help, `nil`: default, see `Option::Value#help_keys`
     Option = Struct.new(
       :name,
       :description,
@@ -39,6 +40,7 @@ module Aspera
       :complete,
       :security,
       :sent_to,
+      :help_depth,
       keyword_init: true
     ) do
       # Declare this option on a parser, resolving the `on_set` callback.
@@ -58,7 +60,8 @@ module Aspera
           schema:      schema,
           complete:    complete,
           security:    security,
-          sent_to:     sent_to
+          sent_to:     sent_to,
+          help_depth:  help_depth || Option::Value::DEFAULT_HELP_DEPTH
         )
       end
 

@@ -539,6 +539,8 @@ module Aspera
 
           OPTIONS
           #{t}Options begin with a '-' (minus), and value is provided on command line.
+          #{t}A key of an option of type HASH is set with --<option>.<key>=<value>, e.g. --out.query=<EXPRESSION>.
+          #{t}Its keys are shown with --<option>=help, and most of them are listed below the option.
           #{t}Special values are supported beginning with special prefix @pfx:, where pfx is one of:
           #{t}#{ExtendedValue.instance.modifiers.reject(&:empty?).join(', ')}
           #{t}Durations: a number of seconds, or with units w, d, h, m, s, ms, us (e.g. 1h30m), or 1d 02:00:00
@@ -564,7 +566,7 @@ module Aspera
         @context.options.declare(:show_config, description: 'Display parameters used for the provided action', allowed: Option::Type::NONE) { @option_show_config = true }
         @context.options.declare(:version, description: 'Display version', allowed: Option::Type::NONE, short: 'v') { @context.formatter.display_message(:data, Cli::VERSION); ::Process.exit(0) } # rubocop:disable Style/Semicolon
         @context.options.declare(
-          :ui, description: 'User interface (dot-notation: mode, web_auth, hidden_silent, command)',
+          :ui, description: 'User interface',
           allowed: [Hash, String], shorthand: 'mode', schema: Schema::Registry::UI_OPTIONS,
           on_set: method(:option_ui=)
         )
@@ -576,10 +578,10 @@ module Aspera
         @context.options.declare(:log_level, description: 'Log level', allowed: Log::LEVELS, default: Log.instance.level, on_set: Log.instance.method(:level=))
         @context.options.declare(:log_format, description: 'Log formatter', allowed: [Proc, Logger::Formatter, String], on_set: Log.instance.method(:formatter=))
         @context.options.declare(:logger, description: 'Logging method', allowed: Log::LOG_TYPES, on_set: Log.instance.method(:logger_type=))
-        @context.options.declare(:log, description: 'Logging options (dot-notation: level, type, format, secrets)', on_set: method(:option_log=), schema: Schema::Registry::LOG_OPTIONS)
-        @context.options.declare(:security, description: 'Security restrictions (dot-notation: level, allowed_paths)', on_set: Security.instance.method(:options=), schema: Schema::Registry::SECURITY_OPTIONS)
+        @context.options.declare(:log, description: 'Logging options', on_set: method(:option_log=), schema: Schema::Registry::LOG_OPTIONS)
+        @context.options.declare(:security, description: 'Security restrictions', on_set: Security.instance.method(:options=), schema: Schema::Registry::SECURITY_OPTIONS)
         @context.options.declare(
-          :lock, description: 'Prevent dual execution of a command, e.g. in cron (dot-notation: port, file)',
+          :lock, description: 'Prevent dual execution of a command, e.g. in cron',
           allowed: [Hash, String], shorthand: 'port', schema: Schema::Registry::LOCK_OPTIONS
         )
         @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER, deprecation: {last: '4.30.0', message: 'use --lock.port'})
@@ -587,7 +589,7 @@ module Aspera
         @context.options.declare(:dry_run, description: 'Do not perform changes, only show what would be done', allowed: Option::Type::BOOLEAN, default: false)
         @context.options.declare(:log_secrets, description: 'Show passwords in logs', allowed: Option::Type::BOOLEAN, default: Secret::Hider.instance.log_secrets, on_set: Secret::Hider.instance.method(:log_secrets=))
         @context.options.declare(
-          :temp, description: 'Temporary files (dot-notation: folder, clean, expiry)',
+          :temp, description: 'Temporary files',
           allowed: [Hash, String], shorthand: 'folder', schema: Schema::Registry::TEMP_OPTIONS,
           on_set: method(:option_temp=)
         )

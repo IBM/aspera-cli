@@ -70,4 +70,38 @@ RSpec.describe(Aspera::Cli::Option::Value) do
       expect { described_class.new(option: :username, sent_to: :url) }.to(raise_error(Aspera::AssertError, /username: sent_to is for a secret option/))
     end
   end
+
+  # Keys of a `Hash` option listed in help, one line each
+  describe '#help_keys' do
+    def key_paths(**)
+      described_class.new(option: :opt, **).help_keys.map(&:first)
+    end
+
+    it 'lists the keys of the schema, one level by default' do
+      expect(key_paths(schema: Aspera::Schema::Registry::LOG_OPTIONS)).to(eq(%w[level type format secrets]))
+      expect(key_paths(schema: Aspera::Schema::Registry::OUT_OPTIONS)).to(include('img'))
+      expect(key_paths(schema: Aspera::Schema::Registry::OUT_OPTIONS)).not_to(include('img.reserve'))
+    end
+
+    it 'gives the schema of each key, with $ref resolved' do
+      keys = described_class.new(option: :out, schema: Aspera::Schema::Registry::OUT_OPTIONS).help_keys.to_h
+      expect(keys['format']['enum']).to(include('json'))
+      expect(keys['img']['properties']).to(include('reserve'))
+    end
+
+    it 'lists the keys of keys down to help_depth levels, none with 0' do
+      expect(key_paths(schema: Aspera::Schema::Registry::OUT_OPTIONS, help_depth: 2)).to(include('img', 'img.reserve', 'table.pivot'))
+      expect(key_paths(schema: Aspera::Schema::Registry::LOG_OPTIONS, help_depth: 0)).to(eq([]))
+    end
+
+    it 'lists no key without schema, or of variants (oneOf)' do
+      expect(key_paths(allowed: [Hash])).to(eq([]))
+      expect(key_paths(schema: Aspera::Schema::Registry::VAULT_OPTIONS)).to(eq([]))
+    end
+
+    it 'refuses a help_depth that is not an Integer, 0 or more' do
+      expect { described_class.new(option: :opt, help_depth: -1) }.to(raise_error(Aspera::AssertError, /opt: help_depth must be an Integer, 0 or more/))
+      expect { described_class.new(option: :opt, help_depth: nil) }.to(raise_error(Aspera::AssertError, /help_depth/))
+    end
+  end
 end

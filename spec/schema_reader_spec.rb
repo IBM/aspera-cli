@@ -296,4 +296,30 @@ RSpec.describe(Aspera::Schema::Reader) do
       ]))
     end
   end
+
+  describe '.first_sentence' do
+    it 'gives the first sentence of the first line, without final period' do
+      expect(described_class.first_sentence("Output format.\nSecond line.")).to(eq('Output format'))
+      expect(described_class.first_sentence('Maximum time to wait for data. (Net::HTTP) A duration.')).to(eq('Maximum time to wait for data'))
+      expect(described_class.first_sentence('One sentence. Two sentences.')).to(eq('One sentence'))
+    end
+
+    it 'does not end a sentence at e.g. or i.e., nor before a lower case word' do
+      expect(described_class.first_sentence('Folder, e.g. certificate, i.e. Something. End.')).to(eq('Folder, e.g. certificate, i.e. Something'))
+      expect(described_class.first_sentence('Version 1.2 and v. two. End.')).to(eq('Version 1.2 and v. two'))
+    end
+
+    it 'is nil for an empty text' do
+      expect(described_class.first_sentence(nil)).to(be_nil)
+      expect(described_class.first_sentence('')).to(be_nil)
+    end
+  end
+
+  describe '.summary' do
+    it 'is the title, else the first sentence of the description' do
+      expect(described_class.summary({'title' => 'Short.', 'description' => "- `a`: list.\n- `b`."})).to(eq('Short'))
+      expect(described_class.summary({'description' => 'Long text. More.'})).to(eq('Long text'))
+      expect(described_class.summary({})).to(be_nil)
+    end
+  end
 end

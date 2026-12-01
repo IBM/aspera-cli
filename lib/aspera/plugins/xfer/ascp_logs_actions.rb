@@ -43,7 +43,7 @@ module Aspera
         # and add the class-level DSL methods of ClassMethods.
         class << self
           def included(base)
-            base.option(:ascp_logs, description: 'Ascp: log analysis (dot-notation: period, zero_bytes, mtu, resolve, thresholds, timezone, health_minutes, remote_max_size)', schema: OPTIONS_SCHEMA)
+            base.option(:ascp_logs, description: 'Ascp: log analysis', schema: OPTIONS_SCHEMA)
             base.extend(ClassMethods)
           end
         end

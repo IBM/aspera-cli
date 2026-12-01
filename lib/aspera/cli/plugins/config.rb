@@ -672,7 +672,7 @@ module Aspera
         def action_options(plugin_name:, **)
           # Instantiate the plugin so that it registers all its options in context.options
           Plugins::Factory.instance.create(plugin_name.to_sym, context: context)
-          rows = context.options.declared_options.map do |sym, opt|
+          rows = context.options.declared_options.flat_map do |sym, opt|
             row = {
               'option'      => "--#{sym.to_s.tr('_', '-')}",
               'description' => opt.description.to_s
@@ -680,7 +680,9 @@ module Aspera
             row['allowed']     = opt.allowed_info unless opt.allowed_info.nil?
             row['deprecated']  = opt.deprecation.last if opt.deprecation
             row['replacement'] = opt.deprecation.message if opt.deprecation
-            row
+            # Keys of a `Hash` option, as in help, not for a deprecated option
+            keys = opt.deprecation ? [] : context.options.help_keys(sym).map { |key| {'option' => key[:name], 'description' => key[:description], 'allowed' => key[:allowed]}.compact }
+            [row, *keys]
           end
           Result::ObjectList.new(rows, fields: %w[option description allowed deprecated replacement])
         end
