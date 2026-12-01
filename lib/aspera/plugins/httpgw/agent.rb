@@ -42,15 +42,21 @@ module Aspera
         # @param api_version       [String]  Version of the API of the gateway
         # @param upload_chunk_size [Integer] Size in bytes of each upload chunk
         # @param synchronous       [Boolean] Wait for acknowledgment after each message
+        # @param zip_required      [Boolean, nil] Transfer spec parameter `zip_required`, if not `nil`
+        # @param download_name     [String, nil]  Transfer spec parameter `download_name`, if not `nil`
         # @param base_options      [Hash]    base options (see `Base#initialize`)
         def initialize(
           url:               nil,
           api_version:       Api::API_V2,
           upload_chunk_size: 64_000,
           synchronous:       false,
+          zip_required:      nil,
+          download_name:     nil,
           **base_options
         )
           super(**base_options)
+          # Parameters of the transfer spec set by options of the agent
+          @spec_parameters = {'zip_required' => zip_required, 'download_name' => download_name}.compact
           if url.nil?
             Aspera.assert(!url_provider.nil?, type: ArgumentError) { 'missing keyword: :url' }
             Log.log.debug('retrieving HTTPGW URL from webapp')
@@ -77,6 +83,7 @@ module Aspera
           Aspera.assert(!@gw_api.nil?, 'GW URL must be set')
           Aspera.assert_type(transfer_spec['paths'], Array) { 'paths' }
           Aspera.assert_type(transfer_spec['token'], String, type: ParameterError) { 'only token based transfer is supported in GW' }
+          transfer_spec.merge!(@spec_parameters)
           Log.dump(:user_spec, transfer_spec)
           Aspera::Transfer::Spec.for_agent(transfer_spec, :httpgw)
           transfer_spec['authentication'] ||= 'token'

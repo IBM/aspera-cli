@@ -128,6 +128,8 @@ module Aspera
       # @return [Array<String>] the list of certificates (option `-i`) to use when token/ssh or wss are used
       def remote_certificates
         certificates_to_use = []
+        # Certificate authority given for Web Socket, read in any case (not used without Web Socket)
+        wss_cert_auth_path = @builder.read_param('wss_cert_auth_path')
         # use web socket secure for session ?
         if @builder.read_param('wss_enabled') && (@wss || !@job_spec.key?('fasp_port'))
           # by default use web socket session if available, unless removed by user
@@ -137,7 +139,8 @@ module Aspera
           @job_spec['ssh_port'] = @builder.read_param('wss_port')
           @job_spec.delete('fasp_port')
           @job_spec.delete('sshfp')
-          # set location for CA bundle to be the one of Ruby, see env var SSL_CERT_FILE / SSL_CERT_DIR
+          # Certificate authority of the transfer spec, else the CA bundle of Ruby, see env var SSL_CERT_FILE / SSL_CERT_DIR
+          certificates_to_use.push(wss_cert_auth_path) unless wss_cert_auth_path.nil?
           certificates_to_use.concat(@trusted_certs)
           # ignore cert for wss ?
           if @check_ignore_cb&.call(@job_spec['remote_host'], @job_spec['wss_port'])
@@ -196,6 +199,24 @@ module Aspera
           ssh_args.each { |arg| @builder.add_command_line_options("--ssh-arg=#{arg}") }
         end
 
+        # Include and exclude rules, in the order of the list: `ascp` applies the first that matches
+        if (filters = @builder.read_param('filters'))
+          Spec.filter_rules(filters).each { |kind, pattern| @builder.add_command_line_options(FILTER_OPTIONS.fetch(kind), pattern) }
+        end
+
+        # Proxy of the HTTP fallback: option and environment variables of its fields in the schema
+        if (fallback_proxy = @builder.read_param('http_fallback_proxy'))
+          Aspera.assert_type(fallback_proxy['url'], String, type: ParameterError) { 'http_fallback_proxy.url' }
+          Spec::SCHEMA.current['properties']['http_fallback_proxy']['properties'].each do |key, node|
+            next unless fallback_proxy.key?(key)
+            if node.key?('x-cli-envvar')
+              exec_spec.env[node['x-cli-envvar']] = fallback_proxy[key]
+            else
+              @builder.add_command_line_options(node['x-cli-option'], fallback_proxy[key])
+            end
+          end
+        end
+
         # One HTTP fallback port (`-t`): HTTPS port if the transfer is encrypted, as the Node API does
         http_port = @builder.read_param('http_fallback_port')
         https_port = @builder.read_param('https_fallback_port')
@@ -251,7 +272,9 @@ module Aspera
       FILE_LIST_OPTIONS = ['--file-list', '--file-pair-list'].freeze
       # Parameters given to `ascp4` only
       ASCP4_ONLY = %w[compression read_threads write_threads].freeze
-      private_constant :DELETE_EQUIV, :FILE_LIST_OPTIONS, :ASCP4_ONLY
+      # `ascp` option of each kind of rule of `filters`
+      FILTER_OPTIONS = {'include' => '-N', 'exclude' => '-E'}.freeze
+      private_constant :DELETE_EQUIV, :FILE_LIST_OPTIONS, :ASCP4_ONLY, :FILTER_OPTIONS
     end
   end
 end

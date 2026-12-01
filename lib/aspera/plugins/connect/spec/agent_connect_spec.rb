@@ -100,6 +100,18 @@ RSpec.describe(Aspera::Plugins::Connect::Agent) do
         expect(agent.start_transfer(tspec)).to(eq('x1'))
         expect(tspec).to(include('paths' => [{'source' => '/a'}, {'source' => '/b'}], 'authentication' => 'token'))
       end
+
+      it 'sets remote_hosts of the option of the agent, and gives filters as lists of patterns' do
+        agent = described_class.new(remote_hosts: %w[h1 h2])
+        tspec = {'direction' => 'receive', 'filters' => [{'exclude' => '*.tmp'}]}
+        agent.start_transfer(tspec)
+        expect(tspec).to(include('remote_hosts' => %w[h1 h2], 'exclude_patterns' => ['*.tmp']))
+        expect(tspec).not_to(have_key('filters'))
+      end
+
+      it 'refuses remote_hosts that is not a list of strings' do
+        expect { described_class.new(remote_hosts: [1]) }.to(raise_error(Aspera::ParameterError, /remote_hosts/))
+      end
     end
 
     describe '#wait_for_transfers_completion' do

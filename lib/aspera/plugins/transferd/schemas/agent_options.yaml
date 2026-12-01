@@ -29,3 +29,19 @@ properties:
     description: >-
       Path to the certificate authority file (PEM) that signed the certificate of an existing daemon (`start` is `false`)
       that has `tls` enabled in its configuration. A self-signed certificate is its own authority.
+  ascp_args:
+    type: array
+    description: >-
+      List of native `ascp` command-line options, sent in transfer spec parameter `extra_opts`.
+      One option per element, with its value attached: e.g. `-l100m`, `--policy=fair`, not `-l` then `100m`.
+      An option is given once: `transferd` keeps one value per option, and gives them in any order, before the options of the transfer spec.
+    items:
+      type: string
+    default: []
+    # Raw `ascp` arguments can start a local program (e.g. a system `ssh` helper): executing code, allowed at level `low` only
+    x-security: low
+  report_skipped_files:
+    type: boolean
+    description: >-
+      Sets transfer spec parameter `report_skipped_files`: the daemon reports the files that `ascp` skips (management option `-Ms`).
+      Not set: as in the transfer spec, else not reported.

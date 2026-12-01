@@ -156,7 +156,7 @@ Used directly, `ascp` is limited to sending and receiving files:
 - Choice of transfer agents: Direct, Node, Connect, HTTP Gateway, Transfer Daemon
 - Structured output (table, JSON, YAML, CSV) for scripting (see [Output](#output))
 
-All `ascp` options remain available, either through transfer spec parameters (listed with `config ascp spec`), or by passing `ascp` arguments directly when using the `direct` agent (via `ascp_args` in option `transfer`).
+All `ascp` options remain available, either through transfer spec parameters (listed with `config ascp spec`), or by passing `ascp` arguments directly when using the `direct` or `transferd` agent (via `ascp_args` in option `transfer`).
 
 Using `ascp` directly remains relevant when:
 
@@ -3002,7 +3002,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
 | Options `insecure`, `ignore_certificate`, `cert_stores`, `http_proxy`, and keys `ca_file`, `verify_mode`, `ssl_options` of option `http_options` | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
-| Transfer parameters `ascp_args` (agent `direct`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
+| Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
 At other levels, an option is refused when the client sets it (command line, or preset given as a `Hash`, for example `--preset=@json:...`), and a command is not listed by `config commands`.
 Values from the environment of the process (for example `ASCLI_HOME`) are not restricted: they are set by the one who starts the process, not by a client.
@@ -4786,7 +4786,11 @@ ascli --proxy-credentials=@list::<USERNAME>:<PASSWORD> ...
 
 #### Proxy for Legacy Aspera HTTP/S Fallback
 
-Only supported with the `direct` agent: To specify a proxy for legacy HTTP fallback, use `ascp` native option `-x` and `ascp_args`: `--transfer=@json:'{"ascp_args":["-x","<PROXY_URL>"]}'`.
+To specify a proxy for legacy HTTP fallback, use transfer spec parameter `http_fallback_proxy` (agents `direct` and `transferd`), with the address of the proxy without scheme:
+
+```shell
+--ts=@json:'{"http_fallback_proxy":{"url":"proxy.example.com:3128","username":"<USERNAME>","password":"<PASSWORD>"}}'
+```
 
 #### FASP proxy (forward) for transfers
 
@@ -5455,7 +5459,12 @@ So, for example:
 > `ascli` displays a warning when the `connect` agent is used.
 
 By specifying option: `--transfer=connect`, `ascli` will start transfers using the locally installed **IBM Aspera Connect Client**.
-There are no specific parameters for option `transfer`.
+
+Parameters provided in option `transfer` are:
+
+| Field | Type | Description |
+| ------------ | ------------- | -------------------------------------------------------------------------------- |
+| `remote_hosts` | `Array[String]` | Sets transfer spec parameter `remote_hosts`: addresses of the servers on which Connect starts the sessions of a multi-session transfer, in turn, instead of `remote_host`. Without `multi_session` in the transfer spec: one session per server. |
 
 #### Agent: Desktop Client
 
@@ -5502,11 +5511,13 @@ By specifying option: `--transfer=httpgw`, `ascli` will start transfers using th
 Parameters provided in option `transfer` are:
 
 | Field | Type | Description |
-| ----------------- | ------------ | ------------------------------------------- |
+| ----------------- | ------------ | -------------------------------------------------------------------------------- |
 | `api_version` | `Enum[String]` | Force use of a specific API version.<br/>Allowed values: `v1`, `v2`.<br/>Default: `v2`. |
+| `download_name` | `String` | Sets transfer spec parameter `download_name`: name of the downloaded `.zip` file, without extension. Not set: name of the first file, followed by the number of files if several. |
 | `synchronous` | `Bool` | Wait for acknowledgment after each message.<br/>Default: `false`. |
 | `upload_chunk_size` | `Integer` | Size in bytes of each upload chunk.<br/>Default: `64000`. |
 | `url` | `String` | URL of the HTTP Gateway.<br/>Required. |
+| `zip_required` | `Bool` | Sets transfer spec parameter `zip_required` of a download: `true`: the files are downloaded in a `.zip` file, even a single file. Not set: a `.zip` file for a folder or several files. |
 
 Example:
 
@@ -5527,9 +5538,11 @@ Set option `transfer` to `transferd`.
 Options for `transfer` are:
 
 | Field | Type | Description |
-| ------- | ------ | -------------------------------------------------------------------------------- |
+| -------------------- | ------------- | -------------------------------------------------------------------------------- |
 | `api_key` | `String` | API key of the daemon, sent in the metadata `api_key` of each call. For an existing daemon: required if it has `authentication` enabled in its configuration. For a daemon started by `ascli`: it is given `authentication` with this key, else with a random key if `stop` is `true`, else without authentication (warning): set it so that a daemon left running can be used only by the executions that know it. |
+| `ascp_args` | `Array[String]` | List of native `ascp` command-line options, sent in transfer spec parameter `extra_opts`. One option per element, with its value attached: e.g. `-l100m`, `--policy=fair`, not `-l` then `100m`. An option is given once: `transferd` keeps one value per option, and gives them in any order, before the options of the transfer spec.<br/>Default: `[]`. |
 | `ca_file` | `String` | Path to the certificate authority file (PEM) that signed the certificate of an existing daemon (`start` is `false`) that has `tls` enabled in its configuration. A self-signed certificate is its own authority. |
+| `report_skipped_files` | `Bool` | Sets transfer spec parameter `report_skipped_files`: the daemon reports the files that `ascp` skips (management option `-Ms`). Not set: as in the transfer spec, else not reported. |
 | `start` | `Bool` | Start a new daemon instance.<br/>Default: `true`. |
 | `stop` | `Bool` | Stop the daemon when `ascli` exits.<br/>Default: `true`. |
 | `url` | `String` | Address and port listened by the daemon (e.g. `:55002`). If port is `0`, the daemon listens on a random available port. If no address is given, `127.0.0.1` is used.<br/>Default: `:0`. |
@@ -5783,6 +5796,8 @@ Or an equivalent (using dotted expression):
 --transfer.ascp_args=@list:' -l 100m'
 ```
 
+With agent [`transferd`](#agent-transfer-daemon), `ascp_args` is sent in transfer spec parameter `extra_opts`: one option per element, with its value attached, and an option once (e.g. `["-l100m"]`, not `["-l","100m"]`).
+
 This is especially useful for `ascp` command line parameters not supported in the transfer spec.
 
 The use of a [**transfer-spec**](#transfer-specification) instead of `ascp` command line arguments has the following advantages:
@@ -5832,6 +5847,8 @@ The description gives the supported agents, if not all, and the corresponding `a
 Values are given in the form described here, whatever the agent: `ascli` converts them for an agent that reads another form (e.g. `resume_policy` for `transferd`).
 Parameters are also given with the names described here: `ascli` renames a parameter for an agent that reads another name, shown in the description (e.g. `overwrite` sent as `overwrite_policy` to `connect`).
 
+A parameter that only one agent reads, and that the user sets, is a parameter of that agent in option `transfer`, which `ascli` sets in the transfer spec sent to the agent: e.g. `ascp_args` of [`transferd`](#agent-transfer-daemon) (sent as `extra_opts`), `remote_hosts` of [`connect`](#agent-connect-client), `zip_required` of [`httpgw`](#agent-http-gateway).
+
 #### Transfer Specification Reference
 
 | ID | Name |
@@ -5849,7 +5866,7 @@ Parameters are also given with the names described here: `ascli` renames a param
 | `authentication` | `String` | Set to `token` for SSH bypass keys, else password asked if not provided.<br/>(C) |
 | `cipher` | `Enum[String]` | In transit encryption algorithms.<br/>Allowed values: `none`, `aes-128`, `aes-192`, `aes-256`, `aes-128-cfb`, `aes-192-cfb`, `aes-256-cfb`, `aes-128-gcm`, `aes-192-gcm`, `aes-256-gcm`.<br/>Default: `none`.<br/>(`-c (conversion){enum}`) |
 | `compression` | `String` | Compression method, e.g. `lz4` or `zlib` (`use_ascp4` only).<br/>(A, N)<br/>(special:`--compression={string}`) |
-| `content_protection` | `Enum[String]` | Enable client-side content protection (CSEAR, encryption-at-rest).<br/>For uploads, set to `encrypt` to transfer encrypted files and store them on the server with the extension `.aspera-env`. (`aspera.conf` parameter `transfer_encryption_content_protection_extension`). To download and decrypt encrypted files, set to `decrypt`<br/>`content_protection_password` must be specified if this option is set.<br/>Allowed values: `encrypt`, `decrypt`.<br/>(`--file-crypt={enum}`) |
+| `content_protection` | `Enum[String]` | Enable client-side content protection (CSEAR, encryption-at-rest).<br/>For uploads, set to `encrypt` to transfer encrypted files and store them on the server with the extension `.aspera-env`. (`aspera.conf` parameter `transfer_encryption_content_protection_extension`). To download and decrypt encrypted files, set to `decrypt`<br/>`content_protection_password` must be specified if this option is set.<br/>Agents `transferd` and `desktop` do not read it: when `content_protection_password` is set, they encrypt the files they send and decrypt the files they receive.<br/>Allowed values: `encrypt`, `decrypt`.<br/>(A, C, N)<br/>(`--file-crypt={enum}`) |
 | `content_protection_password` | `String` | Password for encryption/decryption of transferred assets.<br/>(sent as `content_protection_passphrase` to C)<br/>(env:`ASPERA_SCP_FILEPASS`) |
 | `cookie` | `String` | Metadata for transfer specified by application.<br/>(env:`ASPERA_SCP_COOKIE`) |
 | `create_dir` | `Bool` | Create target directory if it doesn't already exist.<br/>If **all** the following conditions are met, then the `destination_root` specifies a filename instead of destination folder:<br/>- `create_dir` is `false`<br/>- A single source file is given on **command line**<br/>- The target folder specified by `destination_root` does not exist<br/>In all other cases, `destination_root` specifies a folder, and it is created if it does not already exist. I.e. if **any** of those conditions is met:<br/>- `create_dir` is `true`<br/>- Multiple source files are provided<br/>- List of source files are provided in a file (list or pair), default for Node API and `ascli`.<br/>- The target folder exists<br/>(`-d`) |
@@ -5865,8 +5882,13 @@ Parameters are also given with the names described here: `ascli` renames a param
 | `fasp_port` | `Integer` | Specifies fasp (UDP) port.<br/>Default: `33001`.<br/>(`-O {integer}`) |
 | `fasp_proxy` | `Hash` | Proxy for communications between the remote server and the (local) client.<br/>(D, H, T) |
 | `file_checksum` | `Enum[String]` | Enable checksum reporting for transferred files by specifying the hash to use.<br/>Allowed values: `sha-512`, `sha-384`, `sha-256`, `sha1`, `md5`, `none`.<br/>Default: `none`.<br/>(A, D, N, T)<br/>(`--file-checksum={enum}`) |
+| `filters` | `Array[Hash]` | Rules that include or exclude source files and folders, applied in the order of the list: the first rule that matches a file or folder decides, and a file or folder that matches no rule is included. A rule has one key, `include` or `exclude`, whose value is a pattern (`ascp` options `-N` and `-E`). e.g. `[{"exclude":"*.tmp"}]`<br/>Agent `transferd` applies the `include` rules before the `exclude` rules, and agent `connect` the `exclude` rules before the `include` rules (sent as `exclude_patterns` and `include_patterns`): a list in another order is refused with these agents.<br/>(A, C, N, T) |
 | `http_fallback` | `Enum[Bool, String]` | When `true`, attempts to perform an HTTP transfer if a FASP transfer cannot be performed. `force`: only with agent `direct`.<br/>Allowed values: `true`, `false`, `force`.<br/>(values sent to C, D, H, N, T: `force` as `true`)<br/>(`-y (conversion){enum}`) |
 | `http_fallback_port` | `Integer` | Specifies HTTP port when no cipher is used.<br/>(special:`-t {integer}`) |
+| `http_fallback_proxy` | `Hash` | HTTP proxy for HTTP fallback.<br/>(A, T) |
+| `http_fallback_proxy.password` | `String` | Password to authenticate with the proxy.<br/>(A, T)<br/>(special:env:`ASPERA_SCP_PROXY_AUTH_PASSWORD`) |
+| `http_fallback_proxy.url` | `String` | Address of the proxy, `host` or `host:port` (default port 80), without scheme.<br/>Required.<br/>(A, T)<br/>(special:`-x {string}`) |
+| `http_fallback_proxy.username` | `String` | User name to authenticate with the proxy.<br/>(A, T)<br/>(special:env:`ASPERA_SCP_PROXY_AUTH_USER`) |
 | `https_fallback_port` | `Integer` | Specifies HTTPS port when cipher is used. Agent `direct`: used instead of `http_fallback_port` unless `cipher` is `none`.<br/>(A, N, T)<br/>(special:`-t {integer}`) |
 | `icos` | `Hash` | Configuration parameters for IBM Cloud Object Storage (ICOS).<br/>(T) |
 | `keepalive` | `Bool` | The session is running in persistent session mode.<br/>(A)<br/>(`--keepalive`) |
@@ -5899,6 +5921,7 @@ Parameters are also given with the names described here: `ascli` renames a param
 | `proxy` | `String` | Specify the address of the Aspera high-speed proxy server.<br/>`dnat(s)://[user[:password]@]server:port`<br/>Default ports for DNAT and DNATS protocols are 9091 and 9092.<br/>Password, if specified here, overrides the value of environment variable `ASPERA_PROXY_PASS`.<br/>(A, N, T)<br/>(`--proxy={string}`) |
 | `rate_policy` | `Enum[String]` | The transfer rate policy to use when sharing bandwidth. Allowable values:<br/>- `high` : When sharing bandwidth, transfer at twice the rate of a transfer using a fair policy.<br/>- `fair` : (Default) Share bandwidth equally with other traffic.<br/>- `low` : Use only unused bandwidth.<br/>- `fixed` : Transfer at the target rate, regardless of the actual network capacity. Do not share bandwidth. Aspera recommends that you do not use this setting except under special circumstances,  otherwise the destination storage can be damaged.<br/>Allowed values: `low`, `fair`, `high`, `fixed`.<br/>(`--policy={enum}`) |
 | `rate_policy_allowed` | `Enum[String]` | Specifies most aggressive rate policy that is allowed. Returned by node API.<br/>Allowed values: `low`, `fair`, `high`, `fixed`.<br/>(C) |
+| `read_block_size` | `Integer` | Size, in bytes, of the blocks read from the source files.<br/>(A, C, N, T)<br/>(sent as `read_size` to C)<br/>(`-g {integer}`) |
 | `read_threads` | `Integer` | Number of threads that read the source files (`use_ascp4` only).<br/>(A, N)<br/>(special:`--read-threads={integer}`) |
 | `remote_access_key` | `String` | The access key ID of the access key that was used to construct the bearer token that is used to authenticate to the remote node.<br/>(D, H, N, T) |
 | `remote_host` | `String` | IP or fully qualified domain name (FQDN) of the remote server.<br/>Required.<br/>(`--host={string}`) |
@@ -5932,8 +5955,11 @@ Parameters are also given with the names described here: `ascli` renames a param
 | `title` | `String` | Title of the transfer.<br/>(C, D, H, N, T) |
 | `token` | `String` | Authorization token. Type is Bearer, Basic or ATM.<br/>(env:`ASPERA_SCP_TOKEN`) |
 | `use_ascp4` | `Bool` | Specify version of protocol. `ascp4` will be deprecated.<br/>Default: `false`.<br/>(A, N) |
+| `use_ipv6` | `Bool` | Use IPv6.<br/>(A, C)<br/>(`-6`) |
 | `use_system_ssh` | `Bool` | Use an external `ssh` program instead of the built-in `libssh2` implementation to establish the connection to the remote host. The desired `ssh` program must be in the environment's `PATH`.<br/>To enable debugging of the `ssh` process, supply `-DD` and `--ssh-arg=-vv` arguments to `ascp`.<br/>(A, T)<br/>(`-SSH`) |
+| `write_block_size` | `Integer` | Size, in bytes, of the blocks written to the destination files.<br/>(A, C, N, T)<br/>(sent as `write_size` to C)<br/>(`-G {integer}`) |
 | `write_threads` | `Integer` | Number of threads that write the destination files (`use_ascp4` only).<br/>(A, N)<br/>(special:`--write-threads={integer}`) |
+| `wss_cert_auth_path` | `String` | Path of the file of the certificate authority (PEM) that verifies the certificate of the Web Socket service. Agent `direct`: by default, the certificate stores of option `cert_stores`.<br/>(A, N, T)<br/>(special:`-i {string}`) |
 | `wss_enabled` | `Bool` | Server has Web Socket service enabled. `transferd` accepts it, but does not connect with Web Socket.<br/>(A, C, N)<br/>(special:`--ws-connect`) |
 | `wss_port` | `Integer` | TCP port used for Web Socket service feed.<br/>(A, C, N) |
 | `xfer_max_retries` | `Integer` | Maximum number of retries, for node API initiated transfers. Shall not exceed `aspera.conf` parameter `transfer_manager_max_retries` (default 3).<br/>(N) |
@@ -6182,6 +6208,12 @@ Example: parameter to download a Faspex package and decrypt on the fly
 
 ```shell
 --ts=@json:'{"precalculate_job_size":true}'
+```
+
+- Exclude the files `*.tmp`, except `keep.tmp` (the first rule that matches decides):
+
+```shell
+--ts=@json:'{"filters":[{"include":"keep.tmp"},{"exclude":"*.tmp"}]}'
 ```
 
 ### Transfer progress bar
@@ -13424,7 +13456,7 @@ Useful `ascp` features are available as arguments (see the `ascp` manual):
 > Usual native `ascp` arguments are available as standard [**transfer-spec**](#transfer-specification) parameters, but not special or advanced options.
 
 > [!TIP]
-> Only for the [`direct`](#agent-direct) transfer agent (not others, like connect or node), native `ascp` arguments can be provided with parameter `ascp_args` of option `transfer`.
+> Only for the [`direct`](#agent-direct) and [`transferd`](#agent-transfer-daemon) transfer agents (not others, like connect or node), native `ascp` arguments can be provided with parameter `ascp_args` of option `transfer`.
 
 ##### Server side and configuration
 

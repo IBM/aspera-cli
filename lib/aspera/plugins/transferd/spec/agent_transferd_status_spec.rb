@@ -253,4 +253,52 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       end
     end
   end
+
+  describe '.extra_opts' do
+    let(:agent_class) { Aspera::Plugins::Transferd::Agent }
+
+    it 'gives the name and value of each option' do
+      expect(agent_class.extra_opts(['-l100m', '--policy=fair', '-DD', '--src-base=/a=b'])).to(eq([
+        {'key' => '-l100m', 'value' => ''},
+        {'key' => '--policy', 'value' => 'fair'},
+        {'key' => '-DD', 'value' => ''},
+        {'key' => '--src-base', 'value' => '/a=b'}
+      ]))
+    end
+
+    it 'refuses a value separate from its option, an empty value, an option given twice' do
+      expect { agent_class.extra_opts(['-l', '100m']) }.to(raise_error(Aspera::ParameterError, /one option per element/))
+      expect { agent_class.extra_opts(['--partial-file-suffix=']) }.to(raise_error(Aspera::ParameterError, /empty value/))
+      expect { agent_class.extra_opts(['--policy=fair', '--policy=low']) }.to(raise_error(Aspera::ParameterError, /once: --policy/))
+      expect { agent_class.extra_opts([1]) }.to(raise_error(Aspera::ParameterError, /ascp_args/))
+    end
+  end
+
+  describe '#start_transfer' do
+    # @return [Hash] Transfer spec sent to the daemon by an agent with the given options (daemon not started)
+    def sent_spec(transfer_spec, **options)
+      agent = Aspera::Plugins::Transferd::Agent.allocate
+      agent.instance_variable_set(:@spec_parameters, options)
+      sent = nil
+      client = instance_double(Transferd::Api::TransferService::Stub)
+      allow(client).to(receive(:start_transfer)) do |request|
+        sent = JSON.parse(request.transferSpec)
+        raise StandardError, 'stop here'
+      end
+      agent.instance_variable_set(:@transfer_client, client)
+      expect { agent.start_transfer(transfer_spec) }.to(raise_error(StandardError, 'stop here'))
+      sent
+    end
+
+    it 'sends the parameters of the options of the agent in the transfer spec' do
+      spec = sent_spec({'direction' => 'send'}, 'extra_opts' => [{'key' => '-l100m', 'value' => ''}], 'report_skipped_files' => true)
+      expect(spec).to(include('extra_opts' => [{'key' => '-l100m', 'value' => ''}], 'report_skipped_files' => true))
+    end
+
+    it 'refuses filters with an exclude rule before an include rule' do
+      agent = Aspera::Plugins::Transferd::Agent.allocate
+      agent.instance_variable_set(:@spec_parameters, {})
+      expect { agent.start_transfer({'filters' => [{'exclude' => 'a'}, {'include' => 'b'}]}) }.to(raise_error(Aspera::ParameterError, /transferd/))
+    end
+  end
 end

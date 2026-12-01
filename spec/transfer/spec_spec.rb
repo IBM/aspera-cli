@@ -110,6 +110,73 @@ module Aspera
         end
       end
 
+      describe '.filter_rules' do
+        it 'gives the kind and pattern of each rule, in the order of the list' do
+          expect(described_class.filter_rules([{'include' => '*.txt'}, {'exclude' => '*'}, {'include' => 'a'}])).to(eq([%w[include *.txt], %w[exclude *], %w[include a]]))
+        end
+
+        it 'refuses a rule that is not one key include or exclude with a string' do
+          [{'include' => 'a', 'exclude' => 'b'}, {}, {'match' => 'a'}, {'include' => 1}, 'a'].each do |rule|
+            expect { described_class.filter_rules([rule]) }.to(raise_error(ParameterError, /filters/), rule.inspect)
+          end
+          expect { described_class.filter_rules({'include' => 'a'}) }.to(raise_error(ParameterError, /filters/))
+        end
+      end
+
+      describe '.for_agent with filters' do
+        it 'gives filters as is to the Node API, in any order' do
+          ts = {'filters' => [{'exclude' => 'a'}, {'include' => 'b'}, {'exclude' => 'c'}]}
+          described_class.for_agent(ts, :node)
+          expect(ts).to(eq({'filters' => [{'exclude' => 'a'}, {'include' => 'b'}, {'exclude' => 'c'}]}))
+        end
+
+        it 'gives filters as is to transferd, with include rules first' do
+          ts = {'filters' => [{'include' => 'a'}, {'include' => 'b'}, {'exclude' => 'c'}]}
+          described_class.for_agent(ts, :transferd)
+          expect(ts).to(eq({'filters' => [{'include' => 'a'}, {'include' => 'b'}, {'exclude' => 'c'}]}))
+        end
+
+        it 'refuses for transferd an exclude rule before an include rule' do
+          expect { described_class.for_agent({'filters' => [{'exclude' => 'a'}, {'include' => 'b'}]}, :transferd) }
+            .to(raise_error(ParameterError, /transferd applies the include rules before the exclude rules/))
+        end
+
+        it 'checks the order of filters of the Node API emulator, for transferd' do
+          expect { described_class.for_agent({'filters' => [{'exclude' => 'a'}, {'include' => 'b'}]}, :transferd, from: :node) }
+            .to(raise_error(ParameterError, /transferd/))
+        end
+
+        it 'gives Connect lists of patterns, with exclude rules first' do
+          ts = {'filters' => [{'exclude' => 'a'}, {'include' => 'b'}, {'include' => 'c'}]}
+          described_class.for_agent(ts, :connect)
+          expect(ts).to(eq({'exclude_patterns' => ['a'], 'include_patterns' => %w[b c]}))
+          ts = {'filters' => [{'exclude' => 'a'}]}
+          described_class.for_agent(ts, :connect)
+          expect(ts).to(eq({'exclude_patterns' => ['a']}))
+        end
+
+        it 'refuses for Connect an include rule before an exclude rule' do
+          expect { described_class.for_agent({'filters' => [{'include' => 'a'}, {'exclude' => 'b'}]}, :connect) }
+            .to(raise_error(ParameterError, /connect applies the exclude rules before the include rules/))
+        end
+
+        it 'renames read_block_size and write_block_size for Connect' do
+          ts = {'read_block_size' => 1024, 'write_block_size' => 2048}
+          described_class.for_agent(ts, :connect)
+          expect(ts).to(eq({'read_size' => 1024, 'write_size' => 2048}))
+        end
+      end
+
+      describe 'schema of filters' do
+        it 'accepts a list of rules with one key, include or exclude' do
+          errors = ->(value) { Schema::Validator.instance.errors({'filters' => value}, Schema::Registry::TRANSFER_SPEC, partial: true) }
+          expect(errors.call([{'include' => '*.txt'}, {'exclude' => '*'}])).to(be_empty)
+          [[{'include' => 'a', 'exclude' => 'b'}], [{}], [{'match' => 'a'}], [{'include' => 1}], ['a'], {'include' => 'a'}].each do |value|
+            expect(errors.call(value)).not_to(be_empty, value.inspect)
+          end
+        end
+      end
+
       describe 'schema of http_fallback' do
         it 'accepts true, false and force only' do
           errors = ->(value) { Schema::Validator.instance.errors({'http_fallback' => value}, Schema::Registry::TRANSFER_SPEC, partial: true) }

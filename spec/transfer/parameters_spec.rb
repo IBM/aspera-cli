@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../../lib/aspera/transfer/parameters'
+require 'securerandom'
 require 'bundler/setup'
 
 module Aspera
@@ -66,6 +67,68 @@ module Aspera
 
         it 'refuses a value other than true, false and force' do
           expect { ascp_args(http_fallback: '1') }.to(raise_error(ParameterError, /http_fallback/))
+        end
+      end
+
+      describe 'filters' do
+        it 'gives -N and -E in the order of the list' do
+          expect(Log.log).not_to(receive(:warn))
+          args = ascp_args(filters: [{'include' => '*.txt'}, {'exclude' => '*'}, {'include' => 'b'}])
+          options = %w[-N -E]
+          expect(args.each_index.select { |i| options.include?(args[i]) }.map { |i| args[i, 2] }).to(eq([%w[-N *.txt], %w[-E *], %w[-N b]]))
+          # before the source and destination arguments
+          expect(args.index('-N')).to(be < args.index('a'))
+        end
+
+        it 'refuses a rule that is not one key include or exclude' do
+          expect { ascp_args(filters: [{'match' => 'a'}]) }.to(raise_error(ParameterError, /filters/))
+        end
+      end
+
+      describe 'read_block_size, write_block_size, use_ipv6' do
+        it 'give -g, -G, -6' do
+          expect(Log.log).not_to(receive(:warn))
+          args = ascp_args(read_block_size: 1_048_576, write_block_size: 2_097_152, use_ipv6: true)
+          expect(args.each_cons(2).to_a).to(include(['-g', '1048576'], ['-G', '2097152']))
+          expect(args).to(include('-6'))
+          expect(ascp_args(use_ipv6: false)).not_to(include('-6'))
+        end
+      end
+
+      describe 'http_fallback_proxy' do
+        it 'gives -x, and the credentials in environment' do
+          expect(Log.log).not_to(receive(:warn))
+          proxy_password = SecureRandom.hex(8)
+          exec_spec = described_class.new(job_spec.merge('http_fallback_proxy' => {'url' => 'proxy.example.com:3128', 'username' => 'pu', 'password' => proxy_password}), file_list: false).ascp_args
+          expect(exec_spec.args.each_cons(2).to_a).to(include(['-x', 'proxy.example.com:3128']))
+          expect(exec_spec.env).to(include('ASPERA_SCP_PROXY_AUTH_USER' => 'pu', 'ASPERA_SCP_PROXY_AUTH_PASSWORD' => proxy_password))
+        end
+
+        it 'sets no credentials if not given' do
+          exec_spec = described_class.new(job_spec.merge('http_fallback_proxy' => {'url' => 'proxy.example.com'}), file_list: false).ascp_args
+          expect(exec_spec.args.each_cons(2).to_a).to(include(['-x', 'proxy.example.com']))
+          expect(exec_spec.env.keys.grep(/PROXY_AUTH/)).to(be_empty)
+        end
+
+        it 'refuses a proxy without url' do
+          expect { ascp_args(http_fallback_proxy: {'username' => 'pu'}) }.to(raise_error(ParameterError, /http_fallback_proxy.url/))
+        end
+      end
+
+      describe 'wss_cert_auth_path' do
+        let(:wss_spec) { {'wss_enabled' => true, 'wss_port' => 443} }
+
+        it 'is the certificate given with -i for Web Socket, before the trusted certificates' do
+          expect(Log.log).not_to(receive(:warn))
+          exec_spec = described_class.new(job_spec.merge(wss_spec, 'wss_cert_auth_path' => '/ca.pem'), file_list: false, trusted_certs: ['/store.pem']).ascp_args
+          expect(exec_spec.args.each_cons(2).to_a).to(include(['-i', '/ca.pem']))
+          expect(exec_spec.args).not_to(include('/store.pem'))
+          expect(exec_spec.args).to(include('--ws-connect'))
+        end
+
+        it 'is not used without Web Socket, without warning' do
+          expect(Log.log).not_to(receive(:warn))
+          expect(ascp_args(wss_cert_auth_path: '/ca.pem')).not_to(include('/ca.pem'))
         end
       end
 

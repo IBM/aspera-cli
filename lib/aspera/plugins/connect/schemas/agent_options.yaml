@@ -3,4 +3,12 @@ type: object
 description: >-
   Parameters for the IBM Aspera Connect Client transfer agent.
   The Connect Client must be running locally. No additional options are required.
-properties: {}
+properties:
+  remote_hosts:
+    type: array
+    description: >-
+      Sets transfer spec parameter `remote_hosts`: addresses of the servers on which Connect starts the sessions of a multi-session transfer,
+      in turn, instead of `remote_host`.
+      Without `multi_session` in the transfer spec: one session per server.
+    items:
+      type: string

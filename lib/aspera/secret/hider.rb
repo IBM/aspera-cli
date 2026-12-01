@@ -28,7 +28,7 @@ module Aspera
       # display string for hidden secrets (see `Environment::UNICODE_TO_ASCII`)
       HIDDEN_PASSWORD = '🔑'
       # env vars for ascp with secrets
-      ASCP_ENV_SECRETS = %w[ASPERA_SCP_PASS ASPERA_SCP_KEY ASPERA_SCP_FILEPASS ASPERA_PROXY_PASS ASPERA_SCP_TOKEN].freeze
+      ASCP_ENV_SECRETS = %w[ASPERA_SCP_PASS ASPERA_SCP_KEY ASPERA_SCP_FILEPASS ASPERA_PROXY_PASS ASPERA_SCP_PROXY_AUTH_PASSWORD ASPERA_SCP_TOKEN].freeze
       # keys in hash that contain secrets (`passcode`: e.g. of a Faspex 5 public link, in its context, or in header `Passcode`)
       KEY_SECRETS = %w[password secret passphrase passcode _key apikey crn token].freeze
       HTTP_SECRETS = %w[Authorization].freeze

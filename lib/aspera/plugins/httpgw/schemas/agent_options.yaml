@@ -22,3 +22,13 @@ properties:
     type: boolean
     description: Wait for acknowledgment after each message.
     default: false
+  zip_required:
+    type: boolean
+    description: >-
+      Sets transfer spec parameter `zip_required` of a download: `true`: the files are downloaded in a `.zip` file, even a single file.
+      Not set: a `.zip` file for a folder or several files.
+  download_name:
+    type: string
+    description: >-
+      Sets transfer spec parameter `download_name`: name of the downloaded `.zip` file, without extension.
+      Not set: name of the first file, followed by the number of files if several.

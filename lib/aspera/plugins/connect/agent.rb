@@ -73,9 +73,13 @@ module Aspera
           end
         end
 
-        def initialize(**base_options)
-          super
+        # @param remote_hosts [Array<String>, nil] Transfer spec parameter `remote_hosts`, if not `nil`
+        # @param base_options [Hash] Base class options
+        def initialize(remote_hosts: nil, **base_options)
+          super(**base_options)
           Log.log.warn { DEPRECATION_MESSAGE.red }
+          Aspera.assert_array_all(remote_hosts, String, type: ParameterError) { 'remote_hosts' } unless remote_hosts.nil?
+          @remote_hosts = remote_hosts
           @transfer_id = nil
           @connect_settings = {
             'app_id' => SecureRandom.uuid
@@ -117,6 +121,7 @@ module Aspera
 
         # :reek:UnusedParameters token_regenerator
         def start_transfer(transfer_spec, token_regenerator: nil)
+          transfer_spec['remote_hosts'] = @remote_hosts unless @remote_hosts.nil?
           Aspera::Transfer::Spec.for_agent(transfer_spec, :connect)
           if transfer_spec['direction'] == 'send'
             Log.log.warn { "Connect requires upload selection using GUI, ignoring #{transfer_spec['paths']}".red }

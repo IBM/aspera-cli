@@ -37,6 +37,16 @@ module Aspera
       SPECIFIC = %w{token paths direction source_root destination_root}.freeze
       # Value of agent for documentation with one column per agent
       DOC_OVERVIEW = :overview
+      # Kinds of rules of parameter `filters`
+      FILTER_KINDS = %w[include exclude].freeze
+      # Kinds of rules of `filters` in the order where an agent applies them, for the agents that do not keep the order of the list
+      FILTERS_ORDER = {
+        connect:   %w[exclude include],
+        transferd: %w[include exclude]
+      }.freeze
+      # Name of the list of patterns of each kind of rule, for Connect
+      CONNECT_PATTERNS = {'include' => 'include_patterns', 'exclude' => 'exclude_patterns'}.freeze
+      private_constant :FILTERS_ORDER, :CONNECT_PATTERNS
       class << self
         # translate upload/download to send/receive
         def transfer_type_to_direction(transfer_type)
@@ -82,8 +92,24 @@ module Aspera
         # @param from          [Symbol, nil] Agent whose names the transfer spec already uses (e.g. `node` for the Node API emulator), `nil`: names of the schema. Values are those of the schema.
         def for_agent(transfer_spec, agent, from: nil)
           rename_parameters(transfer_spec, agent_name_map(from).invert) unless from.nil?
+          convert_filters(transfer_spec, agent)
           convert_values(transfer_spec, agent)
           rename_parameters(transfer_spec, agent_name_map(agent))
+        end
+
+        # Rules of parameter `filters`
+        # @param filters [Object] Value of parameter `filters`
+        # @return [Array<Array(String, String)>] Kind (`include` or `exclude`) and pattern of each rule, in the order of the list
+        # @raise [ParameterError] If a rule is not an object with one key, `include` or `exclude`, and a `String` pattern
+        def filter_rules(filters)
+          Aspera.assert_type(filters, Array, type: ParameterError) { 'filters' }
+          filters.map do |rule|
+            Aspera.assert(rule.is_a?(Hash) && rule.length.eql?(1), type: ParameterError) { "filters: a rule has one key, include or exclude: #{rule.inspect}" }
+            kind, pattern = rule.first
+            Aspera.assert_values(kind.to_s, FILTER_KINDS, type: ParameterError) { 'filters: kind of rule' }
+            Aspera.assert_type(pattern, String, type: ParameterError) { "filters: pattern of #{kind}" }
+            [kind.to_s, pattern]
+          end
         end
 
         # Options of `Schema::Documentation` for the transfer spec: supported agents and `ascp` options
@@ -108,6 +134,24 @@ module Aspera
             agent_name = node.dig('x-agent-read', agent.to_s, 'name')
             result[name] = agent_name unless agent_name.nil?
           end
+        end
+
+        # Check that an agent that applies the rules of `filters` by kind gets them in that order, and give them to Connect as lists of patterns.
+        # Another order would select other files than the list does.
+        # @param transfer_spec [Hash]   Transfer spec with the names of the schema, modified in place
+        # @param agent         [Symbol] Agent that receives the transfer spec
+        # @raise [ParameterError] If the agent would apply the rules in another order
+        def convert_filters(transfer_spec, agent)
+          order = FILTERS_ORDER[agent]
+          return if order.nil? || !transfer_spec.key?('filters')
+          rules = filter_rules(transfer_spec['filters'])
+          kinds = rules.map(&:first)
+          Aspera.assert(kinds.eql?(kinds.sort_by { |kind| order.index(kind) }), type: ParameterError) do
+            "filters: agent #{agent} applies the #{order.first} rules before the #{order.last} rules, put them first in the list"
+          end
+          return unless agent.eql?(:connect)
+          transfer_spec.delete('filters')
+          rules.group_by(&:first).each { |kind, kind_rules| transfer_spec[CONNECT_PATTERNS[kind]] = kind_rules.map(&:last) }
         end
 
         # @param transfer_spec [Hash]   Transfer spec with the names of the schema, modified in place

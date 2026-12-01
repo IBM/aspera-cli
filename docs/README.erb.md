@@ -155,7 +155,7 @@ Used directly, `ascp` is limited to sending and receiving files:
 - Choice of transfer agents: Direct, Node, Connect, HTTP Gateway, Transfer Daemon
 - Structured output (table, JSON, YAML, CSV) for scripting (see [Output](#output))
 
-All `ascp` options remain available, either through transfer spec parameters (listed with `config ascp spec`), or by passing `ascp` arguments directly when using the `direct` agent (via `ascp_args` in option `transfer`).
+All `ascp` options remain available, either through transfer spec parameters (listed with `config ascp spec`), or by passing `ascp` arguments directly when using the `direct` or `transferd` agent (via `ascp_args` in option `transfer`).
 
 Using `ascp` directly remains relevant when:
 
@@ -2921,7 +2921,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
 | Options `insecure`, `ignore_certificate`, `cert_stores`, `http_proxy`, and keys `ca_file`, `verify_mode`, `ssl_options` of option `http_options` | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
-| Transfer parameters `ascp_args` (agent `direct`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
+| Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
 At other levels, an option is refused when the client sets it (command line, or preset given as a `Hash`, for example `--preset=@json:...`), and a command is not listed by `config commands`.
 Values from the environment of the process (for example `<%=opt_env :home%>`) are not restricted: they are set by the one who starts the process, not by a client.
@@ -4495,7 +4495,11 @@ If the proxy found with the PAC requires credentials, then use option `proxy_cre
 
 #### Proxy for Legacy Aspera HTTP/S Fallback
 
-Only supported with the `direct` agent: To specify a proxy for legacy HTTP fallback, use `ascp` native option `-x` and `ascp_args`: `--transfer=@json:'{"ascp_args":["-x","<%=ph :proxy_url%>"]}'`.
+To specify a proxy for legacy HTTP fallback, use transfer spec parameter `http_fallback_proxy` (agents `direct` and `transferd`), with the address of the proxy without scheme:
+
+```shell
+--ts=@json:'{"http_fallback_proxy":{"url":"proxy.example.com:3128","username":"<%=ph :username%>","password":"<%=ph :password%>"}}'
+```
 
 #### FASP proxy (forward) for transfers
 
@@ -5148,7 +5152,10 @@ So, for example:
 > <%=tool%> displays a warning when the `connect` agent is used.
 
 By specifying option: `--transfer=connect`, <%=tool%> will start transfers using the locally installed **IBM Aspera Connect Client**.
-There are no specific parameters for option `transfer`.
+
+Parameters provided in option `transfer` are:
+
+<%=schema_to_table('transfer_opts:components.schemas.ConnectAgentOptions')%>
 
 #### Agent: Desktop Client
 
@@ -5408,6 +5415,8 @@ Or an equivalent (using dotted expression):
 --transfer.ascp_args=@list:' -l 100m'
 ```
 
+With agent [`transferd`](#agent-transfer-daemon), `ascp_args` is sent in transfer spec parameter `extra_opts`: one option per element, with its value attached, and an option once (e.g. `["-l100m"]`, not `["-l","100m"]`).
+
 This is especially useful for `ascp` command line parameters not supported in the transfer spec.
 
 The use of a [**transfer-spec**](#transfer-specification) instead of `ascp` command line arguments has the following advantages:
@@ -5456,6 +5465,8 @@ The description gives the supported agents, if not all, and the corresponding `a
 
 Values are given in the form described here, whatever the agent: <%=tool%> converts them for an agent that reads another form (e.g. `resume_policy` for `transferd`).
 Parameters are also given with the names described here: <%=tool%> renames a parameter for an agent that reads another name, shown in the description (e.g. `overwrite` sent as `overwrite_policy` to `connect`).
+
+A parameter that only one agent reads, and that the user sets, is a parameter of that agent in option `transfer`, which <%=tool%> sets in the transfer spec sent to the agent: e.g. `ascp_args` of [`transferd`](#agent-transfer-daemon) (sent as `extra_opts`), `remote_hosts` of [`connect`](#agent-connect-client), `zip_required` of [`httpgw`](#agent-http-gateway).
 
 #### Transfer Specification Reference
 
@@ -5707,6 +5718,12 @@ Example: parameter to download a Faspex package and decrypt on the fly
 
 ```shell
 --ts=@json:'{"precalculate_job_size":true}'
+```
+
+- Exclude the files `*.tmp`, except `keep.tmp` (the first rule that matches decides):
+
+```shell
+--ts=@json:'{"filters":[{"include":"keep.tmp"},{"exclude":"*.tmp"}]}'
 ```
 
 ### Transfer progress bar
@@ -7891,7 +7908,7 @@ Useful `ascp` features are available as arguments (see the `ascp` manual):
 > Usual native `ascp` arguments are available as standard [**transfer-spec**](#transfer-specification) parameters, but not special or advanced options.
 
 > [!TIP]
-> Only for the [`direct`](#agent-direct) transfer agent (not others, like connect or node), native `ascp` arguments can be provided with parameter `ascp_args` of option `transfer`.
+> Only for the [`direct`](#agent-direct) and [`transferd`](#agent-transfer-daemon) transfer agents (not others, like connect or node), native `ascp` arguments can be provided with parameter `ascp_args` of option `transfer`.
 
 ##### Server side and configuration
 

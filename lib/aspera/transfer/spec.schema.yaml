@@ -62,10 +62,17 @@ properties:
       To download and decrypt encrypted files, set to `decrypt`
 
       `content_protection_password` must be specified if this option is set.
+
+      Agents `transferd` and `desktop` do not read it: when `content_protection_password` is set,
+      they encrypt the files they send and decrypt the files they receive.
     type: string
     enum:
       - encrypt
       - decrypt
+    x-agents:
+      - connect
+      - direct
+      - node
     x-cli-option: --file-crypt
   content_protection_password:
     description: Password for encryption/decryption of transferred assets.
@@ -238,6 +245,33 @@ properties:
       - node
       - transferd
     x-cli-option: true
+  filters:
+    description: >-
+      Rules that include or exclude source files and folders, applied in the order of the list:
+      the first rule that matches a file or folder decides, and a file or folder that matches no rule is included.
+      A rule has one key, `include` or `exclude`, whose value is a pattern (`ascp` options `-N` and `-E`).
+      e.g. `[{"exclude":"*.tmp"}]`
+
+      Agent `transferd` applies the `include` rules before the `exclude` rules,
+      and agent `connect` the `exclude` rules before the `include` rules (sent as `exclude_patterns` and `include_patterns`):
+      a list in another order is refused with these agents.
+    type: array
+    items:
+      type: object
+      propertyNames:
+        enum:
+          - include
+          - exclude
+      additionalProperties:
+        type: string
+      minProperties: 1
+      maxProperties: 1
+    x-agents:
+      - connect
+      - direct
+      - node
+      - transferd
+    x-cli-special: true
   http_fallback:
     description: >-
       When `true`, attempts to perform an HTTP transfer if a FASP transfer cannot be performed.
@@ -285,6 +319,41 @@ properties:
       - node
       - transferd
     x-cli-option: -t
+    x-cli-special: true
+  http_fallback_proxy:
+    description: HTTP proxy for HTTP fallback.
+    type: object
+    additionalProperties: false
+    required:
+      - url
+    properties:
+      url:
+        description: Address of the proxy, `host` or `host:port` (default port 80), without scheme.
+        type: string
+        x-agents:
+          - direct
+          - transferd
+        x-cli-option: -x
+        x-cli-special: true
+      username:
+        description: User name to authenticate with the proxy.
+        type: string
+        x-agents:
+          - direct
+          - transferd
+        x-cli-envvar: ASPERA_SCP_PROXY_AUTH_USER
+        x-cli-special: true
+      password:
+        description: Password to authenticate with the proxy.
+        type: string
+        x-agents:
+          - direct
+          - transferd
+        x-cli-envvar: ASPERA_SCP_PROXY_AUTH_PASSWORD
+        x-cli-special: true
+    x-agents:
+      - direct
+      - transferd
     x-cli-special: true
   icos:
     description: Configuration parameters for IBM Cloud Object Storage (ICOS).
@@ -646,6 +715,30 @@ properties:
       - high
       - fixed
     x-cli-option: --policy
+  read_block_size:
+    description: Size, in bytes, of the blocks read from the source files.
+    type: integer
+    x-agents:
+      - connect
+      - direct
+      - node
+      - transferd
+    x-agent-read:
+      connect:
+        name: read_size
+    x-cli-option: -g
+  write_block_size:
+    description: Size, in bytes, of the blocks written to the destination files.
+    type: integer
+    x-agents:
+      - connect
+      - direct
+      - node
+      - transferd
+    x-agent-read:
+      connect:
+        name: write_size
+    x-cli-option: -G
   remote_access_key:
     description: The access key ID of the access key that was used to construct the bearer token that is used to authenticate to the remote node.
     type: string
@@ -986,6 +1079,14 @@ properties:
       - direct
       - node
     x-cli-special: true
+  use_ipv6:
+    description: Use IPv6.
+    type: boolean
+    x-agents:
+      - connect
+      - direct
+    x-cli-option: '-6'
+    x-cli-switch: true
   use_system_ssh:
     description: >-
       Use an external `ssh` program instead of the built-in `libssh2` implementation to establish
@@ -1119,6 +1220,17 @@ properties:
       - connect
       - direct
       - node
+    x-cli-special: true
+  wss_cert_auth_path:
+    description: >-
+      Path of the file of the certificate authority (PEM) that verifies the certificate of the Web Socket service.
+      Agent `direct`: by default, the certificate stores of option `cert_stores`.
+    type: string
+    x-agents:
+      - direct
+      - node
+      - transferd
+    x-cli-option: -i
     x-cli-special: true
   compression:
     description: Compression method, e.g. `lz4` or `zlib` (`use_ascp4` only).

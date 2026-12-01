@@ -462,17 +462,15 @@ module Aspera
         allow(Schema::Registry).to(receive(:instance).and_return(schemas))
       end
 
-      it 'gives nothing and "(no configurable parameters)" for the agents without parameter (connect, desktop)' do
-        %i[connect desktop].each do |agent|
-          expect(actions.action_agents_parameters(agent_name: agent)).to(be_a(Cli::Result::Nothing))
-          expect(actions.action_agents_show(agent_name: agent).data['description']).to(eq('(no configurable parameters)'))
-        end
+      it 'gives nothing and "(no configurable parameters)" for the agents without parameter (desktop)' do
+        expect(actions.action_agents_parameters(agent_name: :desktop)).to(be_a(Cli::Result::Nothing))
+        expect(actions.action_agents_show(agent_name: :desktop).data['description']).to(eq('(no configurable parameters)'))
         rows = actions.action_agents_list.data.to_h { |row| [row['name'], row['parameters']] }
-        expect(rows.values_at('connect', 'desktop')).to(eq(['', '']))
+        expect(rows['desktop']).to(eq(''))
       end
 
       it 'gives the parameters of the other agents' do
-        %i[direct httpgw transferd node].each do |agent|
+        %i[connect direct httpgw transferd node].each do |agent|
           expect(actions.action_agents_parameters(agent_name: agent)).to(be_a(Cli::Result::ObjectList))
           expect(actions.action_agents_show(agent_name: agent).data['description']).not_to(eq('(no configurable parameters)'))
           expect(actions.action_agents_list.data.find { |row| row['name'].eql?(agent.to_s) }['parameters']).not_to(be_empty)

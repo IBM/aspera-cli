@@ -59,6 +59,24 @@ module Aspera
             !host.empty? && !LOCAL_DAEMON_HOSTS.include?(host.downcase)
           end
 
+          # Native `ascp` options, as transfer spec parameter `extra_opts` of `transferd`: one option, with its name and value, per element.
+          # `transferd` keeps one value per option, adds `key=value` (or only `key` if the value is empty), in any order.
+          # @param ascp_args [Array<String>] Options of `ascp`, one per element, e.g. `-l100m`, `--policy=fair`, `-DD`
+          # @return [Array<Hash>] `key` and `value` of each option
+          # @raise [ParameterError] If an element is not one option, a long option has an empty value, or an option is given twice
+          def extra_opts(ascp_args)
+            Aspera.assert_array_all(ascp_args, String, type: ParameterError) { 'ascp_args' }
+            options = ascp_args.map do |arg|
+              Aspera.assert(arg.start_with?('-'), type: ParameterError) { "ascp_args: transferd takes one option per element (e.g. -l100m, --policy=fair), not: #{arg}" }
+              key, value = arg.start_with?('--') ? arg.split('=', 2) : [arg, nil]
+              Aspera.assert(value.nil? || !value.empty?, type: ParameterError) { "ascp_args: transferd cannot give an empty value: #{arg}" }
+              {'key' => key, 'value' => value.to_s}
+            end
+            duplicates = options.map { |option| option['key'] }.tally.select { |_, count| count > 1 }.keys
+            Aspera.assert(duplicates.empty?, type: ParameterError) { "ascp_args: transferd takes an option once: #{duplicates.join(', ')}" }
+            options
+          end
+
           # @param stub [Transferd::Api::TransferService::Stub] gRPC client of a daemon
           # @return [Client] Calls to this daemon with plain Ruby arguments
           def wrap_client(stub)
@@ -95,19 +113,27 @@ module Aspera
         # @param stop  [Boolean] If `false`, do not shutdown daemon on exit
         # @param api_key [String, nil] API key of the daemon: of an external daemon with `authentication` enabled, or of the daemon started here (else a random one)
         # @param ca_file [String, nil] Certificate authority (PEM file) of an external daemon with `tls` enabled
+        # @param ascp_args            [Array<String>] Native `ascp` options, one per element: transfer spec parameter `extra_opts`
+        # @param report_skipped_files [Boolean, nil]  Transfer spec parameter `report_skipped_files`, if not `nil`
         # @param base  [Hash]    Base class options
         # @raise [Aspera::Transfer::Error] The daemon started here does not answer within `START_TIMEOUT_SEC`
         def initialize(
-          url:     AUTO_LOCAL_TCP_PORT,
-          start:   true,
-          stop:    true,
-          api_key: nil,
-          ca_file: nil,
+          url:                  AUTO_LOCAL_TCP_PORT,
+          start:                true,
+          stop:                 true,
+          api_key:              nil,
+          ca_file:              nil,
+          ascp_args:            [],
+          report_skipped_files: nil,
           **base
         )
           super(**base)
           @transfer_id = nil
           @stop = stop
+          # Parameters of the transfer spec set by options of the agent, checked before the daemon is started
+          @spec_parameters = {}
+          @spec_parameters['extra_opts'] = self.class.extra_opts(ascp_args) unless ascp_args.empty?
+          @spec_parameters['report_skipped_files'] = report_skipped_files unless report_skipped_files.nil?
           is_local_auto_port = url.eql?(AUTO_LOCAL_TCP_PORT)
           Aspera.assert(!(is_local_auto_port && (!@stop || !start)), type: ParameterError) { 'Cannot set options `stop` or `start` to false with port zero' }
           # daemon started here, kept for optional shutdown
@@ -144,6 +170,7 @@ module Aspera
 
         # :reek:UnusedParameters token_regenerator
         def start_transfer(transfer_spec, token_regenerator: nil)
+          transfer_spec.merge!(@spec_parameters)
           Aspera::Transfer::Spec.for_agent(transfer_spec, :transferd)
           # create a transfer request
           transfer_request = ::Transferd::Api::TransferRequest.new(
