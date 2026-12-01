@@ -347,6 +347,9 @@ module Aspera
           # check parameters
           Aspera.assert_type(transfer_spec, Hash) { 'transfer_spec' }
           raise "Wrong remote host: #{CP4I_REMOTE_HOST_LB}" if transfer_spec['remote_host'].eql?(CP4I_REMOTE_HOST_LB)
+          # The transfer spec of the command comes from the server (e.g. `upload_setup`): only the user sets a parameter that acts on the local host, e.g. `ssh_args`
+          removed = Aspera::Transfer::Spec.restrict_to_peer(transfer_spec)
+          Log.log.warn { "Transfer spec of the server: ignored #{removed.join(', ')}: not a parameter, or only option ts sets it" } unless removed.empty?
           # process :src option
           case transfer_spec['direction']
           when Aspera::Transfer::Spec::DIRECTION_RECEIVE

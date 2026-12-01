@@ -110,6 +110,20 @@ module Aspera
         end
       end
 
+      describe '.restrict_to_peer' do
+        it 'removes the parameters restricted by the security level, and the keys that are not parameters' do
+          ts = {'remote_host' => 'h', 'ssh_args' => ['-v'], 'extra_opts' => [{'key' => '-v'}], 'session_initiation' => {}, :cipher => 'none'}
+          expect(described_class.restrict_to_peer(ts)).to(eq(%w[ssh_args extra_opts session_initiation]))
+          expect(ts).to(eq({'remote_host' => 'h', :cipher => 'none'}))
+        end
+
+        it 'accepts the names of the agent of the peer' do
+          ts = {'ssh_fingerprint' => 'fp', 'sshfp' => 'fp', 'ssh_args' => ['-v']}
+          expect(described_class.restrict_to_peer(ts, from: :node)).to(eq(['ssh_args']))
+          expect(ts).to(eq({'ssh_fingerprint' => 'fp', 'sshfp' => 'fp'}))
+        end
+      end
+
       describe '.filter_rules' do
         it 'gives the kind and pattern of each rule, in the order of the list' do
           expect(described_class.filter_rules([{'include' => '*.txt'}, {'exclude' => '*'}, {'include' => 'a'}])).to(eq([%w[include *.txt], %w[exclude *], %w[include a]]))

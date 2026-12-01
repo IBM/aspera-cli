@@ -363,6 +363,9 @@ module Aspera
         # @param transfer_spec [Hash] transfer spec, local paths relative to the docroot (modified)
         # @return [String] transfer id
         def start(transfer_spec)
+          # A client cannot set a parameter that acts on the host of the emulator, e.g. `ssh_args`, which can start a program
+          refused = Aspera::Transfer::Spec.restrict_to_peer(transfer_spec, from: :node)
+          raise Aspera::Transfer::Error, "Transfer spec parameters not accepted: #{refused.join(', ')}" unless refused.empty?
           # The client uses the names of the Node API
           Aspera::Transfer::Spec.for_agent(transfer_spec, :transferd, from: :node)
           # copy without secrets, returned in transfer `start_spec`

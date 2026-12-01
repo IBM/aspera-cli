@@ -108,6 +108,12 @@ module Aspera
           expect(Secret::Hider.instance.hidden_copy(result.transfer_spec)['remote_password']).not_to(eq('<PASSWORD>'))
         end
 
+        it 'ignores ssh_args and keys that are not parameters from the server, keeps those of option ts' do
+          server_spec = transfer_spec.merge('ssh_args' => ['-oProxyCommand=date'], 'extra_opts' => [{'key' => '-v'}])
+          expect(build_transfer_agent(['--dry-run=yes']).start(server_spec.dup).transfer_spec.keys).not_to(include('ssh_args', 'extra_opts'))
+          expect(build_transfer_agent(['--dry-run=yes', '--ts.ssh_args=@json:["-v"]']).start(server_spec.dup).transfer_spec).to(include('ssh_args' => ['-v']))
+        end
+
         it 'refuses a command that changes something before the transfer' do
           expect { build_transfer_agent(['--dry-run=yes']).assert_no_dry_run }.to(raise_error(Cli::BadArgument, /dry_run is not supported/))
           expect { build_transfer_agent([]).assert_no_dry_run }.not_to(raise_error)

@@ -5771,6 +5771,11 @@ All parameters necessary for this transfer are described in a [**transfer-spec**
 `ascli` builds the [**transfer-spec**](#transfer-specification) internally as a `Hash`.
 It is not necessary to provide additional parameters on the command line for a transfer.
 
+The [**transfer-spec**](#transfer-specification) of a command often comes from the server (for example `upload_setup` of the Node API, Faspex 5, or Aspera on Cloud).
+`ascli` keeps only the parameters of the [Transfer Specification Reference](#transfer-specification-reference) that a server sets: a key that is not a parameter (for example `extra_opts`, which `transferd` reads), and a parameter restricted by the [security level](#security-level) (`ssh_args`), are ignored with a warning, at all levels.
+Only option `ts` sets them.
+The [Node emulator](#node-emulator) refuses them in a transfer request of a client.
+
 It is possible to modify or add any of the supported [**transfer-spec**](#transfer-specification) parameters using the `ts` option.
 The `ts` option accepts a `Hash` [Extended Value](#extended-value-syntax) containing one or several [**transfer-spec**](#transfer-specification) parameters.
 Multiple `ts` options on command line are cumulative, and the `Hash` value is deeply merged.

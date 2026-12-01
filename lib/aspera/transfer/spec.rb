@@ -84,6 +84,21 @@ module Aspera
           end
         end
 
+        # A transfer spec given by a peer (returned by the server of a command, or requested by a client of the Node API emulator) keeps only the parameters of the schema that a peer sets.
+        # Removed:
+        # - a parameter that only the user sets (`x-security` in the schema, in option `ts` at a security level that allows it), e.g. `ssh_args`, which can start a local program
+        # - a key that is not a parameter of the schema: an agent could read it, e.g. `extra_opts` of `transferd` (any `ascp` option), or the keys of the transfer spec v2 of `transferd`
+        # @param transfer_spec [Hash]        Transfer spec, modified in place
+        # @param from          [Symbol, nil] Agent whose names the transfer spec uses (e.g. `node` for the Node API emulator), `nil`: names of the schema
+        # @return [Array<String>] Keys removed
+        def restrict_to_peer(transfer_spec, from: nil)
+          names = from.nil? ? {} : agent_name_map(from)
+          allowed = PEER_PARAMETERS + PEER_PARAMETERS.filter_map { |name| names[name] }
+          removed = transfer_spec.keys.reject { |key| allowed.include?(key.to_s) }
+          removed.each { |key| transfer_spec.delete(key) }
+          removed.map(&:to_s)
+        end
+
         # Adapt the transfer spec to an agent that reads some names or values differently (`x-agent-read` of the schema).
         # A value is converted only if listed: e.g. a value already in the form of the agent is kept.
         # A parameter is not renamed if the transfer spec already has the name of the agent.
@@ -208,6 +223,9 @@ module Aspera
       # Schema of the parameters, documented with the agents that support them and their option of the command line of `ascp`
       Schema::Registry.register(Schema::Registry::TRANSFER_SPEC, File.join(__dir__, 'spec.schema.yaml'), doc_options: -> { doc_options })
       SCHEMA = CommandLineBuilder.read_schema(Schema::Registry::TRANSFER_SPEC, ascp: true)
+      # Parameters that a peer sets: not those restricted by the security level, see `restrict_to_peer`
+      PEER_PARAMETERS = SCHEMA.current['properties'].reject { |_, node| node.key?('x-security') }.keys.freeze
+      private_constant :PEER_PARAMETERS
       # Define constants for enums of parameters: <parameter>_<enum>, e.g. CIPHER_AES_128, DIRECTION_SEND, HTTP_FALLBACK_TRUE, ...
       SCHEMA.current['properties'].each do |name, description|
         next unless description['enum'].is_a?(Array)

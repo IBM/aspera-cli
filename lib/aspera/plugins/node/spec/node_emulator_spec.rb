@@ -382,6 +382,15 @@ module Aspera
           expect(start_spec['remote_password']).not_to(eq(remote_password))
         end
 
+        it 'refuses ssh_args and keys that are not parameters from the client: they can start a program on the host of the emulator' do
+          client = FakeTransferClient.new(SUCCESS_EVENTS)
+          simulator = described_class.new(retention_sec: RETENTION_SEC, transfer_client: client)
+          expect { simulator.start(transfer_spec.merge('ssh_args' => ['-oProxyCommand=date'])) }.to(raise_error(Transfer::Error, /not accepted: ssh_args/))
+          expect { simulator.start(transfer_spec.merge('extra_opts' => [{'key' => '-v'}])) }.to(raise_error(Transfer::Error, /not accepted: extra_opts/))
+          expect { simulator.start(transfer_spec.merge('session_initiation' => {})) }.to(raise_error(Transfer::Error, /not accepted: session_initiation/))
+          expect(client.requests).to(be_empty)
+        end
+
         it 'returns nil for an unknown transfer' do
           simulator = described_class.new(retention_sec: RETENTION_SEC, transfer_client: FakeTransferClient.new([]))
           expect(simulator.transfer('unknown')).to(be_nil)
