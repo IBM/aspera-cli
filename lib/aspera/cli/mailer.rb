@@ -6,8 +6,10 @@
 require_relative '../environment'
 require_relative '../log'
 require_relative '../assert'
+require_relative '../secret/hider'
 require_relative 'error'
 require 'erb'
+require 'openssl'
 
 module Aspera
   module Cli
@@ -15,6 +17,10 @@ module Aspera
     # (TransferAgent, plugins, ...) can send emails via SMTP and ERB templates.
     # Provides :smtp, :notify_to, :notify_template options via the Options manager.
     class Mailer
+      # Prefix of `oauth.private_key` to read the key from a file (syntax of extended values, only this one in the key)
+      FILE_PREFIX = '@file:'
+      private_constant :FILE_PREFIX
+
       # @param options     [Parser]  CLI options manager (provides :smtp, :notify_to, :notify_template)
       # @param main_folder [String]   application main folder (unused directly but kept for symmetry)
       def initialize(options, main_folder)
@@ -112,11 +118,25 @@ module Aspera
       # @return [OAuth::Base] Token creator of `oauth`, its cache id includes the sender `username`
       def oauth_token_creator(mail_conf)
         require_relative '../oauth/client/generic'
+        require_relative '../oauth/client/jwt'
         oauth = symbolized(mail_conf[:oauth])
         # From JSON or YAML: Strings, compared with Symbols by the factory and by `Rest::Client`
         oauth[:grant_method] = oauth[:grant_method].to_sym if oauth[:grant_method].is_a?(String)
         oauth[:auth] = oauth[:auth].merge(type: oauth[:auth][:type].to_sym) if oauth[:auth].is_a?(Hash) && oauth[:auth][:type].is_a?(String)
+        oauth[:private_key_obj] = private_key(oauth.delete(:private_key)) if oauth[:grant_method].eql?(:jwt)
         OAuth::Factory.instance.create(**oauth, cache_ids: [*oauth[:cache_ids], mail_conf[:username]])
+      end
+
+      # @param text [String, nil] `oauth.private_key` from JSON or YAML: private key in PEM format, the value or `@file:<path>`
+      # @return [OpenSSL::PKey::RSA] Private key, for grant method `jwt`
+      # @raise [BadArgument] Missing, file not readable, or not a private key
+      def private_key(text)
+        Aspera.assert_type(text, String, type: BadArgument) { "Option smtp: oauth.private_key, the value or #{FILE_PREFIX}<path>" }
+        text = File.read(text.delete_prefix(FILE_PREFIX)) if text.start_with?(FILE_PREFIX)
+        Secret::Hider.instance.add_secret_values(text)
+        OpenSSL::PKey::RSA.new(text)
+      rescue SystemCallError, OpenSSL::PKey::PKeyError => e
+        raise BadArgument, "Option smtp: oauth.private_key: #{e.message}"
       end
 
       # @param value [Object] Value from JSON or YAML

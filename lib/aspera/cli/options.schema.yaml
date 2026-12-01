@@ -362,8 +362,14 @@ components:
           # Open: the keys are the parameters of the token creator of `grant_method`, they depend on it
           additionalProperties: true
           description: >-
-            For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`) and its parameters
-            (e.g. `base_url`, `grant_type`, `auth`, `params`).
+            For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`, `jwt`) and its parameters
+            (e.g. `base_url`, `grant_type`, `auth`, `params` for `generic`, `payload`, `max_lifetime_sec` for `jwt`).
+          properties:
+            private_key:
+              type: string
+              # The key signs a JWT with claims and token endpoint of the configuration: a client must not designate a key of the server
+              x-security: low
+              description: "For `grant_method` `jwt`: private key, PEM format: the value, or `@file:<path>`."
         from_email:
           type: string
           description: Sender address (used in `From:` header and as reply-to). Defaults to `username` when defined.

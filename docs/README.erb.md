@@ -8040,6 +8040,45 @@ or
 <%=cmd_skip%> config preset set smtp_google @: server=smtp.gmail.com username=john@gmail.com password=<%=ph :app_password%>
 ```
 
+#### Example of configuration: Google Workspace
+
+With Google Workspace, a service account can send emails on behalf of a user of the domain, without the password of the user: `xoauth2`, with a token obtained with a JWT signed with the private key of the service account (`grant_method` `jwt`).
+Google refuses a JWT valid more than one hour: set `max_lifetime_sec` to `3600`.
+
+```shell
+<%=cmd%> config preset set smtp_workspace @json:'{
+  "server": "smtp.gmail.com",
+  "username": "<%=ph :sender_email%>",
+  "auth": "xoauth2",
+  "oauth": {
+    "grant_method": "jwt",
+    "base_url": "https://oauth2.googleapis.com",
+    "private_key": "@file:<%=ph :private_key_file%>",
+    "max_lifetime_sec": 3600,
+    "payload": {
+      "iss": "<%=ph :service_account_email%>",
+      "sub": "<%=ph :sender_email%>",
+      "scope": "https://mail.google.com/",
+      "aud": "https://oauth2.googleapis.com/token"
+    }
+  }
+}'
+```
+
+`private_key` is the private key in PEM format: the value, or `@file:<%=ph :path%>` to read it from a file (only `@file:` is supported in this key).
+It is refused at [Security Level](#security-level) `medium` and `high`.
+
+The administrators set up the service account once (see [Using OAuth 2.0 for Server to Server Applications](https://developers.google.com/identity/protocols/oauth2/service-account)):
+
+1. In Google Cloud console: create a service account, and a key of type JSON for it.
+   The key file gives the email of the service account (`client_email`) and the private key (`private_key`), extracted for instance with:
+
+   ```shell
+   jq -r .private_key <%=ph :key_file%>.json > <%=ph :private_key_file%>
+   ```
+
+2. In the Admin console of Google Workspace: give the service account domain-wide delegation (Security, Access and data control, API controls), with its client ID and the scope `https://mail.google.com/`.
+
 #### Example of configuration: Microsoft 365
 
 Microsoft 365 turns off the login with a password (Basic authentication) for SMTP: at the end of December 2026 by default for existing tenants, and for good later.

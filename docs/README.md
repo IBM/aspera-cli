@@ -13552,12 +13552,13 @@ To do so, set up the SMTP configuration with option `smtp`.
 The `smtp` option is a `Hash` ([Extended Value](#extended-value-syntax)) with the following fields:
 
 | Field | Type | Description |
-| ---------- | ------------ | -------------------------------------------------------------------------------- |
+| ----------------- | ------------ | -------------------------------------------------------------------------------- |
 | `auth` | `Enum[String]` | Login method of `username` on the SMTP server: with `password`, or with an OAuth token for `xoauth2` (see `oauth`).<br/>Allowed values: `login`, `plain`, `cram_md5`, `xoauth2`.<br/>Default: `login`. |
 | `domain` | `String` | Email domain of the user. Defaults to the domain part of `from_email`.<br/>Example: `gmail.com`. |
 | `from_email` | `String` | Sender address (used in `From:` header and as reply-to). Defaults to `username` when defined.<br/>Example: `johnny@example.com`. |
 | `from_name` | `String` | Display name of the sender. Defaults to the local-part of `from_email`.<br/>Example: `John Wayne`. |
-| `oauth` | `Hash` | For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`) and its parameters (e.g. `base_url`, `grant_type`, `auth`, `params`). |
+| `oauth` | `Hash` | For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`, `jwt`) and its parameters (e.g. `base_url`, `grant_type`, `auth`, `params` for `generic`, `payload`, `max_lifetime_sec` for `jwt`). |
+| `oauth.private_key` | `String` | For `grant_method` `jwt`: private key, PEM format: the value, or `@file:<path>`. |
 | `password` | `String` | Password for the above `username`.<br/>Example: `<PASSWORD>`. |
 | `port` | `Integer` | Port for the SMTP service.<br/>Defaults: `587` (TLS), `465` (SSL), `25` (plain).<br/>Example: `587`. |
 | `server` | `String` | SMTP server address.<br/>Required.<br/>Example: `smtp.gmail.com`. |
@@ -13599,6 +13600,45 @@ or
 ```shell
 ascli config preset set smtp_google @: server=smtp.gmail.com username=john@gmail.com password=<APP_PASSWORD>
 ```
+
+#### Example of configuration: Google Workspace
+
+With Google Workspace, a service account can send emails on behalf of a user of the domain, without the password of the user: `xoauth2`, with a token obtained with a JWT signed with the private key of the service account (`grant_method` `jwt`).
+Google refuses a JWT valid more than one hour: set `max_lifetime_sec` to `3600`.
+
+```shell
+ascli config preset set smtp_workspace @json:'{
+  "server": "smtp.gmail.com",
+  "username": "<SENDER_EMAIL>",
+  "auth": "xoauth2",
+  "oauth": {
+    "grant_method": "jwt",
+    "base_url": "https://oauth2.googleapis.com",
+    "private_key": "@file:<PRIVATE_KEY_FILE>",
+    "max_lifetime_sec": 3600,
+    "payload": {
+      "iss": "<SERVICE_ACCOUNT_EMAIL>",
+      "sub": "<SENDER_EMAIL>",
+      "scope": "https://mail.google.com/",
+      "aud": "https://oauth2.googleapis.com/token"
+    }
+  }
+}'
+```
+
+`private_key` is the private key in PEM format: the value, or `@file:<PATH>` to read it from a file (only `@file:` is supported in this key).
+It is refused at [Security Level](#security-level) `medium` and `high`.
+
+The administrators set up the service account once (see [Using OAuth 2.0 for Server to Server Applications](https://developers.google.com/identity/protocols/oauth2/service-account)):
+
+1. In Google Cloud console: create a service account, and a key of type JSON for it.
+   The key file gives the email of the service account (`client_email`) and the private key (`private_key`), extracted for instance with:
+
+   ```shell
+   jq -r .private_key <KEY_FILE>.json > <PRIVATE_KEY_FILE>
+   ```
+
+2. In the Admin console of Google Workspace: give the service account domain-wide delegation (Security, Access and data control, API controls), with its client ID and the scope `https://mail.google.com/`.
 
 #### Example of configuration: Microsoft 365
 

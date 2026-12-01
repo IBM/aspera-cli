@@ -28,35 +28,44 @@ module Aspera
       end
       DEFAULT_PRIV_KEY_LENGTH = 4096
       GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:jwt-bearer'
-      # @param private_key_obj [OpenSSL::PKey::RSA] private key object
-      # @param payload         [Hash] payload to be included in the JWT
-      # @param headers         [Hash] headers to be included in the JWT
+      # @param private_key_obj  [OpenSSL::PKey::RSA] private key object
+      # @param payload          [Hash] payload to be included in the JWT, e.g. `iss`, `sub`, `aud`, and `scope` for a server that takes it there (Google)
+      # @param headers          [Hash] headers to be included in the JWT
+      # @param max_lifetime_sec [Integer, nil] Maximum validity of the JWT (`exp` - `iat`), e.g. `3600` for Google, `nil`: no limit
+      # @param cache_ids        [Array] Unique identifiers of the caller for the cache id, `sub` and `scope` of the payload are added
       def initialize(
         private_key_obj:,
         payload:,
         headers: {},
+        max_lifetime_sec: nil,
         cache_ids: [],
         **base_params
       )
         Aspera.assert_type(private_key_obj, OpenSSL::PKey::RSA) { 'private_key_obj' }
         Aspera.assert_type(payload, Hash) { 'payload' }
         Aspera.assert_type(headers, Hash) { 'headers' }
+        Aspera.assert_type(max_lifetime_sec, Integer, NilClass) { 'max_lifetime_sec' }
         Aspera.assert_type(cache_ids, Array) { 'cache ids' }
-        new_cache_ids = cache_ids.clone.push(payload[:sub])
+        # `nil` (e.g. no `scope` in payload) is not in the cache id
+        new_cache_ids = cache_ids.clone.push(payload[:sub], payload[:scope])
         super(**base_params, cache_ids: new_cache_ids)
         @private_key_obj = private_key_obj
         @additional_payload = payload
         @headers = headers
+        @max_lifetime_sec = max_lifetime_sec
       end
 
       def create_token
         require 'jwt'
         seconds_since_epoch = Time.now.to_i
         Log.log.debug { "seconds_since_epoch=#{seconds_since_epoch}" }
+        issued_at = seconds_since_epoch - OAuth::Factory.instance.parameters[:jwt_accepted_offset_sec] + 1
+        expires_at = seconds_since_epoch + OAuth::Factory.instance.parameters[:jwt_expiry_offset_sec]
+        expires_at = [expires_at, issued_at + @max_lifetime_sec].min unless @max_lifetime_sec.nil?
         jwt_payload = {
-          exp: seconds_since_epoch + OAuth::Factory.instance.parameters[:jwt_expiry_offset_sec], # expiration time
+          exp: expires_at, # expiration time
           nbf: seconds_since_epoch - OAuth::Factory.instance.parameters[:jwt_accepted_offset_sec], # not before
-          iat: seconds_since_epoch - OAuth::Factory.instance.parameters[:jwt_accepted_offset_sec] + 1, # issued at
+          iat: issued_at, # issued at
           jti: SecureRandom.uuid # JWT id
         }.merge(@additional_payload)
         Log.dump(:jwt_payload, jwt_payload)

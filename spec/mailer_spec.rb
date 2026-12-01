@@ -12,12 +12,16 @@ require_relative '../lib/aspera/cli/parser'
 require_relative '../lib/aspera/cli/mailer'
 require_relative '../lib/aspera/schema/registry'
 require_relative '../lib/aspera/oauth/client/generic'
+require_relative '../lib/aspera/oauth/client/jwt'
 require_relative 'oauth_token_endpoint_helper'
 require 'base64'
 require 'json'
+require 'jwt'
 require 'net/smtp'
+require 'openssl'
 require 'securerandom'
 require 'socket'
+require 'tmpdir'
 
 module Aspera
   module Cli
@@ -149,6 +153,50 @@ module Aspera
         expect(starts).to(be_empty)
       end
 
+      describe 'with grant method jwt' do
+        let(:private_key) { OpenSSL::PKey::RSA.new(2048) }
+        # Value of key `oauth` for a service account of Google, as read from JSON, without `private_key`
+        let(:jwt_oauth) do
+          {
+            'grant_method'     => 'jwt',
+            'base_url'         => 'https://oauth2.googleapis.com',
+            'max_lifetime_sec' => 3600,
+            'payload'          => {'iss' => 'mailer@project.iam.gserviceaccount.com', 'sub' => sender, 'scope' => 'https://mail.google.com/', 'aud' => 'https://oauth2.googleapis.com/token'}
+          }
+        end
+
+        after { Security.instance.reset }
+
+        it 'gives the private key of the value to the token creator' do
+          expect(OAuth::Factory.instance).to(receive(:create)) do |**params|
+            expect(params).not_to(include(:private_key))
+            expect(params[:private_key_obj].to_pem).to(eq(private_key.to_pem))
+            expect(params).to(include(grant_method: :jwt, max_lifetime_sec: 3600, payload: include(scope: 'https://mail.google.com/'), cache_ids: [sender]))
+            token_creator
+          end
+          send_email('server' => 'smtp.example.com', 'username' => sender, 'auth' => 'xoauth2', 'oauth' => jwt_oauth.merge('private_key' => private_key.to_pem))
+          expect(starts).to(eq([['example.com', sender, tokens.first, :xoauth2]]))
+        end
+
+        it 'refuses jwt without private_key, with a missing file, or a value that is not a key' do
+          [
+            [jwt_oauth, /oauth.private_key, the value or @file:<path>/],
+            [jwt_oauth.merge('private_key' => '@file:/nonexistent/key.pem'), /oauth.private_key: No such file/],
+            [jwt_oauth.merge('private_key' => 'not a key'), /oauth.private_key: .*key/]
+          ].each do |oauth_value, message|
+            expect { send_email('server' => 'smtp.example.com', 'username' => sender, 'auth' => 'xoauth2', 'oauth' => oauth_value) }
+              .to(raise_error(BadArgument, message))
+          end
+          expect(starts).to(be_empty)
+        end
+
+        it 'refuses the private key at security level high' do
+          Security.instance.options = {'level' => 'high'}
+          expect { mailer('server' => 'smtp.example.com', 'username' => sender, 'auth' => 'xoauth2', 'oauth' => jwt_oauth.merge('private_key' => '@file:/tmp/key.pem')) }
+            .to(raise_error(BadArgument, /option smtp.oauth.private_key: disabled by security level high/))
+        end
+      end
+
       it 'shows the settings with oauth, its secret hidden, without creating a token' do
         expect(OAuth::Factory.instance).not_to(receive(:create))
         settings = mailer('server' => 'smtp.example.com', 'username' => sender, 'auth' => 'xoauth2', 'oauth' => oauth).email_settings
@@ -257,6 +305,30 @@ module Aspera
           expect(token_requests.size).to(eq(1))
           expect(smtp_logins.size).to(eq(2))
           expect(smtp_messages.size).to(eq(2))
+        end
+
+        it 'sends with a token of a JWT signed with the private key of a file (service account of Google)' do
+          private_key = OpenSSL::PKey::RSA.new(2048)
+          Dir.mktmpdir do |folder|
+            key_file = File.join(folder, 'service_account.pem')
+            File.write(key_file, private_key.to_pem)
+            payload = {'iss' => 'mailer@project.iam.gserviceaccount.com', 'sub' => sender, 'scope' => 'https://mail.google.com/', 'aud' => 'https://oauth2.googleapis.com/token'}
+            send_email(
+              'server'   => '127.0.0.1',
+              'port'     => @smtp_port,
+              'tls'      => false,
+              'username' => sender,
+              'auth'     => 'xoauth2',
+              'oauth'    => {'grant_method' => 'jwt', 'base_url' => token_endpoint_url, 'private_key' => "@file:#{key_file}", 'max_lifetime_sec' => 3600, 'payload' => payload}
+            )
+            expect(token_requests.size).to(eq(1))
+            expect(token_requests.first[:body]['grant_type']).to(eq(OAuth::Jwt::GRANT_TYPE))
+            claims = JWT.decode(token_requests.first[:body]['assertion'], private_key.public_key, true, algorithm: 'RS256').first
+            expect(claims).to(include(payload))
+            expect(claims['exp'] - claims['iat']).to(be <= 3600)
+            expect(smtp_logins).to(eq(["user=#{sender}\x01auth=Bearer #{token_requests.first[:token]}\x01\x01"]))
+            expect(smtp_messages.size).to(eq(1))
+          end
         end
 
         it 'gets a new token when the cached one is refused, and logs in again' do
