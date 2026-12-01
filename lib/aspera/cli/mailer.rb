@@ -43,7 +43,13 @@ module Aspera
         smtp[:from_email] ||= smtp[:username] if smtp.key?(:username)
         smtp[:from_name] ||= smtp[:from_email].sub(/@.*$/, '').gsub(/[^a-zA-Z]/, ' ').capitalize if smtp.key?(:username)
         smtp[:domain] ||= smtp[:from_email].sub(/^.*@/, '') if smtp.key?(:from_email)
+        smtp[:auth] ||= 'login' if smtp.key?(:username)
         Aspera.assert(smtp.key?(:domain), type: BadArgument) { 'Option smtp: missing domain: set domain, from_email or username' }
+        if smtp[:auth].eql?('xoauth2')
+          Aspera.assert(smtp.key?(:username) && smtp[:oauth].is_a?(Hash), type: BadArgument) { 'Option smtp: auth xoauth2 requires username and oauth' }
+        else
+          Aspera.assert(!smtp.key?(:oauth), type: BadArgument) { 'Option smtp: oauth is used only with auth xoauth2: set auth to xoauth2' }
+        end
         Log.dump(:smtp, smtp)
         return smtp
       end
@@ -61,7 +67,18 @@ module Aspera
           Aspera.assert_type(values[n], String, type: Cli::BadArgument) { "Missing email parameter: #{n} in config" }
         end
         start_options = [mail_conf[:domain]]
-        start_options.push(mail_conf[:username], mail_conf[:password], :login) if mail_conf.key?(:username) && mail_conf.key?(:password)
+        # Token creator for `xoauth2`, used to renew the token if the server refuses it
+        token_creator = nil
+        if mail_conf.key?(:username)
+          case mail_conf[:auth]
+          when 'xoauth2'
+            token_creator = oauth_token_creator(mail_conf)
+            start_options.push(mail_conf[:username], token_creator.token, :xoauth2)
+          when 'login', 'plain', 'cram_md5'
+            start_options.push(mail_conf[:username], mail_conf[:password], mail_conf[:auth].to_sym) if mail_conf.key?(:password)
+          else Aspera.error_unexpected_value(mail_conf[:auth], type: BadArgument) { 'Option smtp: auth' }
+          end
+        end
         template_binding = Environment.empty_binding
         values.each do |k, v|
           Aspera.assert_type(k, Symbol)
@@ -70,13 +87,46 @@ module Aspera
         msg_with_headers = ERB.new(notify_template).result(template_binding)
         Log.dump(:msg_with_headers, msg_with_headers)
         require 'net/smtp'
-        smtp = Net::SMTP.new(mail_conf[:server], mail_conf[:port])
-        smtp.enable_starttls if mail_conf[:tls]
-        smtp.enable_tls if mail_conf[:ssl]
-        smtp.start(*start_options) do |smtp_session|
-          smtp_session.send_message(msg_with_headers, values[:from_email], values[:to])
+        token_renewed = false
+        begin
+          smtp = Net::SMTP.new(mail_conf[:server], mail_conf[:port])
+          smtp.enable_starttls if mail_conf[:tls]
+          smtp.enable_tls if mail_conf[:ssl]
+          smtp.start(*start_options) do |smtp_session|
+            smtp_session.send_message(msg_with_headers, values[:from_email], values[:to])
+          end
+        rescue Net::SMTPAuthenticationError => e
+          # The cached token may be refused before its expiry (e.g. revoked): one retry with a new token
+          raise if token_creator.nil? || token_renewed
+          Log.log.debug { "SMTP authentication failed: #{e.message.strip}: new token" }
+          start_options[2] = token_creator.renew_token
+          token_renewed = true
+          retry
         end
         nil
+      end
+
+      private
+
+      # @param mail_conf [Hash] Email server settings, see {#email_settings}, with key `oauth`
+      # @return [OAuth::Base] Token creator of `oauth`, its cache id includes the sender `username`
+      def oauth_token_creator(mail_conf)
+        require_relative '../oauth/client/generic'
+        oauth = symbolized(mail_conf[:oauth])
+        # From JSON or YAML: Strings, compared with Symbols by the factory and by `Rest::Client`
+        oauth[:grant_method] = oauth[:grant_method].to_sym if oauth[:grant_method].is_a?(String)
+        oauth[:auth] = oauth[:auth].merge(type: oauth[:auth][:type].to_sym) if oauth[:auth].is_a?(Hash) && oauth[:auth][:type].is_a?(String)
+        OAuth::Factory.instance.create(**oauth, cache_ids: [*oauth[:cache_ids], mail_conf[:username]])
+      end
+
+      # @param value [Object] Value from JSON or YAML
+      # @return [Object] Copy of value, with keys of `Hash` as Symbols at all levels
+      def symbolized(value)
+        case value
+        when Hash then value.to_h { |k, v| [k.to_sym, symbolized(v)] }
+        when Array then value.map { |v| symbolized(v) }
+        else value
+        end
       end
     end
   end

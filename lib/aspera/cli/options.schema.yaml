@@ -347,6 +347,23 @@ components:
           description: Password for the above `username`.
           examples:
             - "<PASSWORD>"
+        auth:
+          type: string
+          description: >-
+            Login method of `username` on the SMTP server: with `password`, or with an OAuth token for `xoauth2` (see `oauth`).
+          enum:
+            - login
+            - plain
+            - cram_md5
+            - xoauth2
+          default: login
+        oauth:
+          type: object
+          # Open: the keys are the parameters of the token creator of `grant_method`, they depend on it
+          additionalProperties: true
+          description: >-
+            For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`) and its parameters
+            (e.g. `base_url`, `grant_type`, `auth`, `params`).
         from_email:
           type: string
           description: Sender address (used in `From:` header and as reply-to). Defaults to `username` when defined.
