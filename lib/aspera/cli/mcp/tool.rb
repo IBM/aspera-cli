@@ -122,7 +122,7 @@ module Aspera
           attr_accessor :web_secret
           # @return [String, nil] Main folder of the server: the commands of the client run in it, whatever the client gives
           attr_accessor :main_folder
-          # @return [String, nil] Configuration file (presets) of the server: the commands of the client use it, whatever the client gives
+          # @return [String, nil] Configuration file (presets) of the server, `nil`: none: the commands of the client use it, whatever the client gives
           attr_accessor :config_file
           # @return [Hash, nil] Option `vault` of the server (stores of `@vault:`): the commands of the client use it, whatever the client gives
           attr_accessor :vault

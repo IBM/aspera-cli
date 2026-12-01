@@ -3116,6 +3116,8 @@ All options for `ascli` can be set on command line, or by env vars, or using [Op
 A configuration file provides a way to define default values, especially for authentication options, thus avoiding having to always specify those options on the command line.
 
 The default configuration file is: `$HOME/.aspera/ascli/config.yaml` (this can be overridden with option `config_file`).
+To run without configuration file: `--config-file=@none:`: no [Option Preset](#option-preset) is read, and a command that changes the configuration fails.
+An empty file is an empty configuration.
 
 The configuration file is a catalog of named lists of options, called: [Option Preset](#option-preset).
 Then, instead of specifying some common options on the command line (for example, address, credentials), it is possible to invoke the ones of an [Option Preset](#option-preset) (for example, `<PRESET_NAME>`) using the option `preset`: `--preset=<PRESET_NAME>` or its shortcut: `-P<PRESET_NAME>`.
@@ -3304,6 +3306,9 @@ When a plugin is invoked, the preset associated with the name of the plugin is l
 > The special plugin name `config` in the `default` preset points to a preset containing **global default options**
 > (such as `--log-level`, `--vault`, `--interactive`), loaded before any plugin is invoked.
 > To set global default options, use the `GLOBAL` keyword (see [Plugin: `config`](#plugin-config-configuration)).
+> Option `-N` skips it too.
+> To skip only the preset of the plugin, load the global one by its name: `-N -P@preset:default.config`.
+> Options used at startup (`progress_bar`, `fpac`, `proxy_credentials`) are not taken from a preset loaded with `-P`.
 
 Operations on this preset are done using regular `config` operations:
 
@@ -3541,8 +3546,8 @@ Some options are global, others are available only for some plugins (the plugin 
 
 Options are loaded using this algorithm:
 
-- If option `--no-default` (or `-N`) is specified, then no default value is loaded for the plugin
-- Else it looks for the name of the plugin as key in section `default`, the value is the name of the default [Option Preset](#option-preset) for it, and loads it.
+- If option `--no-default` (or `-N`) is specified, then no default preset is loaded: neither the global one nor the one of the plugin.
+- Else it looks for `config` (global default options), then for the name of the plugin, as key in section `default`: the value is the name of the default [Option Preset](#option-preset), and loads it.
 - If option `--preset=<NAME>` is specified (or `-P<NAME>`), this reads the [Option Preset](#option-preset) specified from the configuration file by name.
 - If option `--preset=<EXTENDED_VALUE_HASH>` is specified, it is used as option values (`Hash` of option/value pairs).
 - Environment variables are evaluated.
@@ -3550,7 +3555,8 @@ Options are loaded using this algorithm:
 
 Options are evaluated in the order of command line.
 
-To avoid loading the default [Option Preset](#option-preset) for a plugin, use: `-N`
+To avoid loading the default [Option Preset](#option-preset) (global and of the plugin), use: `-N`.
+To skip only the one of the plugin: `-N -P@preset:default.config`.
 
 On command line, words in option names are separated by a dash (`-`).
 In the configuration file, the separator is an underscore.
@@ -6967,7 +6973,8 @@ OPTIONS: global
     --pid-file=VALUE               Write process identifier to file, delete on exit
     --parser=none|json|ruby|yaml   Default parser for structured parameters and options
     --home=VALUE                   Home folder for tool
-    --config-file=VALUE            Path to YAML file with preset configuration
+    --config-file=VALUE            Path to YAML file with preset configuration (DEF: config.yaml in folder of option home, @none: no configuration file)
+-N, --no-default                   Do not load the default presets (section default): global and of plugin
     --secret=VALUE                 Secret for access keys
     --vault=HASH                   Secret vault configuration
     --vault-password=VALUE         Vault password
@@ -6987,7 +6994,6 @@ OPTIONS: global
     --notify-template=VALUE        Email: ERB template for notification of transfers
     --cache-tokens=yes|no          Save and reuse OAuth tokens
     --expand-mounts=yes|no         Commands: list commands of sub-trees provided by another plugin
--N, --no-default                   Do not load default configuration for plugin
     --insecure=yes|no              HTTP/S: Do not validate any certificate
     --ignore-certificate=LIST      HTTP/S: Do not validate certificate for these URLs
     --warn-insecure=yes|no         HTTP/S: Issue a warning if certificate is ignored
@@ -13707,6 +13713,10 @@ With `xoauth2`, `smtp_settings` does not get a token: `email_test` checks the lo
 ascli config smtp_settings --smtp=@preset:smtp_google
 ascli config email_test --smtp=@preset:smtp_google --notify-to=sample.dest@example.com
 ```
+
+> [!NOTE]
+> Like other `Hash` options, a value of `smtp` given on the command line is merged with the one of the global default preset, if any: keys that it does not set (for example, `from_email` or `password`) come from the default.
+> To test a configuration alone, skip the default presets with `-N`: `ascli -N config email_test --smtp=@preset:smtp_google ...`
 
 #### Notifications for transfer status
 

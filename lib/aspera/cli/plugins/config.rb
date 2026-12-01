@@ -136,7 +136,8 @@ module Aspera
         command(
           :open, description: 'Open the configuration file in the default editor',
           action: lambda do |**|
-            Environment.instance.open_editor(context.presets.config_file.to_s)
+            Aspera.assert(!context.presets.config_file.nil?, type: Cli::BadArgument) { 'No configuration file (option config_file)' }
+            Environment.instance.open_editor(context.presets.config_file)
             Result::Nothing.new
           end
         )
@@ -217,7 +218,7 @@ module Aspera
         )
         command :gem, description: 'Show gem information'
         command :folder, description: 'Show the configuration folder path', action: ->(**) { Result::Text.new(context.main_folder) }
-        command :file, description: 'Show the configuration file path', action: ->(**) { Result::Text.new(context.presets.config_file) }
+        command :file, description: 'Show the configuration file path', action: ->(**) { context.presets.config_file.nil? ? Result::Null.new : Result::Text.new(context.presets.config_file) }
         command(
           :email_test, description: 'Send a test email',
           action: lambda do |**|
@@ -370,7 +371,6 @@ module Aspera
         option :notify_template,    description: 'Email: ERB template for notification of transfers', security: :low
         option :cache_tokens,       description: 'Save and reuse OAuth tokens', allowed: Option::Type::BOOLEAN, default: true
         option :expand_mounts,      description: 'Commands: list commands of sub-trees provided by another plugin', allowed: Option::Type::BOOLEAN, default: false
-        option :no_default,         description: 'Do not load default configuration for plugin', allowed: Option::Type::NONE, short: 'N', on_set: -> { presets.use_plugin_defaults = false }
         # `on_set` callbacks of HTTP options are methods of `http_config`
         use_options Http, target: -> { http_config }
 

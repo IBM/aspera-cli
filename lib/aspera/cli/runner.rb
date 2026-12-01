@@ -10,6 +10,7 @@ require_relative 'formatter'
 require_relative 'table_fitter'
 require_relative 'plugins/factory'
 require_relative 'bootstrapper'
+require_relative 'special_values'
 require_relative '../rest/aspera_errors' # registers error handlers of Aspera REST APIs
 require_relative 'plugins/config'
 require_relative 'mailer'
@@ -39,11 +40,11 @@ module Aspera
       # Minimum initialization, no exception raised
       # @param argv [Array<String>] command line arguments
       # @param main_folder [String, nil] main folder set by the program (not by the arguments), e.g. the one of the MCP server; `nil`: option `home`
-      # @param config_file [String, nil] configuration file set by the program (not by the arguments), e.g. the one of the MCP server; `nil`: option `config_file`
+      # @param config_file [String, nil] configuration file set by the program (not by the arguments), e.g. the one of the MCP server; `nil`: no configuration file; `DEF`: option `config_file`
       # @param vault [Hash, nil] option `vault` set by the program (not by the arguments), e.g. the one of the MCP server; `nil`: option `vault`
       # @param vault_password [String, nil] option `vault_password` set by the program (not by the arguments); `nil`: option `vault_password`
       # @return [nil]
-      def initialize(argv, main_folder: nil, config_file: nil, vault: nil, vault_password: nil)
+      def initialize(argv, main_folder: nil, config_file: SpecialValues::DEF, vault: nil, vault_password: nil)
         @main_folder = main_folder
         @config_file = config_file
         @vault = vault

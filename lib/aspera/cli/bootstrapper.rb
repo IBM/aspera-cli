@@ -61,10 +61,10 @@ module Aspera
 
       # @param context [Context] the shared context to populate
       # @param main_folder [String, nil] main folder set by the program, as by code: not restricted by the security level; `nil`: option `home`
-      # @param config_file [String, nil] configuration file set by the program, as by code: not restricted by the security level; `nil`: option `config_file`
+      # @param config_file [String, nil] configuration file set by the program, as by code: not restricted by the security level; `nil`: no configuration file; `DEF`: option `config_file`
       # @param vault [Hash, nil] option `vault` set by the program, as by code: not restricted by the security level; `nil`: option `vault`
       # @param vault_password [String, nil] option `vault_password` set by the program, as by code; `nil`: option `vault_password`
-      def initialize(context, main_folder: nil, config_file: nil, vault: nil, vault_password: nil)
+      def initialize(context, main_folder: nil, config_file: SpecialValues::DEF, vault: nil, vault_password: nil)
         Aspera.assert_type(context, Context) { 'context' }
         Aspera.assert_type(main_folder, String, NilClass) { 'main_folder' }
         Aspera.assert_type(config_file, String, NilClass) { 'config_file' }
@@ -116,16 +116,23 @@ module Aspera
       end
 
       # Declare + parse :config_file option: sets context.presets + context.http_config
+      # Declare :no_default: parsed before the global default preset is loaded, see #setup_extended_value_handlers
       def setup_config_file
         @context.options.declare(
-          :config_file, description: 'Path to YAML file with preset configuration', complete: :file, security: :low,
-          default: File.join(@context.main_folder, DEFAULT_CONFIG_FILENAME)
+          :config_file, description: "Path to YAML file with preset configuration (#{SpecialValues::DEF}: #{DEFAULT_CONFIG_FILENAME} in folder of option home, @none: no configuration file)",
+          complete: :file, security: :low, default: SpecialValues::DEF
         )
         # Set by code before parsing: a value on the command line has the same priority, and is refused if the security level does not allow option `config_file`
-        @context.options.set_option(:config_file, @config_file, source: :code, final: true) unless @config_file.nil?
+        @context.options.set_option(:config_file, @config_file, source: :code, final: true) unless @config_file.eql?(SpecialValues::DEF)
         @context.options.parse_options!
-        @context.presets = PresetManager.new(config_file: @context.options.get_option(:config_file))
+        config_file = @context.options.get_option(:config_file)
+        config_file = File.join(@context.main_folder, DEFAULT_CONFIG_FILENAME) if config_file.eql?(SpecialValues::DEF)
+        @context.presets = PresetManager.new(config_file: config_file)
         @context.http_config = Http.new
+        @context.options.declare(
+          :no_default, description: 'Do not load the default presets (section default): global and of plugin', allowed: Option::Type::NONE, short: 'N',
+          on_set: -> { @context.presets.use_plugin_defaults = false }
+        )
       end
 
       # context.vault + register @preset and @vault extended-value handlers + global config default preset

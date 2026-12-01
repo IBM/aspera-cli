@@ -49,6 +49,25 @@ RSpec.describe(Aspera::Cli::PresetManager) do
       expect(pm.config_presets['config']['version']).to(eq(Aspera::Cli::VERSION))
     end
 
+    it 'reads an empty file as an empty configuration, written only when changed' do
+      pm = manager("# only a comment\n")
+      expect(pm.config_presets.keys).to(eq(['config']))
+      expect(pm.save_if_needed).to(be(false))
+      expect(File.read(config_file)).to(eq("# only a comment\n"))
+      pm.set_key('p1', 'key', 'val')
+      expect(pm.save_if_needed).to(be(true))
+      expect(described_class.new(config_file: config_file).config_presets['p1']).to(eq({'key' => 'val'}))
+    end
+
+    it 'reads nothing without configuration file, and refuses to save a change' do
+      pm = described_class.new(config_file: nil)
+      expect(pm.config_presets.keys).to(eq(['config']))
+      expect(pm.save_if_needed).to(be(false))
+      pm.set_key('p1', 'key', 'val')
+      expect { pm.save_if_needed }.to(raise_error(Aspera::Cli::BadArgument, /No configuration file/))
+      expect(Dir.children(@dir)).to(be_empty)
+    end
+
     it 'raises on YAML syntax error' do
       expect { manager("a: [\n") }.to(raise_error(Psych::SyntaxError))
     end

@@ -3035,6 +3035,8 @@ All options for <%=tool%> can be set on command line, or by env vars, or using [
 A configuration file provides a way to define default values, especially for authentication options, thus avoiding having to always specify those options on the command line.
 
 The default configuration file is: `$HOME/.aspera/<%=cmd%>/config.yaml` (this can be overridden with option `config_file`).
+To run without configuration file: `--config-file=@none:`: no [Option Preset](#option-preset) is read, and a command that changes the configuration fails.
+An empty file is an empty configuration.
 
 The configuration file is a catalog of named lists of options, called: [Option Preset](#option-preset).
 Then, instead of specifying some common options on the command line (for example, address, credentials), it is possible to invoke the ones of an [Option Preset](#option-preset) (for example, `<%=ph :preset_name%>`) using the option `preset`: `--preset=<%=ph :preset_name%>` or its shortcut: `-P<%=ph :preset_name%>`.
@@ -3223,6 +3225,9 @@ When a plugin is invoked, the preset associated with the name of the plugin is l
 > The special plugin name `config` in the `default` preset points to a preset containing **global default options**
 > (such as `--log-level`, `--vault`, `--interactive`), loaded before any plugin is invoked.
 > To set global default options, use the `GLOBAL` keyword (see [Plugin: `config`](#plugin-config-configuration)).
+> Option `-N` skips it too.
+> To skip only the preset of the plugin, load the global one by its name: `-N -P@preset:default.config`.
+> Options used at startup (`progress_bar`, `fpac`, `proxy_credentials`) are not taken from a preset loaded with `-P`.
 
 Operations on this preset are done using regular `config` operations:
 
@@ -3324,8 +3329,8 @@ Some options are global, others are available only for some plugins (the plugin 
 
 Options are loaded using this algorithm:
 
-- If option `--no-default` (or `-N`) is specified, then no default value is loaded for the plugin
-- Else it looks for the name of the plugin as key in section `default`, the value is the name of the default [Option Preset](#option-preset) for it, and loads it.
+- If option `--no-default` (or `-N`) is specified, then no default preset is loaded: neither the global one nor the one of the plugin.
+- Else it looks for `config` (global default options), then for the name of the plugin, as key in section `default`: the value is the name of the default [Option Preset](#option-preset), and loads it.
 - If option `--preset=<%=ph :name%>` is specified (or `-P<%=ph :name%>`), this reads the [Option Preset](#option-preset) specified from the configuration file by name.
 - If option `--preset=<%=ph :extended_value_hash%>` is specified, it is used as option values (`Hash` of option/value pairs).
 - Environment variables are evaluated.
@@ -3333,7 +3338,8 @@ Options are loaded using this algorithm:
 
 Options are evaluated in the order of command line.
 
-To avoid loading the default [Option Preset](#option-preset) for a plugin, use: `-N`
+To avoid loading the default [Option Preset](#option-preset) (global and of the plugin), use: `-N`.
+To skip only the one of the plugin: `-N -P@preset:default.config`.
 
 On command line, words in option names are separated by a dash (`-`).
 In the configuration file, the separator is an underscore.
@@ -8146,6 +8152,10 @@ With `xoauth2`, `smtp_settings` does not get a token: `email_test` checks the lo
 <%=cmd%> config smtp_settings --smtp=@preset:smtp_google
 <%=cmd%> config email_test --smtp=@preset:smtp_google --notify-to=sample.dest@example.com
 ```
+
+> [!NOTE]
+> Like other `Hash` options, a value of `smtp` given on the command line is merged with the one of the global default preset, if any: keys that it does not set (for example, `from_email` or `password`) come from the default.
+> To test a configuration alone, skip the default presets with `-N`: `<%=cmd%> -N config email_test --smtp=@preset:smtp_google ...`
 
 #### Notifications for transfer status
 

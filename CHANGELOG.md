@@ -17,10 +17,12 @@ Released: [Place date of release here]
 * Transfer spec: new parameters `filters`: include and exclude rules applied in the order of the list (`ascp` options `-N` and `-E`, form of the Node API), refused with `transferd` if an `exclude` rule comes before an `include` rule, and with `connect` if an `include` rule comes before an `exclude` rule (these agents apply the rules by kind), given to `connect` as `include_patterns` and `exclude_patterns`; `read_block_size` and `write_block_size` (`-g`, `-G`, sent as `read_size` and `write_size` to `connect`); `use_ipv6` (`-6`); `wss_cert_auth_path` (agent `direct`: certificate authority for Web Socket); `http_fallback_proxy` (`-x` and its credentials, agents `direct` and `transferd`: was only possible with `ascp_args`).
 * Parameters of option `transfer` for transfer spec parameters that one agent reads: `transferd`: `ascp_args` (as for `direct`, sent as `extra_opts`: one option per element, e.g. `-l100m`) and `report_skipped_files`; `connect`: `remote_hosts`; `httpgw`: `zip_required` and `download_name` (else set by `ascli`).
 * Option `smtp`: new keys `auth`, the login method (`login` by default, `plain`, `cram_md5`, `xoauth2`), and `oauth`, the parameters of the OAuth token used instead of `password` with `xoauth2`, e.g. for Microsoft 365, which turns off the login with a password for SMTP by default at the end of December 2026, or for Google Workspace with a service account (`grant_method` `jwt`, private key in `private_key`). The token is cached, and renewed once if the SMTP server refuses it. See the manual, section "SMTP for email notifications".
+* Option `config_file`: `--config-file=@none:` runs without configuration file: no preset is read, and a command that changes the configuration fails. Its default value is `DEF` (`config.yaml` in the folder of option `home`, as before).
 * Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
 
 ### Issues Fixed
 
+* An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration, written only if a command changes it: it was renamed `<FILE>.pre<VERSION>.manual_conversion_needed` and the command failed (`/dev/null`: `Errno::EPERM`).
 * OAuth token cache: a token that can still be refreshed is kept until its refresh token expires (`refresh_expires_in` given by the server), else `token_cache_max_age` after it was obtained, now 30 days by default; a token without refresh token is deleted when it expires. A cached token was deleted 30 minutes after it was obtained, with its refresh token: e.g. with `shares --auth=web`, the browser login was asked again after 30 minutes, although the session lasts 24 hours (also `faspex5`, `aoc` with `--auth=web`). `token_cache_max_age` in the default preset of a plugin is taken into account (it was ignored).
 * `config tokens list`: the information decoded from the token is shown, e.g. `exp` and `sub` of a JWT (it was not).
 * Option `lock_port`: when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (exit code 0: it also reported `unprocessed values` and exited with code 2). The port is closed when the command ends (`mcp server` executes commands in its process: the port stayed open).
@@ -57,6 +59,7 @@ Released: [Place date of release here]
 
 ### Breaking Changes
 
+* Option `-N` (`--no-default`) skips also the global default preset (`config` in section `default`, e.g. `cli_default`), as the manual describes it: it skipped only the default preset of the plugin. To skip only the one of the plugin: `-N -P@preset:default.config`.
 * `config preset update` (deprecated): an option that no plugin declares is refused (it was saved in the preset): use `config preset set <NAME> <KEY> <VALUE>`.
 
 ## 4.30.0

@@ -52,7 +52,7 @@ module Aspera
       private_constant :PRESET_DIG_SEPARATOR
 
       # Load the config file (created in memory if it does not exist).
-      # @param config_file         [String]  Absolute path to the YAML config file
+      # @param config_file         [String, nil] Absolute path to the YAML config file, `nil`: no configuration file (option `config_file` set to `@none:`)
       # @param use_plugin_defaults [Boolean] `false`: plugin default presets are not applied (see #plugin_default_name)
       def initialize(config_file:, use_plugin_defaults: true)
         @config_file         = config_file
@@ -80,33 +80,47 @@ module Aspera
       # Sets @config_presets and @checksum_on_disk, and declares the secrets found in presets to the secret hider.
       # A file that cannot be read (YAML error, duplicate keys, access) is left untouched: it shall be fixed.
       # A file with an unexpected structure is renamed for manual conversion, and a new one is created next time.
+      # An empty file (or with only comments, e.g. `/dev/null`) is an empty configuration, written only if a command changes it.
+      # Without configuration file, nothing is read, and a command that changes the configuration fails, see #save_if_needed.
       # @return [void]
       # @raise [Psych::SyntaxError] YAML syntax error in config file
       # @raise [Cli::Error] Config file cannot be read, or has an unexpected structure
       def read_config_file
         Log.log.debug { "config file is: #{@config_file}".red }
-        if File.exist?(@config_file)
+        # Content of the file, `nil` if no file, or empty
+        content = nil
+        # The new configuration is not written until changed: no file to create
+        save_new = false
+        if @config_file.nil?
+          Log.log.debug('no config file')
+        elsif File.exist?(@config_file)
           Log.log.debug { "loading #{@config_file}" }
           begin
-            # Before checksum: the conversion alone does not save the file
-            @config_presets = self.class.stringify_secrets(nil, Yaml.safe_load(File.read(@config_file)))
+            content = Yaml.safe_load(File.read(@config_file))
           rescue Psych::SyntaxError
             Log.log.error { "YAML error in config file: #{@config_file}" }
             raise
           rescue StandardError => e
             raise Cli::Error, "Config file #{@config_file}: #{e.message}"
           end
-          @checksum_on_disk = checksum
+          Log.log.debug { "empty config file: #{@config_file}" } if content.nil?
         else
           Log.log.warn { "No config file found. New configuration file: #{@config_file}" }
+          save_new = true
+        end
+        if content.nil?
           @config_presets = {Key::CONFIG => {Key::VERSION => 'new file'}}
-          # @checksum_on_disk remains nil: will be saved on first write
+          # @checksum_on_disk remains nil for a new file: will be saved on first write
+        else
+          # Before checksum: the conversion alone does not save the file
+          @config_presets = self.class.stringify_secrets(nil, content)
+          @checksum_on_disk = checksum
         end
         begin
           validate_config_presets!
         rescue StandardError => e
           Log.log.debug { "-> #{e.class.name} : #{e}" }
-          if File.exist?(@config_file)
+          unless content.nil?
             new_name = "#{@config_file}.pre#{Cli::VERSION}.manual_conversion_needed"
             File.rename(@config_file, new_name)
             Log.log.warn { "Renamed config file to #{new_name}." }
@@ -118,18 +132,21 @@ module Aspera
         Secret::Hider.instance.add_secrets_in(@config_presets)
         # After the changes made by the load itself (version stamp): saved also at a security level that refuses changes
         @checksum_loaded = checksum
+        # No file, or an empty file: nothing to save until changed
+        @checksum_on_disk = @checksum_loaded if content.nil? && !save_new
       end
 
       # Save to disk only if content changed since last load/save.
       # At security levels `medium` and `high`, the configuration is read-only: a command shall not change it (the commands that write it are refused),
       # so that its presets are the ones of the operator, see `Security#check_credential_host`.
       # @return [Boolean] true if actually written
-      # @raise [BadArgument] If the presets were changed, at security level `medium` or `high`
+      # @raise [Cli::BadArgument] If the presets were changed, at security level `medium` or `high`, or without configuration file
       def save_if_needed
         Aspera.assert(!@config_presets.nil?, type: Cli::Error) { 'no configuration loaded' }
         current = checksum
         return false if @checksum_on_disk.eql?(current)
         Security.instance.check_level(:low, 'saving the configuration file') unless current.eql?(@checksum_loaded)
+        Aspera.assert(!@config_file.nil?, type: Cli::BadArgument) { 'No configuration file (option config_file): the configuration cannot be saved' }
         FileUtils.mkdir_p(File.dirname(@config_file))
         Environment.restrict_file_access(File.dirname(@config_file))
         Log.log.info { "Saving config file: #{@config_file}" }
