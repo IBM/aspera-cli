@@ -5,6 +5,7 @@
 
 require_relative '../assert'
 require_relative 'error'
+require_relative '../secret/hider'
 require 'singleton'
 
 module Aspera
@@ -35,11 +36,9 @@ module Aspera
       # Sources (`Option::Source`) of an option value set by the one who starts the process (environment, defaults, the program itself), not by a client.
       # A value from a preset is not one of them: a preset can also be given by the client (e.g. `--preset=@json:...`), see #add_configured.
       OPERATOR_SOURCES = %i[default code env].freeze
-      # Keys of a `Hash` option (e.g. parameters of agent `node` in option `transfer`) that hold a secret sent to its key `url`
-      CREDENTIAL_KEYS = %w[password client_secret private_key passphrase api_key].freeze
       # Keys of a transfer spec that hold a credential for its `remote_host`
       TRANSFER_CREDENTIAL_KEYS = %w[remote_password token ssh_private_key ssh_private_key_passphrase].freeze
-      private_constant :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES, :CREDENTIAL_KEYS, :TRANSFER_CREDENTIAL_KEYS
+      private_constant :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES, :TRANSFER_CREDENTIAL_KEYS
 
       def initialize
         reset
@@ -191,7 +190,7 @@ module Aspera
           "use the preset that has both the URL and the secret, or give the secret itself (#{where_to_set})"
       end
 
-      # Same as #check_credential_host for the keys of a `Hash`, e.g. the parameters of agent `node` in option `transfer`: key `url` and secret keys.
+      # Same as #check_credential_host for the keys of a `Hash`, e.g. the parameters of agent `node` in option `transfer`: key `url` and secret keys (by name, see `Secret::Hider#secret?`).
       # The provenance of a key is known only by its value, see #add_configured.
       # @param value [Object] Value of an option, checked if it is a `Hash` with key `url`
       # @param what  [String] For the error message, e.g. `option transfer`
@@ -200,9 +199,9 @@ module Aspera
         return unless value.is_a?(Hash)
         url = value['url'] || value[:url]
         return unless url.is_a?(String)
-        CREDENTIAL_KEYS.each do |key|
-          secret = value[key] || value[key.to_sym]
-          check_credential_host(what: "#{what}: #{key}", secret: secret, secret_source: nil, url: url, url_source: nil) unless secret.nil?
+        value.each do |key, secret|
+          next unless Secret::Hider.instance.secret?(key, secret)
+          check_credential_host(what: "#{what}: #{key}", secret: secret, secret_source: nil, url: url, url_source: nil)
         end
       end
 

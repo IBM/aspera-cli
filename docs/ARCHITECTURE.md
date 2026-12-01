@@ -1248,10 +1248,12 @@ How it is enforced, in one place for each kind of feature:
 | Plugin folder | `security:` of `Factory#add_lookup_folder` | `Factory#add_plugins_from_lookup_folders` and `Factory#plugin_class`: a file written after start is not loaded |
 | Extended value | `Security::EXTENDED_VALUE_LEVELS` | `Security#check_extended_value` |
 | Written file | `Security#writable_path` | `config download`, `TransferAgent#start` (receive) |
+| Secret of the configuration (levels `medium` and `high`) | Name of the option (`Secret::Hider#secret?`), and `sent_to:` of `option` / `Parser#declare` (`Option::Value#sent_to`): options with the URLs that receive it, default `url` | `Parser#check_credential_host` and `Security#check_credential_host`; secret keys of a `Hash` option with key `url`: `Security#check_credentials_in` |
 | Preset | The same options and sub-options, and `Security#check_stored_value` | `PresetActions#check_preset_entry`: a preset is evaluated later, maybe at level `low` |
 
 The level is also the way to extend: a new option, sub-option or command that executes, downloads, or loads code, or writes a file chosen by the user, shall declare `security: :low` (or `x-security: low`).
 A file written by a command shall go through `Security#writable_path`.
+A secret option sent to another URL than option `url` shall declare it with `sent_to:` (`false` when sent to a fixed host or used locally).
 Specs: `security_spec.rb`, `plugin_security_spec.rb`, `preset_actions_spec.rb`.
 
 ### Credential Storage

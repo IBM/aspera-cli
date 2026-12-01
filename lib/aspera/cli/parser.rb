@@ -174,8 +174,9 @@ module Aspera
       # @param schema        [String] schema path documenting the Hash form of this option
       # @param complete      [Symbol, nil] values proposed by shell completion, one of `Complete::KINDS`
       # @param security      [Symbol, nil] most restrictive security level at which the option is available, see `Security`
+      # @param sent_to       [Symbol, Array<Symbol>, false, nil] for a secret option: options with the URLs that receive the secret (default: `url`), see `Option::Value`
       # @param block [Proc] Block to execute when option is found
-      def declare(option_symbol, description: nil, short: nil, allowed: nil, default: nil, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, &block)
+      def declare(option_symbol, description: nil, short: nil, allowed: nil, default: nil, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil, &block)
         Aspera.assert_type(option_symbol, Symbol)
         Aspera.assert(!@registry.declared?(option_symbol)) { "#{option_symbol} already declared" }
         if on_set && allowed.eql?(Option::Type::NONE)
@@ -200,7 +201,8 @@ module Aspera
             deprecation: deprecation,
             schema:      schema,
             complete:    complete,
-            security:    security
+            security:    security,
+            sent_to:     sent_to
           ),
           short: short
         )
@@ -330,28 +332,26 @@ module Aspera
           end
         end
         option.validate_complete(result) if complete
-        check_credential_host(option_symbol) if !result.nil? && CREDENTIAL_OPTIONS.include?(option_symbol)
+        check_credential_host(option) if result.is_a?(String)
         Security.instance.check_credentials_in(result, what: "option #{option_symbol}")
         result
       end
 
-      # Options that hold a secret sent to the server at option `url`: a client must not redirect them to a host it chooses, see `Security#check_credential_host`
-      CREDENTIAL_OPTIONS = %i[password client_secret private_key passphrase].freeze
-
-      # When a credential is read while a host option `url` is declared, refuse (at levels medium and high) to send a secret of the server's configuration
-      # to a `url` that is not in its configuration, e.g. chosen by a client.
-      # @param secret_symbol [Symbol] the credential option being read
-      def check_credential_host(secret_symbol)
-        return unless option_declared?(:url)
-        secret = option_def(secret_symbol)
-        url = option_def(:url)
-        Security.instance.check_credential_host(
-          what:          "option #{secret_symbol}",
-          secret:        secret.value,
-          secret_source: secret.source,
-          url:           url.value,
-          url_source:    url.source
-        )
+      # When a secret option is read (by name, see `Option::Value#sent_to`), refuse (at levels medium and high) to send a secret of the server's configuration
+      # to a URL that is not in its configuration, e.g. chosen by a client: option `url`, or the options declared by the secret option.
+      # @param secret [Option::Value] the secret option being read
+      def check_credential_host(secret)
+        secret.sent_to.each do |url_symbol|
+          next unless option_declared?(url_symbol)
+          url = option_def(url_symbol)
+          Security.instance.check_credential_host(
+            what:          url_symbol.eql?(:url) ? "option #{secret.option}" : "option #{secret.option} (sent to option #{url_symbol})",
+            secret:        secret.value,
+            secret_source: secret.source,
+            url:           url.value,
+            url_source:    url.source
+          )
+        end
       end
 
       # Set an option value by name: store value and call the `on_set` callback

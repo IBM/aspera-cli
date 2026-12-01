@@ -34,6 +34,8 @@ module Aspera
         attr_reader :sensitive, :schema, :deprecation
         # [Symbol, nil] Most restrictive security level at which the option is available, `nil`: all levels, see `Security`
         attr_reader :security
+        # [Array<Symbol>] For a secret option: options with the URLs that receive the secret (or what is obtained with it), see `Parser#check_credential_host`
+        attr_reader :sent_to
         # [String, nil] For a `Hash` option: key of a `String` value
         attr_reader :shorthand
         # [Symbol, nil] Values proposed by shell completion, one of `Complete::KINDS`
@@ -57,12 +59,14 @@ module Aspera
         # @param schema [String] Declaration of schema
         # @param complete [Symbol, nil] Values proposed by shell completion, one of `Complete::KINDS`
         # @param security [Symbol, nil] Most restrictive security level at which the option is available (e.g. `:low`: executes code), see `Security`
+        # @param sent_to [Symbol, Array<Symbol>, false, nil] For a secret option (by name, see `Secret::Hider#secret?`): options with the URLs that receive the secret,
+        #   `nil`: option `url`, `false`: none (sent to a fixed host, or used locally)
         # `allowed`:
         # - `nil` No validation, so just a string
         # - `Class` The single allowed Class
         # - `Array<Class>` Multiple allowed classes
         # - `Array<Symbol>` List of allowed values
-        def initialize(option:, description: nil, allowed: Type::STRING, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil)
+        def initialize(option:, description: nil, allowed: Type::STRING, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil)
           Log.log.trace1 { "option: #{option}, allowed: #{allowed}" }
           @option = option
           @description = description
@@ -71,6 +75,13 @@ module Aspera
           @block = nil
           # by default passwords and secrets are sensitive, else specify when declaring the option
           @sensitive = Secret::Hider.instance.secret?(@option, '')
+          Aspera.assert(sent_to.nil? || @sensitive) { "#{@option}: sent_to is for a secret option" }
+          @sent_to =
+            case sent_to
+            when nil then @sensitive ? [:url] : []
+            when false then []
+            else Array(sent_to)
+            end
           @deprecation = Deprecation.create(deprecation)
           @schema = schema
           @shorthand = shorthand

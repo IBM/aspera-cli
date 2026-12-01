@@ -25,6 +25,7 @@ module Aspera
     # @!attribute schema      [String, nil]          JSON schema name; also derives description when nil
     # @!attribute complete    [Symbol, nil]          Values proposed by shell completion, one of `Complete::KINDS` (e.g. `:file`)
     # @!attribute security    [Symbol, nil]          Most restrictive security level at which the option is available (`:low`: executes code), see `Security`
+    # @!attribute sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret, see `Option::Value`
     Option = Struct.new(
       :name,
       :description,
@@ -37,6 +38,7 @@ module Aspera
       :schema,
       :complete,
       :security,
+      :sent_to,
       keyword_init: true
     ) do
       # Declare this option on a parser, resolving the `on_set` callback.
@@ -55,7 +57,8 @@ module Aspera
           deprecation: deprecation,
           schema:      schema,
           complete:    complete,
-          security:    security
+          security:    security,
+          sent_to:     sent_to
         )
       end
 

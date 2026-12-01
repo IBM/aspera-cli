@@ -185,6 +185,8 @@ module Aspera
           Aspera.assert(params.key?('url'), type: Cli::BadArgument) do
             "Missing option #{Cli::Parser.option_name_to_line(:url)} (or #{Cli::Parser.option_name_to_line(:transfer)} with agent transferd and key url)"
           end
+          # Options and keys of option `transfer` are merged: an API key of the configuration must not go to a URL of the client
+          Cli::Security.instance.check_credentials_in(params, what: 'transferd daemon')
           return params
         end
 

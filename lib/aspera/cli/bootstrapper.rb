@@ -132,7 +132,7 @@ module Aspera
       def setup_extended_value_handlers
         @context.options.declare(:secret, description: 'Secret for access keys')
         @context.options.declare(:vault, schema: Schema::Registry::VAULT_OPTIONS, convert: VaultManager.method(:convert_option), security: :low)
-        @context.options.declare(:vault_password, description: 'Vault password', security: :low)
+        @context.options.declare(:vault_password, description: 'Vault password', security: :low, sent_to: false)
         # Set by code before parsing: a value on the command line has the same priority, and is refused if the security level does not allow these options
         @context.options.set_option(:vault, @vault, source: :code, final: true) unless @vault.nil?
         @context.options.set_option(:vault_password, @vault_password, source: :code, final: true) unless @vault_password.nil?

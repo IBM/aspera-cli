@@ -9,6 +9,9 @@
 require_relative '../lib/aspera/cli/runner'
 require_relative '../lib/aspera/plugins/node/commands'
 require_relative '../lib/aspera/plugins/server/commands'
+require_relative '../lib/aspera/plugins/orchestrator/commands'
+require_relative '../lib/aspera/plugins/cos/commands'
+require_relative '../lib/aspera/plugins/transferd/commands'
 require 'securerandom'
 require 'fileutils'
 require 'tmpdir'
@@ -28,7 +31,10 @@ module Aspera
           'config'   => {'version' => VERSION},
           'myserver' => {'url' => server_url, 'username' => 'user1', 'password' => secret},
           'srv'      => {'url' => 'ssh://server.example.com:33001', 'username' => 'user1', 'password' => secret},
-          'mynode'   => {'agent' => 'node', 'url' => 'https://node.example.com', 'username' => 'ak1', 'password' => SecureRandom.hex(16)}
+          'mynode'   => {'agent' => 'node', 'url' => 'https://node.example.com', 'username' => 'ak1', 'password' => SecureRandom.hex(16)},
+          'orch'     => {'url' => 'https://orch.example.com/aspera/orchestrator', 'username' => 'user1', 'apikey' => secret},
+          'mycos'    => {'bucket' => 'bucket1', 'endpoint' => 'https://s3.example.com', 'apikey' => secret, 'crn' => SecureRandom.hex(16)},
+          'daemon'   => {'url' => '127.0.0.1:55002', 'api_key' => secret}
         }
       end
 
@@ -100,6 +106,37 @@ module Aspera
 
       it 'sends the secret of agent node of a preset to its URL' do
         expect { upload('--transfer=@preset:mynode') }.to(raise_error(Error, 'called: https://node.example.com'))
+      end
+
+      # Secret options other than `password`: by name, with the options of the URLs that receive them
+      context 'with an API key' do
+        # @return [Regexp] Message of a secret option refused
+        def refused_option(name)
+          /option #{Regexp.escape(name)}: a secret of the configuration cannot be sent to a URL that is not in the configuration at security level high/
+        end
+
+        it 'sends the API key of a preset to its URL' do
+          expect { run('orchestrator', 'info', '--preset=orch') }.to(raise_error(Error, 'called: https://orch.example.com/aspera/orchestrator'))
+        end
+
+        it 'refuses the API key of a preset with another URL' do
+          expect { run('orchestrator', 'info', '--preset=orch', "--url=#{client_url}") }.to(raise_error(BadArgument, refused_option('apikey')))
+        end
+
+        it 'sends the API key of cos to the default authentication URL and the storage endpoint of the preset' do
+          expect { run('cos', 'node', 'info', '--preset=mycos') }.to(raise_error(Error, 'called: https://s3.example.com'))
+        end
+
+        it 'refuses the API key of cos with another authentication URL or storage endpoint' do
+          expect { run('cos', 'node', 'info', '--preset=mycos', "--identity=#{client_url}") }.to(raise_error(BadArgument, refused_option('apikey (sent to option identity)')))
+          expect { run('cos', 'node', 'info', '--preset=mycos', "--endpoint=#{client_url}") }.to(raise_error(BadArgument, refused_option('apikey (sent to option endpoint)')))
+        end
+
+        it 'refuses the API key of a transferd daemon with another URL, given by option or in option transfer' do
+          expect { run('transferd', 'info', '--preset=daemon', '--url=127.0.0.2:55002') }.to(raise_error(BadArgument, refused_option('api_key')))
+          expect { run('transferd', 'info', '--transfer=@json:{"agent":"transferd","url":"127.0.0.2:55002"}', '--api-key=@preset:daemon.api_key') }
+            .to(raise_error(BadArgument, /transferd daemon: api_key: a secret of the configuration cannot be sent/))
+        end
       end
 
       it 'does not change the configuration' do

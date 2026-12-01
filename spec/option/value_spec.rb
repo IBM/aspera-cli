@@ -50,4 +50,24 @@ RSpec.describe(Aspera::Cli::Option::Value) do
       Aspera::Cli::Security.instance.reset
     end
   end
+
+  # Options with the URLs that receive a secret option, checked by `Parser#check_credential_host`
+  describe '#sent_to' do
+    it 'is option url for a secret option, by name' do
+      %i[password apikey api_key client_secret secret ats_secret dynamic_key].each do |name|
+        expect(described_class.new(option: name).sent_to).to(eq([:url]))
+      end
+      expect(described_class.new(option: :username).sent_to).to(eq([]))
+    end
+
+    it 'is the options declared, or none' do
+      expect(described_class.new(option: :apikey, sent_to: %i[identity endpoint]).sent_to).to(eq(%i[identity endpoint]))
+      expect(described_class.new(option: :crn, sent_to: :endpoint).sent_to).to(eq([:endpoint]))
+      expect(described_class.new(option: :vault_password, sent_to: false).sent_to).to(eq([]))
+    end
+
+    it 'is declared only for a secret option' do
+      expect { described_class.new(option: :username, sent_to: :url) }.to(raise_error(Aspera::AssertError, /username: sent_to is for a secret option/))
+    end
+  end
 end

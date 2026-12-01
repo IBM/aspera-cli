@@ -429,6 +429,8 @@ module Aspera
           expect { security.check_credentials_in({'agent' => 'node', 'url' => 'https://elsewhere.example.com', 'password' => secret}, what: 'option transfer') }
             .to(raise_error(BadArgument, /option transfer: password: a secret of the configuration cannot be sent/))
           expect { security.check_credentials_in({url: 'https://elsewhere.example.com', api_key: secret}, what: 'option transfer') }.to(raise_error(BadArgument, /api_key/))
+          # Secret keys by name, see `Secret::Hider#secret?`
+          expect { security.check_credentials_in({'url' => 'https://elsewhere.example.com', 'apikey' => secret}, what: 'o') }.to(raise_error(BadArgument, /o: apikey: a secret/))
         end
 
         it 'allows the URL of the configuration, a secret of the client, and a value without URL' do

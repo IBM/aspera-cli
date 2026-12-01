@@ -23,10 +23,11 @@ module Aspera
         CLOUD_TABLE = %w[id name].freeze
         private_constant :CLOUD_TABLE
 
-        option :ibm_api_key, description: 'IBM API key, see https://cloud.ibm.com/iam/apikeys'
+        # Credentials sent to fixed hosts (IBM Cloud IAM, ATS API)
+        option :ibm_api_key, description: 'IBM API key, see https://cloud.ibm.com/iam/apikeys', sent_to: false
         option :instance,    description: 'ATS instance in ibm cloud'
-        option :ats_key,     description: 'ATS key identifier (ats_xxx)'
-        option :ats_secret,  description: 'ATS key secret'
+        option :ats_key,     description: 'ATS key identifier (ats_xxx)', sent_to: false
+        option :ats_secret,  description: 'ATS key secret', sent_to: false
         option :cloud,       description: 'Cloud provider'
         option :region,      description: 'Cloud region'
 
