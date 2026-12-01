@@ -299,7 +299,7 @@ module Aspera
             )
             # delete flag for Connect Client
             transfer_spec.delete('authentication')
-            statuses = transfer.start(transfer_spec)
+            statuses = transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_RECEIVE)
             result_transfer.push({'package' => pkg_id, Xfer::TransferAgent::STATUS_FIELD => statuses})
             # skip only if all sessions completed
             if statuses.is_a?(Aspera::Transfer::Result::Success) && skip_ids_persistency
@@ -338,7 +338,7 @@ module Aspera
             )
             # well, we asked a TS for connect, but we actually want a generic one
             transfer_spec.delete('authentication')
-            return Xfer::TransferAgent.result_object_transfer(package, transfer.start(transfer_spec))
+            return Xfer::TransferAgent.result_object_transfer(package, transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_SEND))
           else
             # send from remote shared folder
             if (m = Cli::Parser.percent_selector(shared_folder))

@@ -13,6 +13,9 @@ require 'tmpdir'
 module Aspera
   module Cli
     RSpec.describe(Aspera::Plugins::Xfer::TransferAgent) do
+      # @return [Hash] keywords of `start`: direction of the command, and its local files
+      def start_args = {direction: 'send', paths: [{'source' => 'file'}]}
+
       # @return [TransferAgent] transfer agent with options from the given command line and preset
       def build_transfer_agent(argv, preset: nil)
         context = Context.new
@@ -97,12 +100,12 @@ module Aspera
       end
 
       describe 'option dry_run' do
-        let(:transfer_spec) { {'remote_host' => 'localhost', 'direction' => 'send', 'remote_password' => '<PASSWORD>', 'paths' => [{'source' => 'file'}]} }
+        let(:transfer_spec) { {'remote_host' => 'localhost', 'direction' => 'send', 'remote_password' => '<PASSWORD>'} }
 
         it 'does not start the transfer: the final transfer spec is the result' do
           ta = build_transfer_agent(['--dry-run=yes', '--ts.target_rate_kbps=1000', '--to-folder=/folder'])
           expect(ta).not_to(receive(:agent_instance))
-          result = ta.start(transfer_spec)
+          result = ta.start(transfer_spec, **start_args)
           expect(result).to(be_a(Transfer::Result::DryRun))
           expect(result.transfer_spec).to(include('remote_host' => 'localhost', 'target_rate_kbps' => 1000, 'destination_root' => '/folder', 'paths' => [{'source' => 'file'}]))
           expect(Secret::Hider.instance.hidden_copy(result.transfer_spec)['remote_password']).not_to(eq('<PASSWORD>'))
@@ -110,8 +113,28 @@ module Aspera
 
         it 'ignores ssh_args and keys that are not parameters from the server, keeps those of option ts' do
           server_spec = transfer_spec.merge('ssh_args' => ['-oProxyCommand=date'], 'extra_opts' => [{'key' => '-v'}])
-          expect(build_transfer_agent(['--dry-run=yes']).start(server_spec.dup).transfer_spec.keys).not_to(include('ssh_args', 'extra_opts'))
-          expect(build_transfer_agent(['--dry-run=yes', '--ts.ssh_args=@json:["-v"]']).start(server_spec.dup).transfer_spec).to(include('ssh_args' => ['-v']))
+          expect(build_transfer_agent(['--dry-run=yes']).start(server_spec.dup, **start_args).transfer_spec.keys).not_to(include('ssh_args', 'extra_opts'))
+          expect(build_transfer_agent(['--dry-run=yes', '--ts.ssh_args=@json:["-v"]']).start(server_spec.dup, **start_args).transfer_spec).to(include('ssh_args' => ['-v']))
+        end
+
+        it 'refuses a direction of the server or of option ts that is not the one of the command' do
+          expect { build_transfer_agent(['--dry-run=yes', 'file']).start(transfer_spec.dup, direction: 'receive') }
+            .to(raise_error(Cli::Error, /Transfer spec of the server: direction is send, the command is receive/))
+          expect { build_transfer_agent(['--dry-run=yes', '--ts.direction=receive', 'file']).start(transfer_spec.dup, direction: 'send') }
+            .to(raise_error(Cli::BadArgument, /Option ts: direction is receive, the command is send/))
+          expect(build_transfer_agent(['--dry-run=yes', 'file']).start(transfer_spec.except('direction'), direction: 'send').transfer_spec).to(include('direction' => 'send'))
+        end
+
+        it 'sends the files of the user, not the paths of the server' do
+          server_spec = transfer_spec.merge('paths' => [{'source' => '/etc/hosts'}])
+          expect(build_transfer_agent(['--dry-run=yes', 'file']).start(server_spec, direction: 'send').transfer_spec['paths']).to(eq([{'source' => 'file'}]))
+        end
+
+        it 'receives the files of the server' do
+          server_spec = transfer_spec.merge('direction' => 'receive', 'paths' => [{'source' => '/package/file'}])
+          ta = build_transfer_agent(['--dry-run=yes'])
+          allow(ta).to(receive(:agent_instance).and_return(double('Agent', local_destination?: false)))
+          expect(ta.start(server_spec, direction: 'receive').transfer_spec['paths']).to(eq([{'source' => '/package/file'}]))
         end
 
         it 'refuses a command that changes something before the transfer' do
@@ -145,7 +168,7 @@ module Aspera
       # The agent of option `transfer` receives the final transfer spec, with the secrets of the command (e.g. token of the application)
       describe 'agent URL at security level high' do
         let(:agent) { double('Agent', local_destination?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
-        let(:transfer_spec) { {'remote_host' => 'server.example.com', 'direction' => 'send', 'token' => "Bearer #{SecureRandom.hex(8)}", 'paths' => [{'source' => 'file'}]} }
+        let(:transfer_spec) { {'remote_host' => 'server.example.com', 'direction' => 'send', 'token' => "Bearer #{SecureRandom.hex(8)}"} }
 
         before do
           Security.instance.options = {'level' => 'high'}
@@ -162,27 +185,27 @@ module Aspera
         end
 
         it 'refuses to send the secrets of the command to an agent URL that is not in the configuration' do
-          expect { node_transfer_agent('https://node.example.com').start(transfer_spec) }
+          expect { node_transfer_agent('https://node.example.com').start(transfer_spec, **start_args) }
             .to(raise_error(BadArgument, /option transfer: url: the secrets of the transfer \(token\) cannot be sent to an agent that is not in the configuration/))
           expect(agent).not_to(have_received(:start_transfer))
         end
 
         it 'sends them to an agent URL of the configuration' do
           Security.instance.add_configured('https://node.example.com')
-          expect(node_transfer_agent('https://node.example.com').start(transfer_spec)).to(be_a(Transfer::Result::Success))
+          expect(node_transfer_agent('https://node.example.com').start(transfer_spec, **start_args)).to(be_a(Transfer::Result::Success))
           expect(agent).to(have_received(:start_transfer))
         end
 
         it 'sends the secrets of the client, and a transfer spec without secrets' do
-          expect { node_transfer_agent('https://node.example.com', "--ts.token=Bearer #{SecureRandom.hex(8)}").start(transfer_spec) }.not_to(raise_error)
-          expect { node_transfer_agent('https://node.example.com').start(transfer_spec.except('token')) }.not_to(raise_error)
+          expect { node_transfer_agent('https://node.example.com', "--ts.token=Bearer #{SecureRandom.hex(8)}").start(transfer_spec, **start_args) }.not_to(raise_error)
+          expect { node_transfer_agent('https://node.example.com').start(transfer_spec.except('token'), **start_args) }.not_to(raise_error)
         end
 
         it 'does not check an agent set by the command (server given by the application), nor a dry run' do
           ta = node_transfer_agent('https://node.example.com')
           ta.agent_instance = agent
-          expect { ta.start(transfer_spec.dup) }.not_to(raise_error)
-          expect(node_transfer_agent('https://node.example.com', '--dry-run=yes').start(transfer_spec)).to(be_a(Transfer::Result::DryRun))
+          expect { ta.start(transfer_spec.dup, **start_args) }.not_to(raise_error)
+          expect(node_transfer_agent('https://node.example.com', '--dry-run=yes').start(transfer_spec, **start_args)).to(be_a(Transfer::Result::DryRun))
         end
       end
 

@@ -203,16 +203,14 @@ module Aspera
 
         command :health, description: 'Check transfer health'
         command(:upload, description: 'Upload files to server', transfer_paths: :send, action: lambda do |**|
-          server_transfer_spec['direction'] = Aspera::Transfer::Spec.transfer_type_to_direction(:upload)
-          Xfer::TransferAgent.result_transfer(transfer.start(server_transfer_spec))
+          Xfer::TransferAgent.result_transfer(transfer.start(server_transfer_spec, direction: Aspera::Transfer::Spec.transfer_type_to_direction(:upload)))
         end)
         command(
           :download,
           description: 'Download files from server',
           transfer_paths: :receive,
           action: lambda do |**|
-            server_transfer_spec['direction'] = Aspera::Transfer::Spec.transfer_type_to_direction(:download)
-            Xfer::TransferAgent.result_transfer(transfer.start(server_transfer_spec))
+            Xfer::TransferAgent.result_transfer(transfer.start(server_transfer_spec, direction: Aspera::Transfer::Spec.transfer_type_to_direction(:download)))
           end
         )
         command :sync, description: 'Synchronize files with server'
@@ -317,12 +315,10 @@ module Aspera
         def action_health_transfer(**)
           nagios = Nagios.new
           probe_ts = server_transfer_spec.merge({
-            'direction'     => 'send',
             'cookie'        => 'aspera.sync', # hide in console
-            'resume_policy' => 'none',
-            'paths'         => [{'source' => 'faux:///pingfile?1k', 'destination' => '.fasping'}]
+            'resume_policy' => 'none'
           })
-          statuses = transfer.start(probe_ts)
+          statuses = transfer.start(probe_ts, direction: Aspera::Transfer::Spec::DIRECTION_SEND, paths: [{'source' => 'faux:///pingfile?1k', 'destination' => '.fasping'}])
           if statuses.is_a?(Aspera::Transfer::Result::Success)
             nagios.add_ok('transfer', 'ok')
           else

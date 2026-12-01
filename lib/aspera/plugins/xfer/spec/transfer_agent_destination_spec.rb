@@ -64,7 +64,7 @@ module Aspera
       end
 
       it 'gives the destination as is at level low' do
-        transfer_agent(local: true, to_folder: 'relative/folder').start(receive_spec)
+        transfer_agent(local: true, to_folder: 'relative/folder').start(receive_spec, direction: 'receive')
         expect(started.first['destination_root']).to(eq('relative/folder'))
       end
 
@@ -72,19 +72,19 @@ module Aspera
         before { security.lock('in test', default: :high) }
 
         it 'refuses a local destination that is not in writable paths' do
-          expect { transfer_agent(local: true, to_folder: tmpdir).start(receive_spec) }.to(raise_error(BadArgument, /writing is refused by security level high/))
+          expect { transfer_agent(local: true, to_folder: tmpdir).start(receive_spec, direction: 'receive') }.to(raise_error(BadArgument, /writing is refused by security level high/))
           expect(started).to(be_empty)
         end
 
         it 'accepts a local destination in writable paths, and gives its real path' do
           security.reset
           security.options = {'level' => 'high', 'writable_paths' => [tmpdir]}
-          transfer_agent(local: true, to_folder: File.join(tmpdir, 'new')).start(receive_spec)
+          transfer_agent(local: true, to_folder: File.join(tmpdir, 'new')).start(receive_spec, direction: 'receive')
           expect(started.first['destination_root']).to(eq(File.join(File.realpath(tmpdir), 'new')))
         end
 
         it 'does not check a destination on a remote system' do
-          transfer_agent(local: false, to_folder: '/Upload').start(receive_spec)
+          transfer_agent(local: false, to_folder: '/Upload').start(receive_spec, direction: 'receive')
           expect(started.first['destination_root']).to(eq('/Upload'))
         end
       end

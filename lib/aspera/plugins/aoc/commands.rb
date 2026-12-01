@@ -505,7 +505,7 @@ module Aspera
             server_apifid.file_id,
             client_direction,
             add_ts
-          )))
+          ), direction: client_direction))
         end
 
         # Per-resource configuration for admin CRUD resources (see admin_resources.rb)
@@ -1103,7 +1103,7 @@ module Aspera
           end
           package_data['encryption_at_rest'] = true if transfer.user_transfer_spec['content_protection'].eql?('encrypt')
           created_package = aoc_api.create_package_simple(package_data, option_validate, new_user_option)
-          return Xfer::TransferAgent.result_object_transfer(created_package[:info], transfer.start(created_package[:spec], oauth_api: created_package[:node]))
+          return Xfer::TransferAgent.result_object_transfer(created_package[:info], transfer.start(created_package[:spec], direction: Aspera::Transfer::Spec::DIRECTION_SEND, oauth_api: created_package[:node]))
         end
 
         # packages > receive — package_id: from arguments:(:identifier) (or overridden by public_link)
@@ -1152,7 +1152,7 @@ module Aspera
             transfer.user_transfer_spec['destination_root'] = self.class.unique_folder(package_info, destination_folder, **per_package_def) unless per_package_def.empty?
             dest_folder = transfer.user_transfer_spec['destination_root'] || destination_folder
             formatter.display_status(%Q{Downloading package: [#{package_info['id']}] "#{package_info['name']}" to [#{dest_folder}]})
-            statuses = transfer.start(transfer_spec, oauth_api: package_node_api)
+            statuses = transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_RECEIVE, oauth_api: package_node_api)
             File.write(File.join(dest_folder, "#{package_id}.info.json"), package_info.to_json) if save_metadata && !statuses.is_a?(Aspera::Transfer::Result::DryRun)
             result_transfer.push({'package' => package_id, Xfer::TransferAgent::STATUS_FIELD => statuses})
             if skip_ids_persistency && statuses.is_a?(Aspera::Transfer::Result::Success)

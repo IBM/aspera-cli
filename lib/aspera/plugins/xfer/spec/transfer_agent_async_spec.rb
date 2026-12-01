@@ -51,11 +51,11 @@ module Aspera
 
       # Build a minimal transfer spec (direction send, no token — uses default destination)
       def ts
-        {
-          'direction' => 'send', 'remote_host' => 'host.example.com',
-         'remote_user' => 'xfer', 'paths' => [{'source' => '/src/file.txt'}]
-        }
+        {'direction' => 'send', 'remote_host' => 'host.example.com', 'remote_user' => 'xfer'}
       end
+
+      # @return [Hash] keywords of `start`: direction of the command, and its local files
+      def start_args = {direction: 'send', paths: [{'source' => '/src/file.txt'}]}
 
       # ── httpgw async (now supported) ────────────────────────────────────────
 
@@ -75,7 +75,7 @@ module Aspera
         end
 
         it 'returns Transfer::Result::Async (no longer raises)' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           expect(result).to(be_a(Aspera::Transfer::Result::Async))
           expect(result.status).to(eq('running'))
           expect(result.job_id).to(eq(job_id))
@@ -83,11 +83,11 @@ module Aspera
 
         it 'does NOT call wait_for_completion' do
           expect(agent_double).not_to(receive(:wait_for_completion))
-          ta.start(ts)
+          ta.start(ts, **start_args)
         end
 
         it 'persists the entry in AsyncTransferStore' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           store = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency)
           entry = store.read(result.job_id)
           expect(entry).not_to(be_nil)
@@ -97,7 +97,7 @@ module Aspera
         end
 
         it 'does NOT persist _agent_ref to the store' do
-          ta.start(ts)
+          ta.start(ts, **start_args)
           store = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency)
           entry = store.read(job_id)
           expect(entry).not_to(have_key('_agent_ref'))
@@ -129,7 +129,7 @@ module Aspera
         end
 
         it 'returns a Transfer::Result::Async with running status' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           expect(result).to(be_a(Aspera::Transfer::Result::Async))
           expect(result.status).to(eq('running'))
           expect(result.job_id).to(be_a(String))
@@ -138,11 +138,11 @@ module Aspera
 
         it 'does NOT call wait_for_completion' do
           expect(agent_double).not_to(receive(:wait_for_completion))
-          ta.start(ts)
+          ta.start(ts, **start_args)
         end
 
         it 'persists the entry in AsyncTransferStore' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           job_id = result.job_id
           store = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency)
           entry = store.read(job_id)
@@ -154,7 +154,7 @@ module Aspera
         end
 
         it 'does NOT persist _agent_ref to the store' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           store = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency)
           entry = store.read(result.job_id)
           expect(entry['agent_params']).not_to(have_key('_agent_ref'))
@@ -163,7 +163,7 @@ module Aspera
         it 'stores the type of the agent instance, not the one of option transfer (agent given by the application)' do
           agent = build_agent(agent_type: 'direct', extra_transfer_options: {'asynchronous' => true}).tap { |a| a.agent_instance = agent_double }
           allow(Aspera::Agent::Factory.instance).to(receive(:agent_name).with(agent_double).and_return(:node))
-          entry = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency).read(agent.start(ts).job_id)
+          entry = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency).read(agent.start(ts, **start_args).job_id)
           expect(entry['agent_type']).to(eq('node'))
         end
       end
@@ -186,7 +186,7 @@ module Aspera
         end
 
         it 'returns Transfer::Result::Async with the direct job_id' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           expect(result).to(be_a(Aspera::Transfer::Result::Async))
           expect(result.job_id).to(eq(job_id))
           expect(result.status).to(eq('running'))
@@ -194,11 +194,11 @@ module Aspera
 
         it 'does NOT call wait_for_completion' do
           expect(agent_double).not_to(receive(:wait_for_completion))
-          ta.start(ts)
+          ta.start(ts, **start_args)
         end
 
         it 'persists the entry in AsyncTransferStore (like all agents)' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           store = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency)
           entry = store.read(result.job_id)
           expect(entry).not_to(be_nil)
@@ -208,7 +208,7 @@ module Aspera
         end
 
         it 'does NOT persist _agent_ref to the store' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           store = Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency)
           entry = store.read(result.job_id)
           expect(entry['agent_params']).not_to(have_key('_agent_ref'))
@@ -230,12 +230,12 @@ module Aspera
         end
 
         it 'calls wait_for_completion and returns a Transfer::Result::Success' do
-          result = ta.start(ts)
+          result = ta.start(ts, **start_args)
           expect(result).to(be_a(Aspera::Transfer::Result::Success))
         end
 
         it 'does NOT write to AsyncTransferStore' do
-          ta.start(ts)
+          ta.start(ts, **start_args)
           expect(Aspera::Plugins::Xfer::AsyncTransferStore.new(persistency).list).to(be_empty)
         end
       end
@@ -265,17 +265,17 @@ module Aspera
           # Generated, none in source
           new_authorization = "Bearer #{SecureRandom.hex(8)}"
           oauth = double('OAuth', renewed_authorization: new_authorization)
-          ta.start(ts, oauth_api: double('Node', auth_params: {type: :oauth2}, oauth: oauth))
+          ta.start(ts, **start_args, oauth_api: double('Node', auth_params: {type: :oauth2}, oauth: oauth))
           expect(regenerator_given.call).to(eq(new_authorization))
         end
 
         it 'is not given for an API without OAuth' do
-          ta.start(ts, oauth_api: double('Node', auth_params: {type: :basic}))
+          ta.start(ts, **start_args, oauth_api: double('Node', auth_params: {type: :basic}))
           expect(regenerator_given).to(be_nil)
         end
 
         it 'is not given without API' do
-          ta.start(ts)
+          ta.start(ts, **start_args)
           expect(regenerator_given).to(be_nil)
         end
       end

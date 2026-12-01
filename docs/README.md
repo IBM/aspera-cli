@@ -5778,6 +5778,8 @@ The [**transfer-spec**](#transfer-specification) of a command often comes from t
 `ascli` keeps only the parameters of the [Transfer Specification Reference](#transfer-specification-reference) that a server sets: a key that is not a parameter (for example `extra_opts`, which `transferd` reads), and a parameter restricted by the [security level](#security-level) (`ssh_args`), are ignored with a warning, at all levels.
 Only option `ts` sets them.
 The [Node emulator](#node-emulator) refuses them in a transfer request of a client.
+The direction (`send` or `receive`) is the one of the command: a different direction in the transfer spec of the server, or in option `ts`, is refused.
+The local files of an upload are the ones of the user (or of the command), never the `paths` of the server; the `paths` of the server are used for a download: they are its files.
 
 It is possible to modify or add any of the supported [**transfer-spec**](#transfer-specification) parameters using the `ts` option.
 The `ts` option accepts a `Hash` [Extended Value](#extended-value-syntax) containing one or several [**transfer-spec**](#transfer-specification) parameters.

@@ -352,20 +352,33 @@ module Aspera
         end
 
         # Start a transfer and wait for completion, plugins shall use this method
-        # @param transfer_spec [Hash] transfer specification
+        # The transfer spec comes from the server (e.g. `upload_setup`): the server does not choose the direction, nor the local files.
+        # @param transfer_spec [Hash]              Transfer specification
+        # @param direction     [String]            Direction of the command: `send` or `receive`
+        # @param paths         [Array<Hash>, nil]  Paths set by the command (e.g. a file it generated), else: those of the user, and for `receive` those of the server
         # @param oauth_api     [Rest::Client, nil] API whose OAuth token renews the bearer token of the transfer, if rejected
-        def start(transfer_spec, oauth_api: nil)
+        def start(transfer_spec, direction:, paths: nil, oauth_api: nil)
           # check parameters
           Aspera.assert_type(transfer_spec, Hash) { 'transfer_spec' }
+          Aspera.assert_values(direction, [Aspera::Transfer::Spec::DIRECTION_SEND, Aspera::Transfer::Spec::DIRECTION_RECEIVE]) { 'direction' }
+          Aspera.assert_type(paths, Array, NilClass) { 'paths' }
           raise "Wrong remote host: #{CP4I_REMOTE_HOST_LB}" if transfer_spec['remote_host'].eql?(CP4I_REMOTE_HOST_LB)
           # The transfer spec of the command comes from the server (e.g. `upload_setup`): only the user sets a parameter that acts on the local host, e.g. `ssh_args`
           removed = Aspera::Transfer::Spec.restrict_to_peer(transfer_spec)
           Log.log.warn { "Transfer spec of the server: ignored #{removed.join(', ')}: not a parameter, or only option ts sets it" } unless removed.empty?
+          # The direction is the one of the command: a download does not send local files, an upload does not write local files
+          Aspera.assert(transfer_spec['direction'].nil? || transfer_spec['direction'].eql?(direction), type: Cli::Error) do
+            "Transfer spec of the server: direction is #{transfer_spec['direction']}, the command is #{direction}"
+          end
+          Aspera.assert(@user_transfer_spec['direction'].nil? || @user_transfer_spec['direction'].eql?(direction), type: Cli::BadArgument) do
+            "Option ts: direction is #{@user_transfer_spec['direction']}, the command is #{direction}"
+          end
+          transfer_spec['direction'] = direction
           # process :src option
-          case transfer_spec['direction']
+          case direction
           when Aspera::Transfer::Spec::DIRECTION_RECEIVE
             # init default if required in any case
-            @user_transfer_spec['destination_root'] ||= destination_folder(transfer_spec['direction'])
+            @user_transfer_spec['destination_root'] ||= destination_folder(direction)
           when Aspera::Transfer::Spec::DIRECTION_SEND
             if transfer_spec.dig('tags', Aspera::Transfer::Spec::TAG_RESERVED, 'node', 'access_key')
               # gen4
@@ -377,11 +390,21 @@ module Aspera
               @user_transfer_spec.delete('destination_root')
             else
               # init default if required
-              @user_transfer_spec['destination_root'] ||= destination_folder(transfer_spec['direction'])
+              @user_transfer_spec['destination_root'] ||= destination_folder(direction)
             end
+          else Aspera.error_unexpected_value(direction) { 'direction' }
           end
-          # update command line paths, unless destination already has one
-          @user_transfer_spec['paths'] = transfer_spec['paths'] || ts_source_paths
+          # Local files are those of the user or of the command: the `paths` of the server are its own files (sources of a download)
+          @user_transfer_spec['paths'] =
+            if !paths.nil?
+              paths
+            elsif direction.eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE)
+              transfer_spec['paths'] || ts_source_paths
+            else
+              Log.log.debug { "Transfer spec of the server: ignored paths of an upload: #{transfer_spec['paths']}" } if transfer_spec.key?('paths')
+              transfer_spec.delete('paths')
+              ts_source_paths
+            end
           # updated transfer spec with command line
           application_host = transfer_spec['remote_host']
           transfer_spec.deep_merge!(@user_transfer_spec)
@@ -390,7 +413,7 @@ module Aspera
           # The agent receives the transfer spec with its secrets: the agent is created, the transfer spec is not sent yet (not created in a dry run: nothing is sent)
           Cli::Security.instance.check_agent_url(transfer_spec, @user_transfer_spec, agent_url: agent_url) unless dry_run?
           # Files are written where the client chooses, see Security: only for an agent that writes on the local system
-          receives_locally = transfer_spec['direction'].eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE) && agent_instance.local_destination?
+          receives_locally = direction.eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE) && agent_instance.local_destination?
           transfer_spec['destination_root'] = Cli::Security.instance.writable_path(transfer_spec['destination_root']) if receives_locally && transfer_spec['destination_root']
           # resolve pseudo-parameter: target_rate -> target_rate_kbps (overrides target_rate_kbps if both are present)
           Aspera::Transfer::Spec.resolve_target_rate(transfer_spec)

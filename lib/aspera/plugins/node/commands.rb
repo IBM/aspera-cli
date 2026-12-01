@@ -691,8 +691,7 @@ module Aspera
           setup_payload = {transfer_requests: [{transfer_request: request_transfer_spec}]}
           transfer_spec = api_node.create('files/upload_setup', setup_payload)['transfer_specs'].first&.fetch('transfer_spec')
           Api.add_private_key(transfer_spec)
-          transfer_spec.delete('paths')
-          Xfer::TransferAgent.result_transfer(transfer.start(transfer_spec))
+          Xfer::TransferAgent.result_transfer(transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_SEND))
         end
 
         def action_download(**)
@@ -705,7 +704,7 @@ module Aspera
           setup_payload = {transfer_requests: [{transfer_request: request_transfer_spec}]}
           transfer_spec = api_node.create('files/download_setup', setup_payload)['transfer_specs'].first&.fetch('transfer_spec')
           Api.add_private_key(transfer_spec)
-          Xfer::TransferAgent.result_transfer(transfer.start(transfer_spec))
+          Xfer::TransferAgent.result_transfer(transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_RECEIVE))
         end
 
         def action_cat(path:, **)
@@ -847,13 +846,13 @@ module Aspera
         # access_keys > do > upload
         def action_access_keys_do_upload(do_root_file_id:, **)
           apifid = api_node.resolve_api_fid(do_root_file_id, transfer.destination_folder(Aspera::Transfer::Spec::DIRECTION_SEND), true)
-          Xfer::TransferAgent.result_transfer(transfer.start(apifid.node_api.transfer_spec_gen4(apifid.file_id, Aspera::Transfer::Spec::DIRECTION_SEND)))
+          Xfer::TransferAgent.result_transfer(transfer.start(apifid.node_api.transfer_spec_gen4(apifid.file_id, Aspera::Transfer::Spec::DIRECTION_SEND), direction: Aspera::Transfer::Spec::DIRECTION_SEND))
         end
 
         # access_keys > do > download
         def action_access_keys_do_download(do_root_file_id:, **)
           apifid, source_paths = api_node.resolve_api_fid_paths(do_root_file_id, transfer.ts_source_paths)
-          Xfer::TransferAgent.result_transfer(transfer.start(apifid.node_api.transfer_spec_gen4(apifid.file_id, Aspera::Transfer::Spec::DIRECTION_RECEIVE, {'paths'=>source_paths})))
+          Xfer::TransferAgent.result_transfer(transfer.start(apifid.node_api.transfer_spec_gen4(apifid.file_id, Aspera::Transfer::Spec::DIRECTION_RECEIVE, {'paths'=>source_paths}), direction: Aspera::Transfer::Spec::DIRECTION_RECEIVE))
         end
 
         # access_keys > do > v3 - mount target: Node plugin on the node hosting the root file

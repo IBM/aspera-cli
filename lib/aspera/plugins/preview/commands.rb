@@ -268,13 +268,12 @@ module Aspera
           # Previews are generated from downloaded files, and uploaded
           transfer.assert_no_dry_run
           t_spec = @api_node.transfer_spec_gen4(folder_id, direction, {
-            'paths' => [{'source' => source_filename}],
-            'tags'  => {Aspera::Transfer::Spec::TAG_RESERVED => {PREV_GEN_TAG => true}}
+            'tags' => {Aspera::Transfer::Spec::TAG_RESERVED => {PREV_GEN_TAG => true}}
           })
           # Force the destination on the transfer agent object.
           # Setting `t_spec['destination_root']` directly would later be overwritten.
           transfer.user_transfer_spec['destination_root'] = destination
-          Xfer::TransferAgent.result_transfer(transfer.start(t_spec))
+          Xfer::TransferAgent.result_transfer(transfer.start(t_spec, direction: direction, paths: [{'source' => source_filename}]))
         end
 
         # Populate generation metadata for a source file available on the local filesystem.
