@@ -613,11 +613,16 @@ The schema is the single description of the keys and types of a structured value
 
 Modular OAuth 2.0 support, instantiated through `OAuth::Factory` (which also caches tokens):
 
-- **Generic OAuth** ([`generic.rb`](../lib/aspera/oauth/generic.rb)): Standard OAuth 2.0 flows
-- **JWT** ([`jwt.rb`](../lib/aspera/oauth/jwt.rb)): JSON Web Token authentication
-- **Web** ([`web.rb`](../lib/aspera/oauth/web.rb)): Browser-based OAuth flows; the local callback server lives in [`lib/aspera/web_auth/`](../lib/aspera/web_auth/)
-- **URL JSON** ([`url_json.rb`](../lib/aspera/oauth/url_json.rb)): Token from URL
-- **Boot** ([`boot.rb`](../lib/aspera/oauth/boot.rb))
+- **Generic OAuth** ([`generic.rb`](../lib/aspera/oauth/client/generic.rb)): Standard OAuth 2.0 flows
+- **JWT** ([`jwt.rb`](../lib/aspera/oauth/client/jwt.rb)): JSON Web Token authentication
+- **Web** ([`web.rb`](../lib/aspera/oauth/client/web.rb)): Browser-based OAuth flows; the local callback server lives in [`lib/aspera/web_auth/`](../lib/aspera/web_auth/)
+- **URL JSON** ([`url_json.rb`](../lib/aspera/oauth/client/url_json.rb)): Token from URL
+- **Boot** ([`boot.rb`](../lib/aspera/oauth/client/boot.rb))
+
+A token is cached under a cache id (`Factory.cache_id`): the host of the base URL, the name of the creator, the `cache_ids` of the creator and of its caller, the client and the scope.
+The cache id is also the name of the file in the persistency folder, it is shown by `config tokens list` and in logs.
+Its parts are readable values (host, grant type, organization, user name) kept as is, and digests of fixed size of opaque identifiers (client ID, access key ID) and of secrets (API key, token of a public link): never the value itself (`Base.client_id_digest`: 8 hexadecimal characters of SHA-256).
+A password is never part of a cache id, not even as a digest: the user name identifies the token.
 
 ### FASP Transfer Layer
 
