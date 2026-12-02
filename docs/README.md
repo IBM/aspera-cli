@@ -852,7 +852,7 @@ See [Gemfile](../Gemfile):
 | rubocop-shopify | ~> 3.1 |  |
 | simplecov | ~> 1.3 |  |
 | solargraph | ~> 0.48 | (no jruby) |
-| ferrum | ~> 0.20.1 | (no jruby) |
+| ferrum | ~> 0.22.0 | (no jruby) |
 | mcp | ~> 1.2 | for ascli mcp server (MCP protocol support) |
 | rack | ~> 3.0 | for ascli mcp server HTTP transport (required by mcp StreamableHTTPTransport) |
 | grpc | ~> 1.71 | (no jruby) for Aspera Transfer Daemon |
@@ -879,7 +879,7 @@ gem install rubocop-performance -v '~> 1.10'
 gem install rubocop-shopify -v '~> 3.1'
 gem install simplecov -v '~> 1.3'
 gem install solargraph -v '~> 0.48'
-gem install ferrum -v '~> 0.20.1'
+gem install ferrum -v '~> 0.22.0'
 gem install mcp -v '~> 1.2'
 gem install rack -v '~> 3.0'
 gem install grpc -v '~> 1.71'
