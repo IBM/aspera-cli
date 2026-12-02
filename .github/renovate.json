@@ -4,16 +4,6 @@
   "dockerfile": {
     "enabled": false
   },
-  "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Gemfile: the bundler manager does not parse gem('name', 'version') (parentheses)",
-      "managerFilePatterns": ["/(^|/)Gemfile$/"],
-      "matchStrings": ["gem\\('(?<depName>[^']+)',\\s*'(?<currentValue>[^']+)'"],
-      "datasourceTemplate": "rubygems",
-      "versioningTemplate": "ruby"
-    }
-  ],
   "packageRules": [
     {
       "matchPackageNames": ["ruby/setup-ruby"],

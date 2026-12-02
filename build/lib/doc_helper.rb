@@ -184,7 +184,7 @@ class DocHelper
   # @return [Array<Hash{Symbol => String}>] Keys: `name`, `version`, `comment`
   def gem_opt_list
     File.read(@paths[:gemfile]).lines.filter_map do |l|
-      m = l.match(/^ *gem\('([^']+)', '([^']+)'(?:, platforms: ([^)]+))?\)(.*)/)
+      m = l.match(/^ *gem '([^']+)', '([^']+)'(?:, platforms: (%i\[[^\]]+\]|:\w+))?(.*)/)
       next nil unless m
       platform = case m[3]
                  when nil then nil
