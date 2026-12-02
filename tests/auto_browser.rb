@@ -225,7 +225,7 @@ def automate_with_chrome(target_uri, login_preset, names)
     browser_options: browser_options
   )
 
-  browser.goto(target_uri.to_s)
+  browser.go_to(target_uri.to_s)
   sleep(delay) if delay.positive?
 
   # Pages of the local mock servers are recognized by their path, only on a loopback address:
