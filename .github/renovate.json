@@ -1,6 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
+  "constraints": {
+    "ruby": "3.3"
+  },
+  "constraintsFiltering": "strict",
   "dockerfile": {
     "enabled": false
   },
@@ -8,6 +12,12 @@
     {
       "matchPackageNames": ["ruby/setup-ruby"],
       "schedule": ["before 6am on monday"]
+    },
+    {
+      "description": "constraints.ruby is the minimum Ruby of ascli (RUBY_MINIMUM_VERSION): gem versions requiring a newer Ruby are skipped, it is not a version to update",
+      "matchManagers": ["renovate-config"],
+      "matchDepNames": ["ruby"],
+      "enabled": false
     }
   ]
 }

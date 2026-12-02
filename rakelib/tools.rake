@@ -302,6 +302,16 @@ namespace :tools do
       log.info("Updated: #{rubocop_file.relative_path_from(TOP)}")
     end
 
+    # Update Renovate constraints.ruby: gem versions requiring a newer Ruby are not proposed
+    renovate_file = TOP / '.github' / 'renovate.json'
+    renovate_content = renovate_file.read
+    new_renovate = renovate_content.sub(/(?<="ruby": ")[^"]+/, policy_min)
+    if new_renovate != renovate_content
+      renovate_file.write(new_renovate)
+      updated << renovate_file.basename.to_s
+      log.info("Updated: #{renovate_file.relative_path_from(TOP)}")
+    end
+
     # Update README.md Install section
     readme_file = TOP / 'README.md'
     readme_content = readme_file.read
