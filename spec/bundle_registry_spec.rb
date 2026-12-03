@@ -384,6 +384,27 @@ module Aspera
           .to(raise_error(described_class::Unavailable, 'plugin spec_bundle_two requires gem aspera_spec_missing_gem: gem install aspera_spec_missing_gem'))
       end
 
+      describe '.require_bundle' do
+        before { allow(described_class).to(receive(:instance).and_return(registry)) }
+
+        it 'loads the code of a dependency installed in another plugin folder, before the class that uses it' do
+          library = write_bundle(other, 'spec_bundle_lib', manifest: {'commands' => false}, code: nil)
+          write_bundle_file(library, 'shared.rb', 'module Shared; def self.value = :shared; end')
+          write_bundle(folder, 'spec_bundle_user', manifest: {'depends' => %w[spec_bundle_lib]},
+            code: "Aspera::BundleRegistry.require_bundle(:spec_bundle_lib, 'shared.rb')\nraise 'not loaded' unless Aspera::Plugins::SpecBundleLib::Shared.value.eql?(:shared)")
+          scan(folder, other)
+          expect(registry.load_constant(:spec_bundle_user, 'commands.rb', 'Commands')).to(be(Aspera::Plugins::SpecBundleUser::Commands))
+        end
+
+        it 'refuses an unavailable dependency, with the reason, and an unknown one' do
+          write_bundle(other, 'spec_bundle_lib', manifest: {'commands' => false, 'depends' => %w[spec_bundle_none]}, code: nil)
+          scan(folder, other)
+          expect { described_class.require_bundle('spec_bundle_lib', 'shared.rb') }
+            .to(raise_error(described_class::Unavailable, 'plugin spec_bundle_lib is unavailable: dependency spec_bundle_none is missing'))
+          expect { described_class.require_bundle(:spec_bundle_unknown, 'shared.rb') }.to(raise_error(EntityNotFound, /plugin not found: spec_bundle_unknown/))
+        end
+      end
+
       it 'loads a bundle whose gems are installed' do
         write_bundle(folder, 'spec_bundle_two', manifest: {'gems' => %w[json]})
         scan(folder)

@@ -1,0 +1,5 @@
+name: api_contract_lib
+title: Library of the contract of the public plugin API
+version: 1.0.0
+engine: '~> 1.0'
+description: Bundle without commands, in another plugin folder, whose code the bundle api_contract loads with require_bundle

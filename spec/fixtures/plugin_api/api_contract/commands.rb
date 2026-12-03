@@ -6,12 +6,15 @@
 # Bundle outside the gem that uses the public plugin API (`lib/aspera/plugin_api.yaml`) as an external plugin does:
 # files required by name, from the load path of the gem. Run with `ascli` by `spec/plugin_api_contract_spec.rb`.
 
+require 'aspera/bundle_registry'
 require 'aspera/cli/info'
 require 'aspera/cli/plugins/base'
 require 'aspera/cli/plugins/basic_auth'
 require 'aspera/log'
 require 'aspera/rest'
 require 'aspera/secret/hider'
+# Code of the dependency, in another plugin folder
+Aspera::BundleRegistry.require_bundle(:api_contract_lib, 'shared.rb')
 
 module Aspera
   module Plugins
@@ -54,7 +57,7 @@ module Aspera
         end
         command :rest, description: 'Calls of the REST API of option url, with basic authentication'
         command :secret, description: 'A secret hidden in the logs and the results', arguments: [{name: :value}]
-        command :engine, description: 'Version of the plugin API, configuration folder, messages of the formatter'
+        command :engine, description: 'Version of the plugin API, configuration folder, messages of the formatter, code of the dependency'
 
         def action_values(**)
           Cli::Result::SingleObject.new({
@@ -121,7 +124,11 @@ module Aspera
           formatter.display_status('contract status')
           formatter.long_operation('contract operation')
           formatter.long_operation(action: :success)
-          Cli::Result::SingleObject.new({'plugin_api' => Cli::Info::PLUGIN_API_VERSION, 'main_folder' => File.directory?(context.main_folder)})
+          Cli::Result::SingleObject.new({
+            'plugin_api'  => Cli::Info::PLUGIN_API_VERSION,
+            'main_folder' => File.directory?(context.main_folder),
+            'dependency'  => ApiContractLib::Shared.value
+          })
         end
       end
     end

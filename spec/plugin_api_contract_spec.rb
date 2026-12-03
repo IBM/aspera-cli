@@ -54,17 +54,19 @@ module Aspera
         @thread.join
       end
 
-      # Folder of the plugin of the contract
+      # Folders of the plugin of the contract, and of its dependency
       let(:plugin_folder) { File.expand_path('fixtures/plugin_api', __dir__) }
+      let(:library_folder) { File.expand_path('fixtures/plugin_api_lib', __dir__) }
       let(:source_root) { File.expand_path('..', __dir__) }
       let(:home) { Dir.mktmpdir }
 
       after { FileUtils.rm_rf(home) }
 
-      # @param args [Array<String>] Arguments of `ascli` after the plugin folder
+      # @param args [Array<String>] Arguments of `ascli`, the plugin folders are added
       # @return [Array(String, String, Integer)] Standard output, error output, exit status
       def ascli(*args)
-        cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Info::CMD_NAME), *args, "--plugin-folder=#{plugin_folder}", '--version-check-days=0']
+        cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Info::CMD_NAME), *args,
+          "--plugin-folder=#{plugin_folder}", "--plugin-folder=#{library_folder}", '--version-check-days=0']
         output, error, status = Open3.capture3({'ASCLI_HOME' => home}, *cmd)
         [output, error, status.exitstatus]
       end
@@ -80,7 +82,7 @@ module Aspera
       it 'is available, with its version and its requirement on the engine' do
         output, error, status = ascli('config', 'plugins', 'show', 'api_contract', '--format=json')
         expect(status).to(eq(ExitCode::SUCCESS), error)
-        expect(JSON.parse(output)).to(include('source' => 'local', 'status' => 'available', 'version' => '1.0.0', 'engine' => '~> 1.0', 'commands' => true))
+        expect(JSON.parse(output)).to(include('source' => 'local', 'status' => 'available', 'version' => '1.0.0', 'engine' => '~> 1.0', 'commands' => true, 'depends' => %w[api_contract_lib]))
       end
 
       it 'declares options of each type, with their default, also in an included module' do
@@ -129,8 +131,8 @@ module Aspera
         expect(output + error).not_to(include(secret))
       end
 
-      it 'gives the version of the plugin API and the configuration folder' do
-        expect(result('engine')).to(eq({'plugin_api' => Info::PLUGIN_API_VERSION, 'main_folder' => true}))
+      it 'gives the version of the plugin API, the configuration folder, and the code of a dependency of another plugin folder' do
+        expect(result('engine')).to(eq({'plugin_api' => Info::PLUGIN_API_VERSION, 'main_folder' => true, 'dependency' => 'shared code'}))
       end
     end
   end

@@ -4,6 +4,11 @@
 # Checked by `spec/plugin_api_spec.rb`; rules of change in `CONTRIBUTING.md`.
 version: '1.0'
 elements:
+  Aspera::BundleRegistry.require_bundle:
+    kind: method
+    parameters:
+    - req name
+    - req file
   Aspera::Cli::BadArgument:
     kind: class
   Aspera::Cli::BadIdentifier:

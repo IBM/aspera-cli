@@ -138,6 +138,18 @@ module Aspera
     end
 
     class << self
+      # Load a file of the code of another bundle, wherever it is installed (any plugin folder), e.g. a module shared by several plugins.
+      # For a bundle outside the gem, instead of `require_relative '../<BUNDLE>/<FILE>'`, which works only if both bundles are in the same folder.
+      # The bundle that calls it declares the other one in `depends` of its manifest. Checks as for its own code: security level, availability, gems.
+      # @example At the top of `commands.rb` of a bundle that depends on `browser_login`
+      #   Aspera::BundleRegistry.require_bundle(:browser_login, 'browser_login.rb')
+      # @param name [Symbol, String] Name of the bundle
+      # @param file [String]         File relative to the folder of the bundle
+      # @return [nil]
+      # @raise [Unavailable] If the bundle is unavailable or a gem is missing
+      # @api public
+      def require_bundle(name, file) = instance.require_code(name.to_sym, file)
+
       # @param engine [String] Field `engine` of a manifest: conditions separated by commas, e.g. `>= 1.0, < 3`
       # @return [Gem::Requirement] The requirement
       # @raise [Gem::Requirement::BadRequirementError] If a condition is not valid

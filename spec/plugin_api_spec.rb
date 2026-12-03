@@ -8,6 +8,7 @@
 # each public method of a public class or module is an element, and the file has the version `Cli::Info::PLUGIN_API_VERSION`.
 # To write the parameters and the version of the code in the file: `PLUGIN_API_UPDATE=1 bundle exec rspec spec/plugin_api_spec.rb`
 
+require_relative '../lib/aspera/bundle_registry'
 require_relative '../lib/aspera/cli/info'
 require_relative '../lib/aspera/cli/context'
 require_relative '../lib/aspera/cli/error'

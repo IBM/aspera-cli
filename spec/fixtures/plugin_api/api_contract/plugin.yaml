@@ -4,3 +4,5 @@ version: 1.0.0
 engine: '~> 1.0'
 description: Bundle outside the gem that uses the public plugin API, run by spec/plugin_api_contract_spec.rb
 commands: true
+depends:
+  - api_contract_lib
