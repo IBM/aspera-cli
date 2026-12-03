@@ -3,6 +3,8 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+require_relative 'error'
+require_relative 'info'
 require_relative '../bundle_registry'
 
 module Aspera
@@ -48,11 +50,56 @@ module Aspera
       :origin,
       keyword_init: true
     ) do
+      class << self
+        # @param origin [String, nil] File where an option is declared
+        # @return [String] Who declares it: the plugin of the file (bundle or single file), else the engine
+        def owner_of(origin)
+          plugin = origin.nil? ? nil : BundleRegistry.instance.plugin_of_file(origin)
+          plugin.nil? ? Info::CMD_NAME : plugin.name.to_s
+        end
+
+        # @param name     [Symbol]                Option
+        # @param declared [Array(Hash, String)]   Definition of the option already declared (see `Option::Value#definition`), and who declared it
+        # @param other    [Array(Hash, String)]   Definition of the new declaration, and who declares it
+        # @return [String, nil] Why both declarations cannot be on one parser, `nil`: same definition
+        def conflict(name, declared, other)
+          different = declared.first.keys.reject { |key| declared.first[key].eql?(other.first[key]) }
+          return if different.empty?
+          "option #{Parser.option_name_to_line(name)} declared by #{declared.last} and by #{other.last} with different definitions: " +
+            different.map { |key| "#{key} #{definition_text(declared.first[key])} / #{definition_text(other.first[key])}" }.join(', ')
+        end
+
+        private
+
+        # @return [String] Value of a field of a definition, e.g. `Integer|String`
+        def definition_text(value)
+          text = Array(value).map { |item| item.is_a?(Module) ? item.name : item.to_s }.join('|')
+          text.empty? ? 'none' : text
+        end
+      end
+
+      # @return [String] Who declares the option, see `Option.owner_of`
+      def owner = Option.owner_of(origin)
+
+      # @return [Hash] Definition of the option, see `Option::Value#definition`
+      def definition
+        Option::Value.new(option: name, allowed: allowed, shorthand: shorthand, schema: schema, security: security, sent_to: sent_to)
+          .tap { |value| value.default = default }.definition
+      end
+
       # Declare this option on a parser, resolving the `on_set` callback.
+      # An option already declared (e.g. by the engine or by another plugin of the run) is not declared again: same definition, else error.
       # @param parser [Parser] Parser to declare the option on
       # @param target [Object, nil] Object for Symbol and Proc `on_set` callbacks (plugin instance); nil: such callbacks are not bound
       # @return [void]
+      # @raise [Cli::Error] The option is declared with another definition
       def declare_on(parser, target: nil)
+        if parser.option_declared?(name)
+          declared = parser.declared_options[name]
+          reason = Option.conflict(name, [declared.definition, Option.owner_of(declared.origin)], [definition, owner])
+          raise Cli::Error, reason unless reason.nil?
+          return
+        end
         parser.declare(
           name,
           description: description,
@@ -66,7 +113,8 @@ module Aspera
           complete:    complete,
           security:    security,
           sent_to:     sent_to,
-          help_depth:  help_depth || Option::Value::DEFAULT_HELP_DEPTH
+          help_depth:  help_depth || Option::Value::DEFAULT_HELP_DEPTH,
+          origin:      origin
         )
       end
 
@@ -89,7 +137,7 @@ module Aspera
       #   (released apart from the gem), else of the gem
       def resolved_deprecation
         return deprecation if deprecation.nil? || origin.nil?
-        bundle = BundleRegistry.instance.bundle_of_file(origin)
+        bundle = BundleRegistry.instance.plugin_of_file(origin)
         return deprecation if bundle&.version.nil?
         deprecation.to_h.merge(plugin: bundle.name.to_s, version: bundle.version)
       end

@@ -176,9 +176,10 @@ module Aspera
       # @param security      [Symbol, nil] most restrictive security level at which the option is available, see `Security`
       # @param sent_to       [Symbol, Array<Symbol>, false, nil] for a secret option: options with the URLs that receive the secret (default: `url`), see `Option::Value`
       # @param help_depth    [Integer] for an option with a schema: levels of keys listed in help, one line each, `0`: none, see `Option::Value#help_keys`
+      # @param origin        [String, nil] file where the option is declared (e.g. of a plugin), `nil`: by the engine
       # @param block [Proc] Block to execute when option is found
       def declare(option_symbol, description: nil, short: nil, allowed: nil, default: nil, on_set: nil, shorthand: nil, convert: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil,
-        help_depth: Option::Value::DEFAULT_HELP_DEPTH, &block)
+        help_depth: Option::Value::DEFAULT_HELP_DEPTH, origin: nil, &block)
         Aspera.assert_type(option_symbol, Symbol)
         Aspera.assert(!@registry.declared?(option_symbol)) { "#{option_symbol} already declared" }
         if on_set && allowed.eql?(Option::Type::NONE)
@@ -209,6 +210,8 @@ module Aspera
           ),
           short: short
         )
+        option.default = default
+        option.origin = origin
         description = option.description
         Aspera.assert(!description.nil?) { "#{option_symbol}: no description and no schema to derive one from" }
         Aspera.assert(description[-1] != '.') { "#{option_symbol} ends with dot" }

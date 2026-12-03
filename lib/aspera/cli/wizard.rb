@@ -160,7 +160,7 @@ module Aspera
         # Set url for instantiation of plugin
         options.add_option_preset({url: wiz_url}, 'wizard')
         # Instantiate plugin: command line options will be known, e.g. private_key, and wizard can be called
-        plugin_instance = Plugins::Factory.instance.plugin_class(identification[:product]).new(context: @parent.context)
+        plugin_instance = Plugins::Factory.instance.create(identification[:product], context: @parent.context)
         Aspera.assert(plugin_instance.respond_to?(:wizard), type: Cli::BadArgument) { "Detected: #{identification[:product]}, but this application has no wizard" }
         # Call the wizard
         wizard_result = plugin_instance.wizard(self, wiz_url)

@@ -149,12 +149,23 @@ module Aspera
           raise Cli::Error, "plugin #{plugin_name_sym} cannot be loaded: #{e.class}: #{e.message}"
         end
 
+        # Class of a plugin that can be used with a parser: its options and those of the plugins it uses have the definitions of the options already declared
+        # @param plugin_name_sym [Symbol] Name of plugin
+        # @param parser          [Parser] Parser of the run (e.g. with the options of the engine)
+        # @return [Class] See `plugin_class`
+        # @raise [Cli::Error] The plugin cannot be loaded, or one of these options is declared with another definition (see `Base.option_conflict`)
+        def usable_class(plugin_name_sym, parser)
+          klass = plugin_class(plugin_name_sym)
+          reason = klass.option_conflict(parser)
+          raise Cli::Error, "plugin #{plugin_name_sym} cannot be loaded: #{reason}" unless reason.nil?
+          klass
+        end
+
         # Create specified plugin
         # @param plugin_name_sym [Symbol] name of plugin
-        # @param args [Hash] arguments to pass to plugin constructor
+        # @param args [Hash] arguments to pass to plugin constructor: `context`, whose parser is checked (see `usable_class`)
         def create(plugin_name_sym, **args)
-          # TODO: check that ancestor is Plugin?
-          plugin_class(plugin_name_sym).new(**args)
+          usable_class(plugin_name_sym, args.fetch(:context).options).new(**args)
         end
 
         private

@@ -273,7 +273,7 @@ module Aspera
           end
 
           # Declare all options of `option_sources` onto a Parser instance.
-          # Skips options already declared on the parser: it is shared across all plugins in a run.
+          # An option already declared on the parser (shared by the engine and the plugins of a run) is not declared again: same definition, else error (see `Option#declare_on`).
           # @param options [Aspera::Cli::Parser]
           # @param target  [Base, nil] plugin instance for Symbol and Proc `on_set` callbacks; nil: such callbacks are not bound
           # @param parse   [Boolean] whether to call parse_options! after declaring
@@ -286,7 +286,7 @@ module Aspera
               src.option_specs.each_value do |spec|
                 unknown.delete(spec.name)
                 spec = spec.dup.tap { |copy| copy.description = descriptions[spec.name] } if descriptions.key?(spec.name)
-                spec.declare_on(options, target: src_target) unless options.option_declared?(spec.name)
+                spec.declare_on(options, target: src_target)
               end
             end
             raise ArgumentError, "#{self}: description given for unknown option(s): #{unknown.join(', ')}" unless unknown.empty?
@@ -298,6 +298,35 @@ module Aspera
           # @return [Array<Class>]
           def used_plugin_classes
             command_registry.mounts.map(&:plugin).uniq
+          end
+
+          # Why this plugin cannot be used with a parser: one of its options, or of the plugins of its mounts (see `Command::Mount`), and so on,
+          # is declared with another definition by the parser (e.g. by the engine) or by another of these plugins.
+          # Not the plugins that a command creates instead of a mount (see `used_plugin_classes` of `Config`): one of them for a command, checked when created.
+          # @param parser [Parser] Parser with the options declared before the plugin (e.g. by the engine)
+          # @return [String, nil] Reason (see `Option.conflict`), `nil`: no conflict
+          def option_conflict(parser)
+            definitions = parser.declared_options.transform_values { |value| [value.definition, Option.owner_of(value.origin)] }
+            pending = [self]
+            walked = Set.new
+            until pending.empty?
+              klass = pending.shift
+              next unless walked.add?(klass)
+              klass.option_sources.each_key do |source|
+                source.option_specs.each_value do |spec|
+                  declared = definitions[spec.name]
+                  other = [spec.definition, spec.owner]
+                  if declared.nil?
+                    definitions[spec.name] = other
+                  else
+                    reason = Option.conflict(spec.name, declared, other)
+                    return reason unless reason.nil?
+                  end
+                end
+              end
+              pending.concat(klass.command_registry.mounts.map(&:plugin))
+            end
+            nil
           end
 
           # Names of the options that a command of this plugin may declare: those of its option sources (see `option_sources`),

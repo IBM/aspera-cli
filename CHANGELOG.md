@@ -74,6 +74,7 @@ Released: [Place date of release here]
 * Option `-N` (`--no-default`) skips also the global default preset (`config` in section `default`, e.g. `cli_default`), as the manual describes it: it skipped only the default preset of the plugin. To skip only the one of the plugin: `-N -P@preset:default.config`.
 * `config preset update` (deprecated): an option that no plugin declares is refused (it was saved in the preset): use `config preset set <NAME> <KEY> <VALUE>`.
 * `config plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` for a plugin of a plugin folder (was the folder, which `path` gives).
+* Plugins of a plugin folder: an option that `ascli` also declares (`ascli -h`), or a plugin mounted on the plugin, must have the same definition (type, allowed values, default, schema, security level): else the plugin cannot be loaded, with the reason (status in `config plugins list`, error of its commands). The definition declared first was used, without message. The description can differ.
 
 ## 4.30.0
 

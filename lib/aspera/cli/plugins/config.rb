@@ -537,9 +537,9 @@ module Aspera
             loaded =
               if status.eql?('available') && plugin.commands?
                 begin
-                  factory.plugin_class(name)
+                  factory.usable_class(name, options)
                 rescue Cli::Error => e
-                  # Broken code: the reason replaces the status
+                  # Broken code, or option declared by the engine with another definition: the reason replaces the status
                   status = e.message
                   nil
                 end

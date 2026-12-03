@@ -71,14 +71,14 @@ module Aspera
         end
 
         # Declare all options registered on this class onto a Parser instance.
-        # Skips options already declared on the parser.
+        # An option already declared on the parser is not declared again: same definition, else error (see `Option#declare_on`).
         #
         # @param parser [Aspera::Cli::Parser]
         # @param target [Object, nil] default target object for Symbol and Proc `on_set` callbacks (defaults to self)
         # @return [void]
         def declare_options(parser, target: self)
           option_specs.each_value do |spec|
-            spec.declare_on(parser, target: target) unless parser.option_declared?(spec.name)
+            spec.declare_on(parser, target: target)
           end
         end
       end

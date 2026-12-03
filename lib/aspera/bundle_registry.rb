@@ -302,10 +302,12 @@ module Aspera
     def [](name) = @plugins[name]
 
     # @param file [String] Path of a file of code (e.g. where an option is declared)
-    # @return [Plugin, nil] Registered bundle whose folder holds the file, `nil` if none (e.g. a file of the engine)
-    def bundle_of_file(file)
+    # @return [Plugin, nil] Registered plugin of the file: bundle whose folder holds it, or plugin of a single file; `nil` if none (e.g. a file of the engine)
+    def plugin_of_file(file)
       path = real_path(file)
-      @plugins.each_value.find { |plugin| plugin.bundle? && path.start_with?("#{real_path(plugin.path)}#{File::SEPARATOR}") }
+      @plugins.each_value.find do |plugin|
+        plugin.bundle? ? path.start_with?("#{real_path(plugin.path)}#{File::SEPARATOR}") : path.eql?(real_path(plugin.path))
+      end
     end
 
     # @param name [Symbol] Name of a registered plugin

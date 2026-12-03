@@ -8,6 +8,7 @@
 require_relative 'spec_helper'
 require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/bundle_registry'
+require_relative '../lib/aspera/cli/context'
 require_relative '../lib/aspera/cli/plugins/config'
 require_relative '../lib/aspera/cli/plugins/factory'
 require_relative '../lib/aspera/cli/formatter'
@@ -168,7 +169,12 @@ module Aspera
       RSpec.describe(Config) do
         include BundleRegistrySpecHelper
 
-        subject(:config) { described_class.allocate }
+        # Options of a run (`config plugins list` checks the options of each plugin against them)
+        subject(:config) do
+          context = Context.new
+          context.options = Parser.new('test', [])
+          described_class.allocate.tap { |instance| instance.instance_variable_set(:@context, context) }
+        end
 
         let(:folder) { Dir.mktmpdir }
         let(:factory) { Factory.send(:new, registry: BundleRegistry.send(:new, builtin: false)) }

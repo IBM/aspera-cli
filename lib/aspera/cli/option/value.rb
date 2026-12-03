@@ -52,6 +52,10 @@ module Aspera
         attr_accessor :short
         # [Proc, nil] Block to call for flag options
         attr_accessor :block
+        # [Object, nil] Default value of the declaration (set by `Parser#declare`)
+        attr_accessor :default
+        # [String, nil] File where the option is declared, `nil`: by the engine (set by `Parser#declare`)
+        attr_accessor :origin
 
         # @param option [Symbol] Name of option
         # @param description [String, nil] Description for help; if nil, derived from schema
@@ -108,6 +112,11 @@ module Aspera
           allowed = infer_allowed_from_schema(schema, allowed) if schema
           apply_allowed(allowed) unless allowed.nil?
         end
+
+        # What two declarations of the option on one parser must share (e.g. by the engine and by a plugin, or by two plugins of a run).
+        # Not the description (each plugin can give its own), the callbacks, the completion and the deprecation.
+        # @return [Hash] Types and values allowed, default, schema, shorthand, security level, options with the URLs that receive the secret
+        def definition = {types: @types, values: @values, default: @default, schema: @schema, shorthand: @shorthand, security: @security, sent_to: @sent_to}
 
         # @return [String] description of the option: explicit one, or title of the schema, or first sentence of its description
         def description

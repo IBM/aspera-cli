@@ -58,16 +58,19 @@ RSpec.describe(Aspera::Cli::Option::Declarator) do
       expect(parser.option_def(:opt_h).help_depth).to(eq(0))
     end
 
-    it 'skips already declared options' do
-      parser = instance_double(Aspera::Cli::Parser)
-      allow(parser).to(receive(:option_declared?).with(:opt_a).and_return(true))
-      allow(parser).to(receive(:option_declared?).with(:opt_b).and_return(false))
-      allow(parser).to(receive(:declare))
-
+    it 'does not declare again an option declared with the same definition, whatever its description' do
+      parser = Aspera::Cli::Parser.new('test', [])
+      parser.declare(:opt_a, description: 'Option A of the engine', default: 'val_a')
       dummy_class.declare_options(parser)
+      expect(parser.option_def(:opt_a).description).to(eq('Option A of the engine'))
+      expect(parser.option_def(:opt_b).description).to(eq('Option B'))
+    end
 
-      expect(parser).not_to(have_received(:declare).with(:opt_a, any_args))
-      expect(parser).to(have_received(:declare).with(:opt_b, hash_including(description: 'Option B')))
+    it 'refuses an option declared with another definition, with the differences' do
+      parser = Aspera::Cli::Parser.new('test', [])
+      parser.declare(:opt_b, description: 'Option B', allowed: %i[one three], default: :one)
+      expect { dummy_class.declare_options(parser) }
+        .to(raise_error(Aspera::Cli::Error, 'option --opt-b declared by ascli and by ascli with different definitions: values one|three / one|two, default one / none'))
     end
   end
 
