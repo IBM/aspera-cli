@@ -848,6 +848,67 @@ f5_adm_evt_web:
     - admin
     - event
     - webhook
+f5_adm_evt_purge:
+  description: Delete failed login events older than 5 years.
+  args:
+    - --preset=f5_admin
+    - faspex5
+    - admin
+    - events
+    - purge
+    - '@json:{"event_types":["login_failed"],"duration":1825}'
+f5_adm_evt_purge_bad:
+  description: Faspex refuses an unknown event type.
+  tags:
+    - must_fail
+    - no_doc
+  expect: Check that the event_type field is
+  args:
+    - --preset=f5_admin
+    - faspex5
+    - admin
+    - events
+    - purge
+    - '@json:{"event_types":["no_such_event"],"duration":30}'
+f5_adm_evt_pol_list:
+  description: List retention policies of login events.
+  args:
+    - --preset=f5_admin
+    - faspex5
+    - admin
+    - events_purge_policies
+    - list
+    - --query=@json:{"q":"login"}
+f5_adm_evt_pol_show:
+  args:
+    - --preset=f5_admin
+    - faspex5
+    - admin
+    - events_purge_policies
+    - show
+    - "%event_type:login_success"
+f5_adm_evt_pol_modify:
+  description: Keep failed login events for 1 year (the default).
+  args:
+    - --preset=f5_admin
+    - faspex5
+    - admin
+    - events_purge_policies
+    - modify
+    - "%event_type:login_failed"
+    - '@json:{"active":true,"duration":365}'
+f5_adm_evt_pol_show_bad:
+  tags:
+    - must_fail
+    - no_doc
+  expect: "event_type=no_such_event: not found"
+  args:
+    - --preset=f5_admin
+    - faspex5
+    - admin
+    - events_purge_policies
+    - show
+    - "%event_type:no_such_event"
 f5_adm_sh_invite:
   args:
     - --preset=f5_admin

@@ -95,6 +95,7 @@ module Aspera
           saml_configs
           metadata_profiles
           email_notifications
+          events_purge_policies
           alternate_addresses
           webhooks
           file_processing

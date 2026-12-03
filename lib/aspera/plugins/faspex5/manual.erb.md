@@ -554,6 +554,37 @@ To delete all packages, one can use the following command:
 > Above command will mark all packages for deletion, and will be permanently removed after the configured period (`clean_deleted` command).
 > It is possible to add a filter to the list command to only delete packages matching some criteria, for example, using `--select=@ruby:'->(p){...}'` on `packages list`.
 
+### Faspex 5: Cleanup application events
+
+> [!WARNING]
+> Operation requires admin level, and Faspex 5.0.10 or later.
+
+Faspex 5 deletes old application events (logins, package and configuration changes, background jobs...) with a retention policy for each event type, applied every day.
+In the web UI: **Admin** &rarr; **Activity** &rarr; **Application events** &rarr; **Retention policy**.
+
+To list the retention policies:
+
+```shell
+<%=cmd%> faspex5 admin events_purge_policies list
+```
+
+To change the retention policy of an event type, e.g. keep successful logins for 90 days:
+
+```shell
+<%=cmd%> faspex5 admin events_purge_policies modify %event_type:login_success @json:'{"active":true,"duration":90}'
+```
+
+`duration` is in days (1 to 1825), and `active` turns the policy on or off.
+
+To delete events of some types older than a number of days, once (in the web UI: **Free up space**):
+
+```shell
+<%=cmd%> faspex5 admin events purge @json:'{"event_types":["login_success","login_failed"],"duration":90}'
+```
+
+The result is the number of events deleted for each type.
+The event types are the ones of the retention policies: `<%=cmd%> faspex5 admin events_purge_policies list --fields=event_type`.
+
 ### Faspex 5: Admin: Unlock user
 
 To unlock a user, you can deactivate and then re-activate the user:

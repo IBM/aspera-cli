@@ -431,6 +431,14 @@ module Aspera
           contacts:            {query_component: API_SCHEMA},
           distribution_lists:  {entity: 'account/distribution_lists', delete_style: 'ids', query_component: API_SCHEMA, body_component: API_SCHEMA},
           email_notifications: {id_as_arg: 'type', query_component: API_SCHEMA},
+          # Retention policy of application events, one per event type: `%event_type:<type>` looks up in the full list
+          events_purge_policies: {
+            commands:        %i[show modify],
+            display_fields:  %w[id event_type active duration],
+            res_id_query:    {},
+            query_component: API_SCHEMA,
+            body_component:  API_SCHEMA
+          },
           file_processing:     {
             commands:       %i[modify],
             extra_commands: {next: {description: 'List next files to process'}},
@@ -597,7 +605,7 @@ module Aspera
         commands_under :admin do
           command :configuration, description: 'Manage Faspex 5 configuration'
           command :smtp,          description: 'Manage SMTP configuration'
-          command :events,        description: 'List events'
+          command :events,        description: 'List or purge events'
           command(
             :clean_deleted, description: 'Clean deleted packages',
             arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}}],
@@ -762,6 +770,11 @@ module Aspera
               list, total = api_v5.list_entities_limit_offset_total_count(entity: 'all_webhooks_events', query: query_read_delete(schema: Schema::Registry.query_params(API_SCHEMA, 'all_webhooks_events')), items_key: 'events')
               Cli::Result::ObjectList.new(list, total: total)
             end
+          )
+          command(
+            :purge, description: 'Delete application events of given types older than a number of days',
+            arguments: [{name: :parameters, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'application_events/purge_once.post')}],
+            action: ->(parameters:, **) { Cli::Result::SingleObject.new(api_v5.create('application_events/purge_once', parameters)) }
           )
         end
 
