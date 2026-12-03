@@ -11,6 +11,7 @@ require_relative '../http'
 require_relative '../info'
 require_relative '../option/type'
 require_relative '../parser'
+require_relative '../plugin_skeleton'
 require_relative '../preset_actions'
 require_relative '../preset_manager'
 require_relative '../result'
@@ -36,6 +37,7 @@ require_relative '../../schema/registry'
 require_relative '../../string_ext'
 require_relative '../../sealed_hash'
 require_relative '../../web_auth/relay'
+require 'fileutils'
 require 'openssl'
 
 module Aspera
@@ -351,7 +353,7 @@ module Aspera
           command :list, description: 'List all plugins, with their version, source (builtin or local) and status'
           command :show, description: 'Show the details of a plugin: source, version, form, capabilities, dependencies, gems, security level',
             arguments: [{name: :name}]
-          command :create, description: 'Create a new plugin skeleton file', security: :low,
+          command :create, description: 'Create the skeleton of a new plugin bundle: manifest, commands, spec', security: :low,
             arguments: [
               {name: :name},
               {name: :folder, mandatory: false, complete: :folder, access: :write}
@@ -565,24 +567,17 @@ module Aspera
 
         def action_plugins_create(name:, folder: nil, **)
           plugin_name = name.downcase
-          # The name is inserted in Ruby code and in a file name
+          # The name is inserted in Ruby code and in file names
           Aspera.assert(plugin_name.match?(/\A[a-z][a-z0-9_]*\z/), type: BadArgument) { "plugin name must be lowercase letters, digits and underscores: #{name}" }
-          destination_folder = folder || File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME)
-          plugin_file = File.join(destination_folder, "#{plugin_name}.rb")
-          content = <<~END_OF_PLUGIN_CODE
-            require 'aspera/cli/plugins/base'
-            module Aspera
-              module Cli
-                module Plugins
-                  class #{plugin_name.snake_to_capital} < Base
-                    command :example, description: 'example command', action: ->(**) { Result::Status.new('You called plugin #{plugin_name}') }
-                  end
-                end
-              end
-            end
-          END_OF_PLUGIN_CODE
-          File.write(plugin_file, content)
-          Result::Status.new("Created #{plugin_file}")
+          bundle_folder = File.join(folder || File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME), plugin_name)
+          raise BadArgument, "Already exists: #{bundle_folder}" if File.exist?(bundle_folder)
+          files = PluginSkeleton.files(plugin_name)
+          files.each do |path, content|
+            file = File.join(bundle_folder, path)
+            FileUtils.mkdir_p(File.dirname(file))
+            File.write(file, content)
+          end
+          Result::Status.new("Created #{bundle_folder}: #{files.keys.join(', ')}")
         end
 
         def action_initdemo(**)

@@ -7172,19 +7172,21 @@ The folders of option `plugin_folder`:
 ascli --show-config --fields=plugin_folder
 ```
 
-You can create the skeleton of a new plugin like this:
+You can create the skeleton of a new plugin, a bundle (see [Writing a plugin bundle](#writing-a-plugin-bundle)) with its manifest, its commands and a spec, like this (in folder `plugins` of the configuration folder without folder argument; an existing folder is refused):
 
 ```shell
 ascli config plugins create foo .
 ```
 
 ```text
-Created ./foo.rb
+Created ./foo: plugin.yaml, commands.rb, spec/foo_spec.rb
 ```
 
 ```shell
-ascli --plugin-folder=. foo
+ascli --plugin-folder=. foo example
 ```
+
+The spec runs the command `example` of the plugin with the test kit of the gem (`aspera/cli/test_kit`, with RSpec): `rspec foo/spec`.
 
 #### Writing a plugin
 

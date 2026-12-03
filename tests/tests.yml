@@ -1684,6 +1684,8 @@ conf_plugins_show:
     - show
     - node
 conf_plugins_create:
+  pre: |
+    FileUtils.rm_rf([TMP / 'my_command', TMP / 'my_command.rb'])
   args:
     - config
     - plugins
