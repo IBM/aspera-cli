@@ -245,6 +245,13 @@ module Aspera
           expect(output).not_to(include('"name":"a"'))
         end
 
+        it 'selects items whose value is a Symbol, with the String of the command line (e.g. column plugin of config plugins list)' do
+          plugins = [{plugin: :aoc, source: 'builtin'}, {plugin: :slack, source: 'local'}]
+          expect(JSON.parse(output_of(Result::ObjectList.new(plugins), '--format=json', '--out.select=@json:{"plugin":"slack"}'))).to(eq([{'plugin' => 'slack', 'source' => 'local'}]))
+          expect(output_of(Result::ObjectList.new(plugins), '--format=csv', '--select.plugin=aoc', '--out.fields=source').split).to(eq(['builtin']))
+          expect(JSON.parse(output_of(Result::ObjectList.new(plugins), '--format=json', '--out.select=@json:{"plugin":"none"}'))).to(eq([]))
+        end
+
         it 'selects items on a dot-path key with all formats' do
           users = [{'name' => 'ann', 'dir' => {'type' => 'ad'}}, {'name' => 'bob', 'dir' => nil}, {'name' => 'cid'}]
           select = '--out.select=@json:{"dir.type":"ad"}'

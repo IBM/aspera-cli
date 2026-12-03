@@ -440,7 +440,11 @@ module Aspera
           data.select do |item|
             # Not flattened with a structured format: a dot-path key is looked up in the flattened item, as in a table
             flat = nil
-            @options[:select].all? { |k, v| (item.key?(k) ? item[k] : (flat ||= DotContainer.new(item).to_dotted)[k]).eql?(v) }
+            @options[:select].all? do |k, v|
+              value = item.key?(k) ? item[k] : (flat ||= DotContainer.new(item).to_dotted)[k]
+              # A Symbol value (e.g. name of a plugin) is displayed as a String: selected by the String of the command line
+              value.eql?(v) || (value.is_a?(Symbol) && value.to_s.eql?(v))
+            end
           end
         else data
         end
