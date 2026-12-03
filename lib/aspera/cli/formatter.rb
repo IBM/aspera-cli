@@ -402,12 +402,14 @@ module Aspera
 
       # Filter data on options `select` (list of objects) and `fields` (list of objects, or single object), for formats other than `table` and `csv`.
       # With these formats, all fields are displayed by default: `DEF` is all the fields.
+      # Fields are named by a String: a Symbol key (e.g. of `config plugins show`) is the field of its String, the keys of a filtered item are Strings.
       # @param data [Object] Data of the result
       # @return [Object] Filtered data: with a single field, only its value (single object), or the list of its values (list of objects)
       def filter_on_fields(data)
         case data
         when Hash
           return data if @options[:fields].eql?(SpecialValues::DEF)
+          data = data.transform_keys(&:to_s)
           selected_fields = compute_fields([data], nil)
           return data[selected_fields.first] if selected_fields.length == 1
           data.slice(*selected_fields)
@@ -415,7 +417,7 @@ module Aspera
           # by default, keep all data intact
           return data if @options[:fields].eql?(SpecialValues::DEF) && [nil, {}].include?(@options[:select])
           Aspera.assert_array_all(data, Hash) { 'filter or select' }
-          data = filter_columns_on_select(data)
+          data = filter_columns_on_select(data.map { |item| item.transform_keys(&:to_s) })
           return data if @options[:fields].eql?(SpecialValues::DEF)
           selected_fields = compute_fields(data, nil)
           return data.map { |i| i[selected_fields.first] } if selected_fields.length == 1

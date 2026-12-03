@@ -308,6 +308,17 @@ module Aspera
             expect(JSON.parse(output_of(list, '--format=json', '--fields=DEF,-a'))).to(eq([{'b' => 2, 'c' => 3}]))
             expect(JSON.parse(output_of(list, '--format=json', '--fields=a'))).to(eq([1]))
           end
+
+          it 'names a Symbol key by its String, with all formats (e.g. config plugins show)' do
+            plugin = {plugin: :node, source: 'builtin', path: '/x'}
+            object = Result::SingleObject.new(plugin)
+            expect(JSON.parse(output_of(object, '--format=json', '--fields=source,plugin'))).to(eq({'source' => 'builtin', 'plugin' => 'node'}))
+            expect(YAML.safe_load(output_of(object, '--format=yaml', '--fields=DEF,-path'), permitted_classes: [Symbol])).to(eq({'plugin' => :node, 'source' => 'builtin'}))
+            expect(output_of(object, '--format=table', '--fields=source', '--out.flat=no').strip).to(eq('builtin'))
+            list = Result::ObjectList.new([plugin])
+            expect(JSON.parse(output_of(list, '--format=json', '--fields=source'))).to(eq(['builtin']))
+            expect(output_of(list, '--format=csv', '--fields=source,plugin', '--out.flat=no').split).to(eq(['builtin,node']))
+          end
         end
 
         it 'shows empty when select matches no item' do

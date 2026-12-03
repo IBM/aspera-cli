@@ -258,7 +258,8 @@ module Aspera
             if @data.empty?
               formatter.display_message(:data, formatter.special_format('empty dict'))
             else
-              data = formatter.flat_hash? ? DotContainer.new(@data).to_dotted : @data
+              # Fields are named by a String, also a Symbol key
+              data = formatter.flat_hash? ? DotContainer.new(@data).to_dotted : @data.transform_keys(&:to_s)
               formatter.display_table([data], formatter.compute_fields([data], @fields), single: true)
             end
           else
@@ -292,7 +293,8 @@ module Aspera
             SingleObject.new(@data.first).format(formatter)
           when :table, :csv
             Aspera.assert_array_all(@data, Hash) { 'result' }
-            data = formatter.flat_hash? ? @data.map { |obj| DotContainer.new(obj).to_dotted } : @data
+            # Fields are named by a String, also a Symbol key
+            data = formatter.flat_hash? ? @data.map { |obj| DotContainer.new(obj).to_dotted } : @data.map { |obj| obj.transform_keys(&:to_s) }
             formatter.display_table(data, formatter.compute_fields(data, @fields), single: false)
           else
             super
