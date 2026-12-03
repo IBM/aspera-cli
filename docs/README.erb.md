@@ -6466,6 +6466,7 @@ Plugins are looked up in the folder of the gem (built-in plugins), and in the fo
 - Folders given replace the default, which can still be included with the special value `DEF`.
 - Each use of the option appends to the list: `--plugin-folder=DEF --plugin-folder=<FOLDER>`. A plugin of a folder later in the list has priority over one of the same name.
 - `--plugin-folder=@json:[]`: no folder other than the one of the gem.
+- Permissions (not on Windows), as `ssh` checks the files of keys: a folder of option `plugin_folder` that the group or others can write, or that another user than the current one or `root` owns, is not used, with a warning. The same for a plugin in it (its file, or the folder of a bundle and all its content): the plugin is unavailable (status of `config plugins list`). The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
 
 The folders of option `plugin_folder`:
 

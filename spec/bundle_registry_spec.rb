@@ -380,6 +380,73 @@ module Aspera
       end
     end
 
+    describe 'permissions of a plugin folder' do
+      # Real path: the messages give the path of the file found (macOS: temporary folders are links)
+      let(:plugins) { File.join(File.realpath(folder), 'plugins') }
+
+      before do
+        FileUtils.mkdir_p(plugins)
+        File.chmod(0o755, plugins)
+        bundle = write_bundle(plugins, 'spec_bundle_safe')
+        File.chmod(0o755, bundle)
+        Dir.glob('*', base: bundle).each { |file| File.chmod(0o644, File.join(bundle, file)) }
+        File.chmod(0o644, write_single(plugins, 'spec_bundle_single'))
+      end
+
+      # @param security [Symbol, nil] Security level of the plugin folder, `:low` for a folder of option `plugin_folder`
+      def scan_plugins(security: :low)
+        registry.add_source(plugins, security: security)
+        registry.scan
+      end
+
+      it 'uses a folder and plugins that only the current user can write' do
+        scan_plugins
+        expect(registry.names.to_h { |name| [name, registry.unavailable_reason(name)] }).to(eq({spec_bundle_safe: nil, spec_bundle_single: nil}))
+      end
+
+      it 'does not use a folder that the group or others can write, with the command to fix it' do
+        [0o775, 0o777].each do |mode|
+          File.chmod(mode, plugins)
+          registry = described_class.send(:new, builtin: false)
+          registry.add_source(plugins, security: :low)
+          registry.scan
+          expect(registry.names).to(be_empty, mode.to_s(8))
+        end
+        expect(warnings).to(include("Plugin folder #{plugins} is not used: #{plugins} is writable by group or others: execute: chmod go-w #{plugins}"))
+      end
+
+      it 'makes a plugin unavailable when the group or others can write one of its files, with the command to fix it' do
+        bundle = File.join(plugins, 'spec_bundle_safe')
+        File.chmod(0o666, File.join(bundle, 'commands.rb'))
+        File.chmod(0o664, File.join(plugins, 'spec_bundle_single.rb'))
+        scan_plugins
+        expect(registry.unavailable_reason(:spec_bundle_safe)).to(eq("#{bundle}/commands.rb is writable by group or others: execute: chmod -R go-w #{bundle}"))
+        expect(registry.unavailable_reason(:spec_bundle_single)).to(eq("#{plugins}/spec_bundle_single.rb is writable by group or others: execute: chmod go-w #{plugins}/spec_bundle_single.rb"))
+        expect { registry.require_code(:spec_bundle_safe, 'commands.rb') }.to(raise_error(BundleRegistry::Unavailable, /writable by group or others/))
+      end
+
+      it 'refuses a file of another user, accepts one of root' do
+        manifest = File.join(plugins, 'spec_bundle_safe', described_class::MANIFEST)
+        allow(File).to(receive(:stat).and_call_original)
+        allow(File).to(receive(:stat).with(manifest).and_return(instance_double(File::Stat, uid: Process.uid + 1, mode: 0o100644)))
+        allow(File).to(receive(:stat).with(File.join(plugins, 'spec_bundle_single.rb')).and_return(instance_double(File::Stat, uid: 0, mode: 0o100644)))
+        scan_plugins
+        expect(registry.unavailable_reason(:spec_bundle_safe)).to(match(/\A#{Regexp.escape(manifest)} is owned by .+, not by .+ or root: execute: sudo chown -R /))
+        expect(registry.unavailable_reason(:spec_bundle_single)).to(be_nil)
+      end
+
+      it 'does not check a folder without security level (the gem), nor on Windows' do
+        File.chmod(0o777, plugins)
+        scan_plugins(security: nil)
+        expect(registry.names).to(eq(%i[spec_bundle_safe spec_bundle_single]))
+        registry = described_class.send(:new, builtin: false)
+        allow(Environment.instance).to(receive(:os).and_return(Environment::OS_WINDOWS))
+        registry.add_source(plugins, security: :low)
+        registry.scan
+        expect(registry.unavailable_reason(:spec_bundle_safe)).to(be_nil)
+      end
+    end
+
     describe 'loading' do
       it 'loads a file of a bundle and gets its constant' do
         write_bundle(folder, 'spec_bundle_two')

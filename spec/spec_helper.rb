@@ -8,6 +8,10 @@ require 'bundler/setup'
 require_relative '../lib/aspera/coverage'
 require 'stringio'
 
+# Plugin folders written by the specs (and by the processes they start) are not writable by the group or others, whatever the umask of the user (e.g. `002`):
+# else they are not used (see `BundleRegistry#permission_reason`)
+File.umask(0o022)
+
 # Helpers for specs that read the terminal
 module TerminalHelpers
   # Simulate a user typing `text` (then Enter) on a terminal in raw mode (hidden input)

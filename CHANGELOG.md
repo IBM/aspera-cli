@@ -75,6 +75,7 @@ Released: [Place date of release here]
 * `config preset update` (deprecated): an option that no plugin declares is refused (it was saved in the preset): use `config preset set <NAME> <KEY> <VALUE>`.
 * `config plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` for a plugin of a plugin folder (was the folder, which `path` gives).
 * Plugins of a plugin folder: an option that `ascli` also declares (`ascli -h`), or a plugin mounted on the plugin, must have the same definition (type, allowed values, default, schema, security level): else the plugin cannot be loaded, with the reason (status in `config plugins list`, error of its commands). The definition declared first was used, without message. The description can differ.
+* Plugin folders (option `plugin_folder`, not on Windows): a folder that the group or others can write, or that another user than the current one or `root` owns, is not used (warning), and a plugin in it (its file, or the folder of a bundle and its content) with such permissions is unavailable (status of `config plugins list`), as `ssh` does for the files of keys: another user could make `ascli` run code as the current user. The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`. `config plugins create` creates the files of the bundle without write access for the group and others, whatever the umask.
 
 ## 4.30.0
 

@@ -10,6 +10,8 @@ require_relative 'string_ext'
 require_relative 'schema/registry'
 require_relative 'schema/validator'
 require_relative 'cli/info'
+require_relative 'environment'
+require 'etc'
 require 'singleton'
 
 module Aspera
@@ -230,6 +232,7 @@ module Aspera
     # @param folder   [String]        Folder (absolute, as `require` resolves a relative path against `$LOAD_PATH`)
     # @param security [Symbol, nil]   Most restrictive security level at which plugins of this folder are used, `nil` for all levels (folder of the gem).
     #   A folder that a user or a client can write is `:low`: a file written there would be loaded as code.
+    #   A folder with a security level is not used if another user can write it, nor a plugin in it (see `permission_reason`).
     # @param ignore   [Array<Symbol>] Names of files `<name>.rb` that are not plugins
     # @param last     [Boolean]       `false`: before the other sources, `true`: after them
     # @return [nil]
@@ -264,6 +267,11 @@ module Aspera
         next unless File.directory?(source.folder)
         # Plugins registered at start (level low) stay, but files that appear later are not
         next unless @security_allowed.call(source.security)
+        reason = permission_reason(source, source.folder, recursive: false)
+        unless reason.nil?
+          Log.log.warn { "Plugin folder #{source.folder} is not used: #{reason}" }
+          next
+        end
         singles, bundles = children(source)
         (bundles.keys | singles.keys).each do |name|
           origin = @origins[name]
@@ -456,6 +464,37 @@ module Aspera
 
     private
 
+    # Permissions of a plugin folder, or of a plugin in it, as `ssh` checks the files of keys: another user who can write them would make the current user run code.
+    # Only for sources with a security level (plugin folders, see `add_source`), not on Windows.
+    # @param source    [Source]  Source of the path
+    # @param path      [String]  Folder of the source, file of a single plugin, or folder of a bundle
+    # @param recursive [Boolean] `true`: also the content of the folder (bundle)
+    # @return [String, nil] Why the path is not used, with the command to fix it, `nil` if it can be used
+    def permission_reason(source, path, recursive:)
+      return if source.security.nil? || Environment.instance.os.eql?(Environment::OS_WINDOWS)
+      paths = [path]
+      paths.concat(Dir.glob('**/*', File::FNM_DOTMATCH, base: path).reject { |child| child.eql?('.') }.map { |child| File.join(path, child) }) if recursive
+      paths.each do |item|
+        stat = File.stat(item)
+        unless [::Process.uid, 0].include?(stat.uid)
+          return "#{item} is owned by #{user_name(stat.uid)}, not by #{user_name(::Process.uid)} or root: execute: sudo chown #{'-R ' if recursive}#{user_name(::Process.uid)} #{path}"
+        end
+        return "#{item} is writable by group or others: execute: chmod #{'-R ' if recursive}go-w #{path}" unless (stat.mode & 0o022).zero?
+      rescue SystemCallError
+        # e.g. broken link: not loaded
+        next
+      end
+      nil
+    end
+
+    # @param uid [Integer] User identifier
+    # @return [String] Name of the user, else the identifier
+    def user_name(uid)
+      Etc.getpwuid(uid)&.name || uid.to_s
+    rescue ArgumentError
+      uid.to_s
+    end
+
     # @param path [String] Path of a file or folder
     # @return [String] Its real path (links resolved), else its absolute path if it does not exist
     def real_path(path)
@@ -595,16 +634,19 @@ module Aspera
         Log.log.warn { "Plugin #{name}: bundle #{bundles[name]} is used, not #{singles[name]}" } if singles.key?(name)
         return read_bundle(name, bundles[name], source)
       end
-      Plugin.new(name: name, form: :single, path: singles[name], security: source.security, manifest: {'name' => name.to_s, 'commands' => true}, error: nil)
+      Plugin.new(name: name, form: :single, path: singles[name], security: source.security, manifest: {'name' => name.to_s, 'commands' => true},
+        error: permission_reason(source, singles[name], recursive: false))
     end
 
     # @param name   [Symbol] Name of the bundle: name of its folder
     # @param folder [String] Folder of the bundle
     # @param source [Source] Source of the bundle
-    # @return [Plugin] The bundle, with the reason if its manifest is invalid
+    # @return [Plugin] The bundle, with the reason if another user can change it (see `permission_reason`) or its manifest is invalid
     def read_bundle(name, folder, source)
       # Manifests of the gem are validated by a spec: `json_schemer` is not loaded on each start
       manifest, error = read_manifest(File.join(folder, MANIFEST), name, validate: !source.folder.eql?(GEM_FOLDER))
+      # Code of the bundle that another user can change is never loaded
+      error = permission_reason(source, folder, recursive: true) || error
       Plugin.new(name: name, form: :bundle, path: folder, security: source.security, manifest: manifest, error: error)
     end
 

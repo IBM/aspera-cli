@@ -574,8 +574,9 @@ module Aspera
           files = PluginSkeleton.files(plugin_name)
           files.each do |path, content|
             file = File.join(bundle_folder, path)
-            FileUtils.mkdir_p(File.dirname(file))
-            File.write(file, content)
+            # Not writable by the group or others, whatever the umask: else the plugin is not used
+            FileUtils.mkdir_p(File.dirname(file), mode: 0o755)
+            File.write(file, content, perm: 0o644)
           end
           Result::Status.new("Created #{bundle_folder}: #{files.keys.join(', ')}")
         end
