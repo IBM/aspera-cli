@@ -348,8 +348,8 @@ module Aspera
 
         # plugins sub-commands
         commands_under :plugins do
-          command :list, description: 'List all plugins, with their status'
-          command :show, description: 'Show the details of a plugin: source, form, capabilities, dependencies, gems, security level',
+          command :list, description: 'List all plugins, with their version, source (builtin or local) and status'
+          command :show, description: 'Show the details of a plugin: source, version, form, capabilities, dependencies, gems, security level',
             arguments: [{name: :name}]
           command :create, description: 'Create a new plugin skeleton file', security: :low,
             arguments: [
@@ -527,10 +527,13 @@ module Aspera
 
         def action_plugins_list(**)
           factory = Plugins::Factory.instance
-          result = factory.listed_plugins.map do |name|
+          replaced = factory.replaced_plugins.group_by(&:name)
+          result = factory.listed_plugins.flat_map do |name|
+            plugin = factory.registry[name]
             status = factory.status(name)
+            # A bundle without commands (e.g. a dependency) has no class to load: no detect, no wizard
             loaded =
-              if status.eql?('available')
+              if status.eql?('available') && plugin.commands?
                 begin
                   factory.plugin_class(name)
                 rescue Cli::Error => e
@@ -539,15 +542,21 @@ module Aspera
                   nil
                 end
               end
-            {
-              plugin: name,
-              detect: loaded.nil? ? nil : TerminalFormatter.tick(loaded.respond_to?(:detect)),
-              wizard: loaded.nil? ? nil : TerminalFormatter.tick(loaded.method_defined?(:wizard)),
-              status: status,
-              path:   factory.registry[name].path
+            row = {
+              plugin:  name,
+              version: plugin.version,
+              source:  factory.source_of(plugin),
+              status:  status,
+              detect:  loaded.nil? ? nil : TerminalFormatter.tick(loaded.respond_to?(:detect)),
+              wizard:  loaded.nil? ? nil : TerminalFormatter.tick(loaded.method_defined?(:wizard)),
+              path:    plugin.path
             }
+            # Plugins of the same name in folders with less priority (e.g. built-in): listed, never loaded
+            [row] + replaced.fetch(name, []).map do |other|
+              {plugin: name, version: other.version, source: factory.source_of(other), status: "replaced by #{File.dirname(plugin.path)}", detect: nil, wizard: nil, path: other.path}
+            end
           end
-          Result::ObjectList.new(result, fields: %w[plugin detect wizard status path])
+          Result::ObjectList.new(result, fields: %w[plugin version source status detect wizard])
         end
 
         def action_plugins_show(name:, **)

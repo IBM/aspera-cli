@@ -84,9 +84,11 @@ module Aspera
         registry.add_source(other, security: :low)
         registry.scan
         expect(registry[:spec_bundle_two]).to(have_attributes(title: 'User', security: :low))
+        expect(registry.replaced.map(&:title)).to(eq(%w[Gem]))
         registry.add_source(folder)
         registry.scan
         expect(registry[:spec_bundle_two].title).to(eq('User'))
+        expect(registry.replaced.map(&:title)).to(eq(%w[Gem]))
       end
 
       it 'computes the schemas once until the plugins, the sources or the security checks change' do
@@ -174,6 +176,27 @@ module Aspera
         registry.add_source(other, last: true)
         registry.scan
         expect(registry[:spec_bundle_one].form).to(eq(:single))
+        expect(registry.replaced.map { |plugin| [plugin.name, plugin.form, plugin.path] }).to(eq([[:spec_bundle_one, :bundle, File.join(other, 'spec_bundle_one')]]))
+      end
+
+      it 'gives the plugins replaced by a plugin of the same name of a source with more priority, once, by name, then by priority, without loading their code' do
+        third = Dir.mktmpdir
+        write_single(folder, 'spec_bundle_one')
+        write_bundle(folder, 'spec_bundle_two')
+        write_bundle(other, 'spec_bundle_two', manifest: {'version' => '1.2.0'})
+        write_single(other, 'spec_bundle_one')
+        write_bundle(third, 'spec_bundle_one')
+        write_bundle(third, 'spec_bundle_three')
+        scan(third, other, folder)
+        registry.scan
+        expect(registry.replaced.map { |plugin| [plugin.name, File.dirname(plugin.path)] })
+          .to(eq([[:spec_bundle_one, other], [:spec_bundle_one, third], [:spec_bundle_two, other]]))
+        expect(registry.replaced.find { |plugin| plugin.name.eql?(:spec_bundle_two) }.version).to(eq('1.2.0'))
+        expect(registry.names).to(eq(%i[spec_bundle_one spec_bundle_three spec_bundle_two]))
+        expect(registry[:spec_bundle_one].path).to(eq(File.join(folder, 'spec_bundle_one.rb')))
+        expect(defined?(Aspera::Plugins::SpecBundleTwo)).to(be_nil)
+      ensure
+        FileUtils.rm_rf(third)
       end
 
       it 'ignores ignored names, folders without manifest, other files and missing folders' do

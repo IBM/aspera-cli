@@ -46,9 +46,24 @@ module Aspera
           listed_plugins.to_h { |name| [name, @registry.load_error(name)] }.compact
         end
 
-        # @return [Array<Symbol>] Sorted names of the plugins to list: those that provide commands, and those that cannot be loaded (their manifest may be invalid)
+        # @return [Array<Symbol>] Sorted names of the plugins to list: those that provide commands, the bundles outside the gem (e.g. a dependency without commands),
+        #   and those that cannot be loaded (their manifest may be invalid)
         def listed_plugins
-          @registry.names.select { |name| @registry[name].commands? || !status_reason(name).nil? }
+          @registry.names.select do |name|
+            plugin = @registry[name]
+            plugin.commands? || !source_of(plugin).eql?(SOURCE_BUILTIN) || !status_reason(name).nil?
+          end
+        end
+
+        # @return [Array<BundleRegistry::Plugin>] Plugins not used because a folder with more priority has a plugin of the same name (e.g. a built-in plugin replaced by a local one),
+        #   by name, then by priority
+        def replaced_plugins = @registry.replaced
+
+        # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
+        # @return [String] `builtin` if in the gem, `local` if in a plugin folder
+        def source_of(plugin)
+          folder = File.dirname(plugin.path)
+          [BundleRegistry::GEM_FOLDER, GEM_SINGLE_FILES_FOLDER].any? { |gem_folder| File.identical?(folder, gem_folder) } ? SOURCE_BUILTIN : SOURCE_LOCAL
         end
 
         # @param name [Symbol] Name of a registered plugin
@@ -59,8 +74,8 @@ module Aspera
 
         # Description of a registered plugin, for introspection (data only: no code of the plugin is loaded).
         # @param name [Symbol] Name of a registered plugin
-        # @return [Hash] `plugin`, `title`, `source` (`gem` or the folder), `form`, `path`, `security`, `status`, `commands`, then for a bundle:
-        #   `agents`, `schemas`, `mounts`, `services`, `extension_points`, `depends`, `gems`, `missing_gems`
+        # @return [Hash] `plugin`, `title`, `source` (`builtin` or `local`), `form`, `path`, `security`, `status`, `commands`, then for a bundle:
+        #   `version`, `engine`, `description`, `families`, `agents`, `schemas`, `mounts`, `services`, `extension_points`, `depends`, `gems`, `missing_gems`
         # @raise [NoSuchElement] If no plugin has this name
         def describe(name)
           plugin = @registry[name]
@@ -77,6 +92,10 @@ module Aspera
           }
           return result unless plugin.bundle?
           result.merge(
+            version:          plugin.version,
+            engine:           plugin.engine,
+            description:      plugin.description,
+            families:         plugin.families,
             agents:           plugin.extensions.select { |extension| extension.point.eql?(:agent) }.map { |extension| extension.fields['name'] },
             schemas:          plugin.schemas.map(&:key),
             mounts:           plugin.mounts.map(&:target),
@@ -122,7 +141,7 @@ module Aspera
           raise Cli::Error, e.message
         rescue NameError, LoadError, SyntaxError => e
           # Broken code of a plugin of the gem is a bug of ascli: reported as such, with its location
-          raise if !plugin.nil? && source_of(plugin).eql?('gem')
+          raise if !plugin.nil? && source_of(plugin).eql?(SOURCE_BUILTIN)
           # Else only the error of the plugin itself: not a bug of the gem code that it calls (DSL of `Base`, `use_options`, mounts), which is reported as such
           raise unless plugin_error?(plugin, e)
           # Broken code of an external plugin (no `commands.rb`, wrong constant, syntax error): same error as an unavailable plugin
@@ -166,13 +185,6 @@ module Aspera
           missing.empty? ? nil : "missing gem #{missing.join(', ')}"
         end
 
-        # @param plugin [BundleRegistry::Plugin] Registered plugin
-        # @return [String] `gem` if in the gem, else the folder where it was found
-        def source_of(plugin)
-          folder = File.dirname(plugin.path)
-          [BundleRegistry::GEM_FOLDER, GEM_SINGLE_FILES_FOLDER].any? { |gem_folder| File.identical?(folder, gem_folder) } ? 'gem' : folder
-        end
-
         # @param plugin_name_sym [Symbol] name of plugin
         # @return [BundleRegistry::Plugin] Registered plugin that provides commands
         def command_plugin(plugin_name_sym)
@@ -181,6 +193,10 @@ module Aspera
           plugin
         end
 
+        # Source of a plugin of the gem
+        SOURCE_BUILTIN = 'builtin'
+        # Source of a plugin of a plugin folder
+        SOURCE_LOCAL = 'local'
         IGNORE_PLUGINS = %i[factory base basic_auth oauth].freeze
         # Folder of the single files of the gem: `config`, `mcp`
         GEM_SINGLE_FILES_FOLDER = File.dirname(File.expand_path(__FILE__))

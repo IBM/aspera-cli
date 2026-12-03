@@ -167,6 +167,8 @@ module Aspera
       @missing_gems = {}
       # Source folder of each registered plugin, by name
       @origins = {}
+      # Plugins not used: a source with more priority has a plugin of the same name, by `[<name>, <source folder>]`
+      @replaced = {}
       # `true` if the sources were scanned since the last change of sources or of security checks
       @scanned = false
       # Cache of `claims`
@@ -213,6 +215,7 @@ module Aspera
         @sources[index] = source
         # Plugins already registered from this folder get the new level
         @origins.each { |name, origin| @plugins[name] = @plugins[name].with(security: security) if origin.eql?(source.folder) }
+        @replaced.each { |(name, origin), plugin| @replaced[[name, origin]] = plugin.with(security: security) if origin.eql?(source.folder) }
         clear_reasons
       elsif last
         @sources.push(source)
@@ -224,7 +227,7 @@ module Aspera
 
     # Register the plugins of the sources that are not registered yet.
     # A registered plugin stays, even if its source is not scanned anymore (e.g. at a higher security level),
-    # unless a source added since, with more priority, provides a plugin of the same name.
+    # unless a source added since, with more priority, provides a plugin of the same name: the plugin of less priority is then in `replaced`.
     # Reads the manifests of bundles: never loads code. An unavailable plugin is logged with the reason.
     # @return [nil]
     def scan
@@ -237,15 +240,14 @@ module Aspera
         singles, bundles = children(source)
         (bundles.keys | singles.keys).each do |name|
           origin = @origins[name]
-          next if origin && folders.index(origin) <= rank
+          if origin && folders.index(origin) <= rank
+            # A source with more priority provides this name: this plugin is not used
+            @replaced[[name, source.folder]] ||= found_plugin(name, singles, bundles, source) unless origin.eql?(source.folder)
+            next
+          end
+          @replaced[[name, origin]] = @plugins[name] if origin
           @origins[name] = source.folder
-          @plugins[name] =
-            if bundles.key?(name)
-              Log.log.warn { "Plugin #{name}: bundle #{bundles[name]} is used, not #{singles[name]}" } if singles.key?(name)
-              read_bundle(name, bundles[name], source)
-            else
-              Plugin.new(name: name, form: :single, path: singles[name], security: source.security, manifest: {'name' => name.to_s, 'commands' => true}, error: nil)
-            end
+          @plugins[name] = found_plugin(name, singles, bundles, source)
           added.push(name)
         end
       end
@@ -262,6 +264,11 @@ module Aspera
 
     # @return [Array<Symbol>] Names of registered plugins, available or not, sorted
     def names = @plugins.keys.sort
+
+    # Plugins not used because a source with more priority has a plugin of the same name, e.g. a built-in plugin replaced by a plugin of a plugin folder.
+    # Data only: their code is never loaded. The plugin used is `self[<name>]`.
+    # @return [Array<Plugin>] Plugins replaced, by name, then by priority of their source
+    def replaced = @replaced.sort_by { |(name, origin), _| [name, folders.index(origin)] }.map(&:last)
 
     # @param name [Symbol] Plugin name
     # @return [Plugin, nil] Registered plugin, `nil` if none
@@ -522,6 +529,19 @@ module Aspera
         end
       end
       [singles, bundles]
+    end
+
+    # @param name    [Symbol] Name of a plugin found in the source
+    # @param singles [Hash]   Single files of the source, by name
+    # @param bundles [Hash]   Folders of the bundles of the source, by name
+    # @param source  [Source] Source scanned
+    # @return [Plugin] The plugin of this name in the source: the bundle if the source has both forms (with a warning)
+    def found_plugin(name, singles, bundles, source)
+      if bundles.key?(name)
+        Log.log.warn { "Plugin #{name}: bundle #{bundles[name]} is used, not #{singles[name]}" } if singles.key?(name)
+        return read_bundle(name, bundles[name], source)
+      end
+      Plugin.new(name: name, form: :single, path: singles[name], security: source.security, manifest: {'name' => name.to_s, 'commands' => true}, error: nil)
     end
 
     # @param name   [Symbol] Name of the bundle: name of its folder

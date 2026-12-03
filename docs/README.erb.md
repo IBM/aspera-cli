@@ -6431,17 +6431,24 @@ Available plugins can be found using command:
 ```
 
 ```text
-╭────────┬────────┬────────┬───────────┬─────────────────────────────────────────────────╮
-│ plugin │ detect │ wizard │ status    │ path                                            │
-╞════════╪════════╪════════╪═══════════╪═════════════════════════════════════════════════╡
-│ shares │ ✓      │ ✓      │ available │ .../aspera-cli/lib/aspera/plugins/shares        │
-│ node   │ ✓      │ ✓      │ available │ .../aspera-cli/lib/aspera/plugins/node          │
+╭────────┬─────────┬─────────┬───────────┬────────┬────────╮
+│ plugin │ version │ source  │ status    │ detect │ wizard │
+╞════════╪═════════╪═════════╪═══════════╪════════╪════════╡
+│ node   │ <null>  │ builtin │ available │ ✓      │ ✓      │
+│ shares │ <null>  │ builtin │ available │ ✓      │ ✓      │
+│ my_app │ 1.0.0   │ local   │ available │        │        │
 ...
-╰────────┴────────┴────────┴───────────┴─────────────────────────────────────────────────╯
+╰────────┴─────────┴─────────┴───────────┴────────┴────────╯
 ```
 
-Column `status` is `available`, or the reason why the plugin cannot be used (e.g. `missing gem <gem>`).
-Details of one plugin (source, form, capabilities, dependencies, gems, security level):
+- Column `source` is `builtin` for a plugin of the gem, and `local` for a plugin of a folder of option `plugin_folder`.
+- Column `version` is the version of a bundle released apart from the gem (field `version` of its manifest).
+- Column `status` is `available`, or the reason why the plugin cannot be used (e.g. `missing gem <gem>`).
+- A plugin of a folder of option `plugin_folder` replaces a plugin of the same name of a folder with less priority, or of the gem: the plugin replaced is also listed, with status `replaced by <FOLDER>`.
+- Bundles of a plugin folder without commands (e.g. a dependency of other plugins) are listed too.
+- The path of each plugin is shown with `--fields=DEF,path`. Only the built-in plugins: `--select.source=builtin`.
+
+Details of one plugin (source, version, form, capabilities, dependencies, gems, security level):
 
 ```shell
 <%=cmd%> config plugins show node
