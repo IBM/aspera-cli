@@ -264,6 +264,8 @@ When an element of the public API changes, `spec/plugin_api_spec.rb` fails and t
 - Change `PLUGIN_API_VERSION` in `lib/aspera/cli/info.rb`, then write the parameters and the version of the code in the file: `PLUGIN_API_UPDATE=1 bundle exec rspec spec/plugin_api_spec.rb`.
 - A public class or module (tag on the class): all its public methods are elements.
 - `spec/plugin_api_contract_spec.rb` runs a bundle outside the gem (`spec/fixtures/plugin_api/api_contract`) that uses the API as an external plugin does: extend it for a new element.
+- Specs of a bundle outside the gem: folder `spec/` of the bundle, written with the test kit `Cli::TestKit` (`require 'aspera/cli/test_kit'`: commands run in the process of the spec, HTTP requests answered by the spec).
+  `bundle exec rake test:plugins[<FOLDER>]` runs those of the bundles of a plugin folder with the code of this repository, e.g. those of the contract bundle (`spec/fixtures/plugin_api`, run by `spec/test_kit_spec.rb`, not with the specs of the gem: `.rspec`).
 
 ## Ruby Environment
 

@@ -155,6 +155,65 @@ elements:
     parameters:
     - keyreq persistency
     - keyreq plugin
+  Aspera::Cli::TestKit:
+    kind: module
+  Aspera::Cli::TestKit#ascli:
+    kind: method
+    parameters:
+    - rest args
+  Aspera::Cli::TestKit#bundle_folder:
+    kind: method
+  Aspera::Cli::TestKit#home:
+    kind: method
+  Aspera::Cli::TestKit#http_answers:
+    kind: method
+    parameters:
+    - block block
+  Aspera::Cli::TestKit#http_requests:
+    kind: method
+  Aspera::Cli::TestKit#http_response:
+    kind: method
+    parameters:
+    - opt body
+    - key status
+    - key headers
+  Aspera::Cli::TestKit#plugin_folders:
+    kind: method
+  Aspera::Cli::TestKit#plugin_name:
+    kind: method
+  Aspera::Cli::TestKit#session_store:
+    kind: method
+    parameters:
+    - opt plugin
+  Aspera::Cli::TestKit::Request:
+    kind: class
+  Aspera::Cli::TestKit::Request#body:
+    kind: method
+  Aspera::Cli::TestKit::Request#headers:
+    kind: method
+  Aspera::Cli::TestKit::Request#json:
+    kind: method
+  Aspera::Cli::TestKit::Request#operation:
+    kind: method
+  Aspera::Cli::TestKit::Request#path:
+    kind: method
+  Aspera::Cli::TestKit::Request#query:
+    kind: method
+  Aspera::Cli::TestKit::Request#to_s:
+    kind: method
+  Aspera::Cli::TestKit::Request#url:
+    kind: method
+  Aspera::Cli::TestKit::Request.new:
+    kind: method
+    parameters:
+    - keyreq operation
+    - keyreq url
+    - keyreq path
+    - keyreq query
+    - keyreq headers
+    - keyreq body
+  Aspera::Cli::TestKit::UnexpectedRequest:
+    kind: class
   Aspera::Environment.restrict_file_access:
     kind: method
     parameters:

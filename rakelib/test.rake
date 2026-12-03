@@ -487,6 +487,15 @@ namespace :test do
     log.info("Not run: #{not_run}")
   end
 
+  desc 'Run the specs of the bundles of a plugin folder (<FOLDER>/*/spec, written with aspera/cli/test_kit), with the code of this repository'
+  task :plugins, [:folder] do |_, args|
+    raise 'Usage: rake test:plugins[<FOLDER>]' if args[:folder].nil?
+    specs = Pathname.new(args[:folder]).expand_path.glob('*/spec').map(&:to_s).sort
+    raise "No bundle with a folder spec in #{args[:folder]}" if specs.empty?
+    # Without the options of the specs of the gem (.rspec): as the author of a bundle runs them
+    sh(RbConfig.ruby, "-I#{LIB}", Gem.bin_path('rspec-core', 'rspec'), '--options', File::NULL, *specs)
+  end
+
   desc 'Stop processes left by tests: background ones (tmp/states/*.pid) and listeners on the ports used by tests'
   task :kill_background do
     processes = PATH_TMP_STATES.glob('*.pid').to_h { |f| [f.read.to_i, f.basename('.pid').to_s] }

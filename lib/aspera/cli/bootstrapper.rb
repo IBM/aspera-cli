@@ -57,6 +57,12 @@ module Aspera
         :EXTEND_VAULT,
         :CONF_GLOBAL_SYM
 
+      class << self
+        # @param main_folder [String] Main folder (option `home`)
+        # @return [PersistencyFolder] Persistency of the main folder (e.g. sessions of plugins, cached tokens)
+        def persistency(main_folder) = PersistencyFolder.new(File.join(main_folder, PERSISTENCY_FOLDER))
+      end
+
       # @param context [Context] the shared context to populate
       # @param main_folder [String, nil] main folder set by the program, as by code: not restricted by the security level; `nil`: option `home`
       # @param config_file [String, nil] configuration file set by the program, as by code: not restricted by the security level; `nil`: no configuration file; `DEF`: option `config_file`
@@ -107,7 +113,7 @@ module Aspera
 
       # context.persistency + plugin lookup folders
       def setup_persistency_and_plugin_folders(gem_plugins_folder)
-        @context.persistency = PersistencyFolder.new(File.join(@context.main_folder, PERSISTENCY_FOLDER))
+        @context.persistency = self.class.persistency(@context.main_folder)
         Plugins::Factory.instance.add_lookup_folder(gem_plugins_folder)
       end
 
