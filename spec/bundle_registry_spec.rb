@@ -287,6 +287,56 @@ module Aspera
         scan(folder, other)
         expect(registry.unavailable_reason(:spec_bundle_two)).to(be_nil)
       end
+
+      it 'uses the name of a dependency of another market (<MARKET>/<NAME>)' do
+        write_bundle(folder, 'spec_bundle_two', manifest: {'depends' => %w[public/spec_bundle_one]})
+        write_bundle(folder, 'spec_bundle_one')
+        write_bundle(folder, 'spec_bundle_three', manifest: {'depends' => %w[public/spec_bundle_none]})
+        scan(folder)
+        expect(registry[:spec_bundle_two].depends).to(eq(%i[spec_bundle_one]))
+        expect(registry.unavailable_reason(:spec_bundle_two)).to(be_nil)
+        expect(registry.unavailable_reason(:spec_bundle_three)).to(eq('dependency spec_bundle_none is missing'))
+      end
+    end
+
+    describe 'versions' do
+      before { stub_const('Aspera::Cli::Info::PLUGIN_API_VERSION', '1.4') }
+
+      it 'gives the version, description and families of a bundle' do
+        write_bundle(folder, 'spec_bundle_two', manifest: {'version' => '2.1.0', 'description' => 'Bundle two', 'families' => %w[sales support]})
+        write_bundle(folder, 'spec_bundle_one')
+        scan(folder)
+        expect([registry[:spec_bundle_two].version, registry[:spec_bundle_two].description, registry[:spec_bundle_two].families])
+          .to(eq(['2.1.0', 'Bundle two', %i[sales support]]))
+        expect([registry[:spec_bundle_one].version, registry[:spec_bundle_one].engine, registry[:spec_bundle_one].families]).to(eq([nil, nil, []]))
+      end
+
+      it 'makes a bundle available when the engine meets its requirement' do
+        ['>= 1.0', '~> 1.2', '>= 1.0, < 2', '1.4'].each_with_index do |engine, index|
+          write_bundle(folder, "spec_bundle_#{index}", manifest: {'engine' => engine})
+        end
+        scan(folder)
+        expect(registry.names.to_h { |name| [name, registry.unavailable_reason(name)] }.compact).to(be_empty)
+      end
+
+      it 'makes a bundle unavailable when the engine does not meet its requirement, with the reason, and the bundles that depend on it' do
+        write_bundle(folder, 'spec_bundle_new', manifest: {'engine' => '~> 9.0'})
+        write_bundle(folder, 'spec_bundle_old', manifest: {'engine' => '>= 1.0, < 1.3'})
+        write_bundle(folder, 'spec_bundle_user', manifest: {'depends' => %w[spec_bundle_new]})
+        scan(folder)
+        expect(registry.unavailable_reason(:spec_bundle_new)).to(eq('requires plugin API ~> 9.0, engine provides 1.4'))
+        expect(registry.unavailable_reason(:spec_bundle_old)).to(eq('requires plugin API >= 1.0, < 1.3, engine provides 1.4'))
+        expect(registry.unavailable_reason(:spec_bundle_user)).to(eq('dependency spec_bundle_new is unavailable: requires plugin API ~> 9.0, engine provides 1.4'))
+        expect(warnings).to(include('Plugin spec_bundle_new is unavailable: requires plugin API ~> 9.0, engine provides 1.4'))
+      end
+
+      it 'makes a bundle with an invalid requirement or version unavailable: invalid manifest' do
+        write_bundle(folder, 'spec_bundle_engine', manifest: {'engine' => 'latest'})
+        write_bundle(folder, 'spec_bundle_version', manifest: {'version' => '1.0'})
+        scan(folder)
+        expect(registry.unavailable_reason(:spec_bundle_engine)).to(match(/invalid manifest .+plugin.yaml: engine: Illformed requirement \["latest"\]/))
+        expect(registry.unavailable_reason(:spec_bundle_version)).to(match(/invalid manifest .+plugin.yaml: .*version/))
+      end
     end
 
     describe 'loading' do

@@ -12,10 +12,10 @@ require_relative '../lib/aspera/yaml'
 
 RSpec.describe(Aspera::BundleRegistry::MANIFEST) do
   # @param manifest [Hash, String] Manifest, or its YAML text
-  # @return [Array<String>] Errors of validation
+  # @return [Array<String>] Errors of validation: of the schema, and of the requirement `engine`
   def errors(manifest)
     manifest = Aspera::Yaml.safe_load(manifest) if manifest.is_a?(String)
-    Aspera::Schema::Validator.instance.errors(manifest, Aspera::Schema::Registry::MANIFEST)
+    Aspera::BundleRegistry.manifest_errors(manifest)
   end
 
   let(:minimal) { {'name' => 'console', 'title' => 'IBM Aspera Console'} }
@@ -123,6 +123,45 @@ RSpec.describe(Aspera::BundleRegistry::MANIFEST) do
   it 'refuses a class that is not a constant path' do
     expect(errors(minimal.merge('services' => [{'name' => 's', 'file' => 'x.rb', 'class' => '::S'}]))).not_to(be_empty)
     expect(errors(minimal.merge('services' => [{'name' => 's', 'file' => 'x.rb', 'class' => 'service'}]))).not_to(be_empty)
+  end
+
+  it 'accepts the fields of a bundle released apart from the gem: version, engine, description, families, dependency of another market' do
+    expect(errors(<<~YAML)).to(be_empty)
+      name: slack
+      title: Slack
+      version: 1.4.0
+      engine: '>= 1.0, < 3'
+      description: Read or post on Slack
+      families:
+        - collaboration
+      depends:
+        - public/browser_login
+        - xfer
+      commands: true
+    YAML
+    %w[0.1.0 1.4.0.pre 2.0.0-beta.1].each do |version|
+      expect(errors(minimal.merge('version' => version))).to(be_empty, version)
+    end
+  end
+
+  it 'refuses a version that is not a semantic version' do
+    %w[1.0 v1.0.0 1.0.0.].each do |version|
+      expect(errors(minimal.merge('version' => version))).not_to(be_empty, version)
+    end
+  end
+
+  it 'refuses an engine that is not a requirement, with the reason' do
+    expect(errors(minimal.merge('engine' => 'latest'))).to(eq(['engine: Illformed requirement ["latest"]']))
+    expect(errors(minimal.merge('engine' => '~> 1.0 or 2.0'))).not_to(be_empty)
+    expect(errors(minimal.merge('engine' => ''))).not_to(be_empty)
+  end
+
+  it 'refuses a family or a dependency that is not a name' do
+    expect(errors(minimal.merge('families' => %w[Sales]))).not_to(be_empty)
+    expect(errors(minimal.merge('families' => %w[sales sales]))).not_to(be_empty)
+    %w[public/ /node a/b/c Public/node public-node/x].each do |dependency|
+      expect(errors(minimal.merge('depends' => [dependency]))).not_to(be_empty, dependency)
+    end
   end
 
   it 'refuses a dependency or a gem listed twice' do

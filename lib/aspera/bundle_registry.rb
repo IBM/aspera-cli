@@ -9,6 +9,7 @@ require_relative 'yaml'
 require_relative 'string_ext'
 require_relative 'schema/registry'
 require_relative 'schema/validator'
+require_relative 'cli/info'
 require 'singleton'
 
 module Aspera
@@ -36,6 +37,8 @@ module Aspera
     BUNDLE_MODULE = 'Aspera::Plugins'
     # Extension of a single file
     RB_EXT = '.rb'
+    # Separator of the market and the name in an entry `<MARKET>/<NAME>` of `depends`
+    MARKET_SEPARATOR = '/'
 
     # Folder of plugins
     # @!attribute folder   [String]        Absolute path
@@ -85,12 +88,20 @@ module Aspera
       def bundle? = form.eql?(:bundle)
       # @return [String, nil] Title of a bundle
       def title = manifest['title']
+      # @return [String, nil] Version of a bundle released apart from the gem
+      def version = manifest['version']
+      # @return [String, nil] Requirement of a bundle on the version of the plugin API of the engine, e.g. `~> 1.0`
+      def engine = manifest['engine']
+      # @return [String, nil] One line about a bundle, for the listings of markets
+      def description = manifest['description']
+      # @return [Array<Symbol>] Families of a bundle
+      def families = manifest.fetch('families', []).map(&:to_sym)
       # @return [String, nil] Section of the instructions of the MCP server about the bundle
       def mcp = manifest['mcp']
       # @return [Boolean] `true` if the plugin provides a top level command
       def commands? = manifest['commands'].eql?(true)
-      # @return [Array<Symbol>] Bundles referenced by this one
-      def depends = manifest.fetch('depends', []).map(&:to_sym)
+      # @return [Array<Symbol>] Bundles referenced by this one: of an entry `<MARKET>/<NAME>`, the name (the market is used by the installation)
+      def depends = manifest.fetch('depends', []).map { |dependency| dependency.split(MARKET_SEPARATOR).last.to_sym }
       # @return [Array<String>] Gems required by the code
       def gems = manifest.fetch('gems', [])
       # @return [Hash{Symbol => String}] Schema file of an entry, relative to the folder of the bundle, by name of the extension points it declares
@@ -123,6 +134,25 @@ module Aspera
         manifest.fetch('schemas', []).map do |schema|
           SchemaFile.new(bundle: name, key: schema['key'].to_sym, file: File.join(path, schema['file']), owned: schema.fetch('owned', false), source: schema['source'])
         end
+      end
+    end
+
+    class << self
+      # @param engine [String] Field `engine` of a manifest: conditions separated by commas, e.g. `>= 1.0, < 3`
+      # @return [Gem::Requirement] The requirement
+      # @raise [Gem::Requirement::BadRequirementError] If a condition is not valid
+      def engine_requirement(engine) = Gem::Requirement.new(*engine.split(',').map(&:strip))
+
+      # Validation of a manifest read from a plugin folder; the manifests of the gem are validated by a spec, with the same method.
+      # @param manifest [Hash] Manifest of a bundle
+      # @return [Array<String>] Errors: of the schema, else of the requirement `engine`; empty if valid
+      def manifest_errors(manifest)
+        errors = Schema::Validator.instance.errors(manifest, Schema::Registry::MANIFEST)
+        return errors unless errors.empty? && manifest.key?('engine')
+        engine_requirement(manifest['engine'])
+        []
+      rescue Gem::Requirement::BadRequirementError => e
+        ["engine: #{e.message}"]
       end
     end
 
@@ -421,6 +451,14 @@ module Aspera
       @missing_gems.clear
     end
 
+    # @param plugin [Plugin] Registered plugin, with a valid manifest
+    # @return [String, nil] Why the engine does not meet the requirement `engine` of the plugin, `nil` if it does, or if the plugin has none
+    def engine_reason(plugin)
+      return if plugin.engine.nil?
+      return if self.class.engine_requirement(plugin.engine).satisfied_by?(Gem::Version.new(Cli::Info::PLUGIN_API_VERSION))
+      "requires plugin API #{plugin.engine}, engine provides #{Cli::Info::PLUGIN_API_VERSION}"
+    end
+
     # @param plugin [Plugin] Registered plugin
     # @return [String, nil] Why a service, extension point or schema of the plugin is declared twice by it, is a built-in schema or is declared by another plugin, `nil` if none
     def claim_reason(plugin)
@@ -503,7 +541,7 @@ module Aspera
     def read_manifest(file, name, validate:)
       manifest = Yaml.safe_load(File.read(file))
       return [{}, "invalid manifest #{file}: not a mapping"] unless manifest.is_a?(Hash)
-      errors = validate ? Schema::Validator.instance.errors(manifest, Schema::Registry::MANIFEST) : []
+      errors = validate ? self.class.manifest_errors(manifest) : []
       errors.push("name #{manifest['name']} is not the name of the folder #{name}") if errors.empty? && !manifest['name'].eql?(name.to_s)
       return [manifest, nil] if errors.empty?
       [{}, "invalid manifest #{file}: #{errors.join('; ')}"]
@@ -517,6 +555,8 @@ module Aspera
     def dependency_reason(name, chain)
       plugin = @plugins[name]
       return plugin.error unless plugin.error.nil?
+      reason = engine_reason(plugin)
+      return reason unless reason.nil?
       reason = claim_reason(plugin)
       return reason unless reason.nil?
       chain += [name]

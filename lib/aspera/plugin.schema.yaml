@@ -21,6 +21,27 @@ properties:
     description: Name of the product, for listings and the MCP instructions.
     type: string
     minLength: 1
+  version:
+    description: Version of the plugin (semantic version), for a bundle released apart from the gem.
+    type: string
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$'
+  engine:
+    description: >-
+      Requirement on the version of the plugin API of the engine (`Cli::Info::PLUGIN_API_VERSION`), as for a gem:
+      one or several conditions separated by commas, e.g. `~> 1.2` or `>= 1.0, < 3`. Not met: the bundle is unavailable.
+    type: string
+    minLength: 1
+  description:
+    description: One line about the plugin, for the listings of markets (`title` is the name of the product).
+    type: string
+    minLength: 1
+  families:
+    description: Families of plugins that this one belongs to, installed together.
+    type: array
+    uniqueItems: true
+    items:
+      $ref: "#/$defs/Name"
+    default: []
   mcp:
     description: >-
       Section of the instructions of the MCP server for the AI client, about the use of the plugin (e.g. development guides).
@@ -32,7 +53,7 @@ properties:
     type: array
     uniqueItems: true
     items:
-      $ref: "#/$defs/Name"
+      $ref: "#/$defs/Dependency"
     default: []
   gems:
     description: 'Optional gems required by the code of the bundle: checked when the code is loaded, not when listed.'
@@ -168,6 +189,12 @@ $defs:
     description: Lower case letters, digits and underscores, starting with a letter.
     type: string
     pattern: '^[a-z][a-z0-9_]*$'
+  Dependency:
+    description: >-
+      Name of a bundle, or `<MARKET>/<NAME>` for a bundle of another market (both names as `Name`):
+      the registry uses the name, the market is used by the installation.
+    type: string
+    pattern: '^([a-z][a-z0-9_]*/)?[a-z][a-z0-9_]*$'
   File:
     description: 'Path relative to the folder of the bundle: no segment starts with a dot (no `..`, no hidden file).'
     type: string

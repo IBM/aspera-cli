@@ -46,6 +46,7 @@ gettime
 httpdate
 httpport
 iglob
+Illformed
 includer
 inet
 ipaddr
