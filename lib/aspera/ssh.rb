@@ -13,6 +13,7 @@ module Aspera
   # executes one command and get its result from stdout
   class Ssh
     # Raised when the remote command fails or cannot be started
+    # @api public
     class Error < Aspera::Error
     end
 
@@ -79,6 +80,7 @@ module Aspera
     # @param ssh_options [Hash{Symbol => Object}] options forwarded to `Net::SSH.start`
     #   (see {https://net-ssh.github.io/net-ssh/classes/Net/SSH.html#method-c-start Net::SSH.start}).
     #   Defaults are injected for `:logger`, `:verbose`, and `:use_agent` if absent.
+    # @api public
     def initialize(host, username, ssh_options)
       Aspera.assert_type(host, String)
       Aspera.assert_type(username, String)
@@ -100,7 +102,23 @@ module Aspera
     # @param input [String, nil] data written to the command's stdin, or `nil`
     # @return [String] concatenated stdout of the remote command
     # @raise [Error] if the channel cannot be opened or the remote command exits with a non-zero status
+    # @api public
     def execute(cmd, input: nil)
+      output, error_text, exit_code = capture(cmd, input: input)
+      hint = error_text.include?('Could not chdir to home directory') ? "\nHint: home not created in Windows?" : ''
+      raise Error, "#{cmd}: exit #{exit_code}, #{error_text.chomp}#{hint}" if exit_code&.nonzero?
+      Log.log.error { "#{error_text}#{hint}" } unless error_text.empty?
+      # response as single string
+      return output
+    end
+
+    # Executes a single command on the remote host over a new SSH session, whatever its exit status (see {#execute}).
+    # @param cmd   [String]      shell command to execute remotely
+    # @param input [String, nil] data written to the command's stdin, or `nil`
+    # @return [Array(String, String, Integer)] standard output, error output, exit status (`nil` if the server gives none)
+    # @raise [Error] if the command cannot be executed
+    # @api public
+    def capture(cmd, input: nil)
       Aspera.assert_type(cmd, String)
       Log.log.debug { "cmd=#{cmd}" }
       # @type response [Array<String>]
@@ -129,12 +147,7 @@ module Aspera
         # wait for channel to finish and flush the session
         session.loop
       end
-      error_text = error.join
-      hint = error_text.include?('Could not chdir to home directory') ? "\nHint: home not created in Windows?" : ''
-      raise Error, "#{cmd}: exit #{exit_code}, #{error_text.chomp}#{hint}" if exit_code&.nonzero?
-      Log.log.error { "#{error_text}#{hint}" } unless error_text.empty?
-      # response as single string
-      return response.join
+      [response.join, error.join, exit_code]
     end
   end
 end

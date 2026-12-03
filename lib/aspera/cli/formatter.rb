@@ -5,6 +5,7 @@
 
 require_relative '../schema/registry'
 require_relative 'option/declarator'
+require_relative 'option/type'
 require_relative 'special_values'
 require_relative 'terminal_formatter'
 require_relative 'table_fitter'
@@ -124,6 +125,12 @@ module Aspera
         display_status(count_msg)
       end
 
+      # Spinner of a long operation, on a terminal only (not with `--out.level=error` or `data`).
+      # The first call with `action: :spin` starts it after a delay, the next ones update its title, `:success` or `:fail` stops it.
+      # @param title  [String, nil] Text shown next to the spinner
+      # @param action [Symbol]      `:spin`, `:success` or `:fail`
+      # @return [nil]
+      # @api public
       def long_operation(title = nil, action: :spin)
         return unless Environment.terminal?
         return if %i[error data].include?(@options[:display])
@@ -260,6 +267,11 @@ module Aspera
         end
       end
 
+      # Display a message of information, not a result of the command: only at level `info` (`--out.level`, default with format `table`).
+      # @param status [String] Message
+      # @param kwargs [Hash]   `hide_secrets:` (default `true`), see {#display_message}
+      # @return [nil]
+      # @api public
       def display_status(status, **kwargs)
         display_message(:info, status, **kwargs)
       end

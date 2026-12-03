@@ -124,6 +124,7 @@ module Aspera
     # Wrap text in a markdown paragraph (trailing blank line)
     # @param text [String] paragraph content
     # @return [String] paragraph with trailing newlines
+    # @api public
     def paragraph(text)
       "#{text}\n\n"
     end
@@ -132,6 +133,7 @@ module Aspera
     # @param title [String] heading text
     # @param level [Integer] heading level (1–6)
     # @return [String] markdown heading
+    # @api public
     def heading(title, level: 1)
       paragraph("#{'#' * level} #{title}")
     end
@@ -156,6 +158,7 @@ module Aspera
     # Generate markdown list from the provided list
     # @param items [Array<String>] list of items
     # @return [String] markdown unordered list
+    # @api public
     def list(items)
       items.map { |i| "- #{i}" }.join("\n")
     end

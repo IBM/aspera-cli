@@ -1,0 +1,311 @@
+# Public API of the engine for plugins outside the gem (bundles of a plugin folder or of a market), version `Cli::Info::PLUGIN_API_VERSION`.
+# Elements: `<CONSTANT>` (class, module or value), `<CONSTANT>.<METHOD>` (method of the class or module, `new`: constructor), `<CONSTANT>#<METHOD>` (instance method).
+# Their documentation has the tag `@api public`; a public class or module: all its public methods.
+# Checked by `spec/plugin_api_spec.rb`; rules of change in `CONTRIBUTING.md`.
+version: '1.0'
+elements:
+  Aspera::Cli::BadArgument:
+    kind: class
+  Aspera::Cli::BadIdentifier:
+    kind: class
+  Aspera::Cli::BadIdentifier.new:
+    kind: method
+    parameters:
+    - req res_type
+    - req res_id
+    - key field
+    - key count
+  Aspera::Cli::Context#main_folder:
+    kind: method
+  Aspera::Cli::Error:
+    kind: class
+  Aspera::Cli::Formatter#display_status:
+    kind: method
+    parameters:
+    - req status
+    - keyrest kwargs
+  Aspera::Cli::Formatter#long_operation:
+    kind: method
+    parameters:
+    - opt title
+    - key action
+  Aspera::Cli::Info::PLUGIN_API_VERSION:
+    kind: constant
+  Aspera::Cli::Option::Declarator#option:
+    kind: method
+    parameters:
+    - req name
+    - key description
+    - key short
+    - key allowed
+    - key default
+    - key on_set
+    - key shorthand
+    - key deprecation
+    - key schema
+    - key complete
+    - key security
+    - key sent_to
+    - key help_depth
+    - key before
+  Aspera::Cli::Option::Type::BOOLEAN:
+    kind: constant
+  Aspera::Cli::Option::Type::STRING:
+    kind: constant
+  Aspera::Cli::Option::Type::STRING_ARRAY:
+    kind: constant
+  Aspera::Cli::Parser#get_option:
+    kind: method
+    parameters:
+    - req option_symbol
+    - key mandatory
+    - key schema
+    - key complete
+  Aspera::Cli::Plugins::Base#context:
+    kind: method
+  Aspera::Cli::Plugins::Base#formatter:
+    kind: method
+  Aspera::Cli::Plugins::Base#options:
+    kind: method
+  Aspera::Cli::Plugins::Base#persistency:
+    kind: method
+  Aspera::Cli::Plugins::Base.command:
+    kind: method
+    parameters:
+    - req id
+    - key before
+    - keyrest kwargs
+  Aspera::Cli::Plugins::Base.commands_under:
+    kind: method
+    parameters:
+    - req parent
+    - key description
+  Aspera::Cli::Plugins::Base.describe_option:
+    kind: method
+    parameters:
+    - req name
+    - req description
+  Aspera::Cli::Plugins::Base.use_options:
+    kind: method
+    parameters:
+    - req source
+    - key target
+  Aspera::Cli::Plugins::BasicAuth:
+    kind: module
+  Aspera::Cli::Plugins::BasicAuth#basic_auth_api:
+    kind: method
+    parameters:
+    - opt subpath
+  Aspera::Cli::Plugins::BasicAuth#basic_auth_params:
+    kind: method
+    parameters:
+    - opt subpath
+  Aspera::Cli::Result.auto:
+    kind: method
+    parameters:
+    - req data
+  Aspera::Cli::Result::Empty.new:
+    kind: method
+  Aspera::Cli::Result::ObjectList.new:
+    kind: method
+    parameters:
+    - req data
+    - key fields
+    - key total
+  Aspera::Cli::Result::SingleObject.new:
+    kind: method
+    parameters:
+    - req data
+    - key fields
+  Aspera::Cli::Result::Status.new:
+    kind: method
+    parameters:
+    - req data
+  Aspera::Cli::Result::Success.new:
+    kind: method
+  Aspera::Cli::Result::Text.new:
+    kind: method
+    parameters:
+    - req data
+  Aspera::Environment.restrict_file_access:
+    kind: method
+    parameters:
+    - req path
+    - key mode
+  Aspera::Environment.secure_execute:
+    kind: method
+    parameters:
+    - rest cmd
+    - key mode
+    - keyrest kwargs
+  Aspera::Log.dump:
+    kind: method
+    parameters:
+    - req name
+    - opt object
+    - key level
+    - block block
+  Aspera::Log.log:
+    kind: method
+  Aspera::Markdown.heading:
+    kind: method
+    parameters:
+    - req title
+    - key level
+  Aspera::Markdown.list:
+    kind: method
+    parameters:
+    - req items
+  Aspera::Markdown.paragraph:
+    kind: method
+    parameters:
+    - req text
+  Aspera::Mime::JSON:
+    kind: constant
+  Aspera::Nagios#add_critical:
+    kind: method
+    parameters:
+    - req comp
+    - req msg
+  Aspera::Nagios#add_ok:
+    kind: method
+    parameters:
+    - req comp
+    - req msg
+  Aspera::Nagios#add_warning:
+    kind: method
+    parameters:
+    - req comp
+    - req msg
+  Aspera::Nagios#data:
+    kind: method
+  Aspera::Nagios#status_list:
+    kind: method
+  Aspera::Nagios.new:
+    kind: method
+  Aspera::OAuth::Base#base_parameters:
+    kind: method
+    parameters:
+    - key include_secret
+    - keyrest other_params
+  Aspera::OAuth::Base#create_token_base:
+    kind: method
+    parameters:
+    - key include_secret
+    - keyrest other_params
+  Aspera::OAuth::Base#forget_token:
+    kind: method
+  Aspera::OAuth::Base.new:
+    kind: method
+    parameters:
+    - key params
+    - key path_token
+    - key use_query
+    - key token_field
+    - key cache_ids
+    - keyrest rest_params
+  Aspera::OAuth::Factory#register_token_creator:
+    kind: method
+    parameters:
+    - req creator_class
+  Aspera::OAuth::Factory.class_to_id:
+    kind: method
+    parameters:
+    - req creator_class
+  Aspera::OAuth::Factory.instance:
+    kind: method
+  Aspera::OAuth::Web#create_token:
+    kind: method
+  Aspera::OAuth::Web.new:
+    kind: method
+    parameters:
+    - keyreq redirect_uri
+    - key path_authorize
+    - key pkce
+    - keyrest base_params
+  Aspera::PersistencyFolder#delete:
+    kind: method
+    parameters:
+    - req object_id
+  Aspera::PersistencyFolder#get:
+    kind: method
+    parameters:
+    - req object_id
+  Aspera::PersistencyFolder#put:
+    kind: method
+    parameters:
+    - req object_id
+    - req value
+  Aspera::Rest::Client#call:
+    kind: method
+    parameters:
+    - keyreq operation
+    - key subpath
+    - key query
+    - key content_type
+    - key body
+    - key headers
+    - key save_to
+    - key exception
+    - key ret
+    - key json_opts
+    - key errors
+  Aspera::Rest::Client#create:
+    kind: method
+    parameters:
+    - req subpath
+    - req params
+    - keyrest kwargs
+  Aspera::Rest::Client#oauth:
+    kind: method
+  Aspera::Rest::Client#read:
+    kind: method
+    parameters:
+    - req subpath
+    - opt query
+    - keyrest kwargs
+  Aspera::Rest::Client.new:
+    kind: method
+    parameters:
+    - keyreq base_url
+    - key auth
+    - key not_auth_codes
+    - key redirect_max
+    - key headers
+    - key errors
+    - key pace
+  Aspera::Secret::Hider#add_secret_values:
+    kind: method
+    parameters:
+    - rest values
+  Aspera::Secret::Hider#hide_secrets_in_string:
+    kind: method
+    parameters:
+    - req value
+    - key all
+  Aspera::Secret::Hider.instance:
+    kind: method
+  Aspera::Ssh#capture:
+    kind: method
+    parameters:
+    - req cmd
+    - key input
+  Aspera::Ssh#execute:
+    kind: method
+    parameters:
+    - req cmd
+    - key input
+  Aspera::Ssh.new:
+    kind: method
+    parameters:
+    - req host
+    - req username
+    - req ssh_options
+  Aspera::Ssh::Error:
+    kind: class
+  Aspera::Units::Timestamp.parse:
+    kind: method
+    parameters:
+    - req value
+    - key now
+    - key utc

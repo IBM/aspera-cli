@@ -19,6 +19,21 @@ module Aspera
     UNKNOWN = LEVELS.index(:unknown)
 
     # add methods to add nagios error levels, each take component name and message
+    # @!method add_ok(comp, msg)
+    #   Add a check with status `ok`
+    #   @param comp [String] Component checked
+    #   @param msg  [String] Message
+    #   @api public
+    # @!method add_warning(comp, msg)
+    #   Add a check with status `warning`
+    #   @param comp [String] Component checked
+    #   @param msg  [String] Message
+    #   @api public
+    # @!method add_critical(comp, msg)
+    #   Add a check with status `critical`
+    #   @param comp [String] Component checked
+    #   @param msg  [String] Message
+    #   @api public
     LEVELS.each_index do |code|
       name = "#{ADD_PREFIX}#{LEVELS[code]}".to_sym
       define_method(name) { |comp, msg| @data.push({code: code, comp: comp, msg: msg}) }
@@ -52,8 +67,12 @@ module Aspera
       end
     end
 
+    # @return [Array<Hash>] Checks added, empty if none (see {#status_list})
+    # @api public
     attr_reader :data
 
+    # Checks of a health command, added with `add_ok`, `add_warning`, `add_critical`; the result is {#status_list} (format `nagios`)
+    # @api public
     def initialize
       @data = []
     end
@@ -82,6 +101,7 @@ module Aspera
 
     # Readable status list
     # @return [Array] of Hash
+    # @api public
     def status_list
       Aspera.assert(!@data.empty?, 'missing result')
       @data.map { |i| {'status' => LEVELS[i[:code]].to_s, 'component' => i[:comp], 'message' => i[:msg]} }

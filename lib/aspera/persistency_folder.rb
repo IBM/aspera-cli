@@ -24,6 +24,7 @@ module Aspera
     # Get value of persisted item
     # @param object_id [String] Identifier of persisted item
     # @return [String, nil] Persisted value, or nil if not found
+    # @api public
     def get(object_id)
       Log.log.debug { "persistency get: #{object_id}" }
       if @cache.key?(object_id)
@@ -43,6 +44,7 @@ module Aspera
     # @param object_id [String] Identifier of persisted item
     # @param value [String] Value of persisted item
     # @return [nil]
+    # @api public
     def put(object_id, value)
       Aspera.assert_type(value, String)
       persist_filepath = id_to_filepath(object_id)
@@ -54,6 +56,7 @@ module Aspera
 
     # Delete persisted item
     # @param object_id [String] Identifier of persisted item
+    # @api public
     def delete(object_id)
       persist_filepath = id_to_filepath(object_id)
       Log.log.debug { "persistency deleting: #{persist_filepath}" }

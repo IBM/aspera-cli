@@ -141,6 +141,7 @@ module Aspera
       #   (`stdout`, `stderr`, `status`).
       #
       # @raise [RuntimeError] If `:exception` is `true` and the process fails in `:capture` mode.
+      # @api public
       def secure_execute(*cmd, mode: :execute, **kwargs)
         cmd = cmd.map(&:to_s)
         Aspera.assert(cmd.size.positive?, 'executable must be present', type: ArgumentError)
@@ -200,6 +201,7 @@ module Aspera
       # @param path [String]       Path to the file or directory
       # @param mode [Integer, nil] Octal permission mode; if nil, inferred from path type
       # @return [nil]
+      # @api public
       def restrict_file_access(path, mode: nil)
         if mode.nil?
           # or FileUtils ?

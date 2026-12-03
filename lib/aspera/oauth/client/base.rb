@@ -48,6 +48,7 @@ module Aspera
       # @param token_field    [String]  Field in result that contains the token, or dot-separated path of a nested field (e.g. `authed_user.access_token`)
       # @param cache_ids      [Array]   List of unique identifiers for cache id generation
       # @param rest_params    [Hash]    Parameters for REST
+      # @api public
       def initialize(
         params: {},
         path_token: 'token',
@@ -95,6 +96,7 @@ module Aspera
       # @param include_secret [Boolean] Add secret in default call parameters
       # @param other_params [Hash] Other parameters to merge
       # @return [Hash] Token creation parameters
+      # @api public
       def base_parameters(include_secret: false, **other_params)
         (include_secret ? @params : @params.except(:client_secret)).merge(other_params)
       end
@@ -104,6 +106,7 @@ module Aspera
       # @param other_params [Hash] Additional parameter to base parameters
       # @return [Net::HTTPResponse] Raw HTTP response with token
       # @raise [Rest::CallError] If not 2XX code
+      # @api public
       def create_token_base(include_secret: false, **other_params)
         Log.log.debug { 'Generating a new token'.bg(:green) }
         creation_params = base_parameters(include_secret: include_secret, **other_params)
@@ -150,6 +153,14 @@ module Aspera
       # @raise [StandardError] Error of the generation of a new token
       def renew_token
         bearer_token(refreshed_token_data(discard_cached_token) || save_token_data(create_token))
+      end
+
+      # Delete the cached token, if any, with its refresh token: the next call of {#token} creates a new one (e.g. after a logout).
+      # @return [nil]
+      # @api public
+      def forget_token
+        Factory.instance.persist_mgr.delete(@token_cache_id)
+        nil
       end
 
       private

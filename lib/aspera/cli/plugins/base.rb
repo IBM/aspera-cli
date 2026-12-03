@@ -46,6 +46,7 @@ module Aspera
           # @param source [Class, Module]
           # @param target [Proc, nil] Executed on the plugin instance, returns the object for Symbol and Proc `on_set` callbacks
           #                           of `source` (e.g. `-> { http_config }`); nil: the plugin instance
+          # @api public
           def use_options(source, target: nil)
             used_option_sources[source] = target unless used_option_sources.key?(source)
           end
@@ -61,6 +62,7 @@ module Aspera
           # Inherited by subclasses; a subclass may give another description. The option shall be declared by a source of the plugin (checked by `declare_options`).
           # @param name        [Symbol] Option name
           # @param description [String] Description shown by `--help` and `config options`
+          # @api public
           def describe_option(name, description)
             raise ArgumentError, "#{self}: description of option :#{name} already given" if option_descriptions.key?(name)
             option_descriptions[name] = description
@@ -77,6 +79,7 @@ module Aspera
           # @param id     [Symbol]
           # @param before [Symbol, nil] Command of the same parent before which this one is placed (e.g. by a mounted module), `nil`: after the others
           # @param kwargs [Hash] forwarded to [Command]
+          # @api public
           def command(id, before: nil, **kwargs)
             kwargs[:parent] = @current_parent if kwargs[:parent].nil? && @current_parent
             kwargs[:security] = mounted_level(kwargs[:security])
@@ -211,6 +214,7 @@ module Aspera
           # @param parent      [Symbol, Array<Symbol>] one or more path segments, relative to current scope
           # @param description [String, nil]           Description of entity for the auto-declared node
           # @yieldreturn [void]
+          # @api public
           def commands_under(parent, description: nil)
             # Always relative: append the given segments to the current scope.
             path = Array(@current_parent) + Array(parent)
@@ -401,12 +405,14 @@ module Aspera
         end
 
         # Global objects
+        # @api public
         attr_reader :context
         # Path reached in the command tree at the moment --help was intercepted.
         # Nil until set by dispatch_from_registry.
         attr_reader :help_path
 
         # @return [Aspera::Cli::Parser]
+        # @api public
         def options; @context.options; end
         # Plugins of bundles use `Aspera::Plugins::Xfer::Helper#transfer` (bundle `xfer`)
         # @return [Object] Service `transfer` of the context (`Aspera::Plugins::Xfer::TransferAgent`)
@@ -414,8 +420,10 @@ module Aspera
         # @return [Aspera::Cli::Plugins::Config]
         def config; @context.config; end
         # @return [Aspera::Cli::Formatter]
+        # @api public
         def formatter; @context.formatter; end
         # @return [Aspera::PersistencyFolder]
+        # @api public
         def persistency; @context.persistency; end
         # @return [Aspera::Cli::PresetManager]
         def presets; @context.presets; end

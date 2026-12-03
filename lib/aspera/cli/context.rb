@@ -33,6 +33,9 @@ module Aspera
       #   @return [VaultManager] secrets of the vault: `@vault:`, `config vault`, presets
       # @!attribute [rw] http_config
       #   @return [Http] manages HTTP/S and TLS runtime options
+      # @!attribute [rw] main_folder
+      #   @return [String] the configuration folder (option `home`), e.g. for files kept by a plugin
+      #   @api public
       # @!attribute [rw] mailer
       #   @return [Mailer] sends emails (SMTP) via ERB templates
       # @!attribute [rw] secret_finder

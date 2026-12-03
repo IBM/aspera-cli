@@ -87,6 +87,7 @@ module Aspera
       # @param errors         [Array<String>] Names of the error handlers of the product of the API (`ErrorAnalyzer#add_handler`), tried before the generic ones
       # @param pace           [Numeric, nil] Minimum seconds between the starts of two requests to the host of `base_url`, by all clients
       #   with a pace (see `Pacer`), e.g. for a site used with the session of a user; `nil`: no wait
+      # @api public
       def initialize(
         base_url:,
         auth: {type: :none},
@@ -128,6 +129,7 @@ module Aspera
 
       # OAuth object used for authorization, when auth type is `:oauth2`
       # @return [OAuth::Base] the OAuth object (create, or cached if already created)
+      # @api public
       def oauth
         if @oauth.nil?
           Aspera.assert(@auth_params[:type].eql?(:oauth2), 'no OAuth defined')
@@ -154,6 +156,7 @@ module Aspera
       # @return [Net::HTTPResponse] When `ret` is :resp
       # @return [Hash] When `ret` is :data
       # @raise [CallError] on error if `exception` is true
+      # @api public
       def call(
         operation:,
         subpath: nil,
@@ -518,6 +521,7 @@ module Aspera
       # @param params  [Hash]    Body
       # @param kwargs  [Hash]    Other arguments of `call`
       # @return [Object] Result of `call`
+      # @api public
       def create(subpath, params, **kwargs) = call(operation: 'POST', subpath: subpath, body: params, **json_call_args(kwargs, body: true))
 
       # `GET`
@@ -525,6 +529,7 @@ module Aspera
       # @param query   [Hash, nil] Query
       # @param kwargs  [Hash]      Other arguments of `call`
       # @return [Object] Result of `call`
+      # @api public
       def read(subpath, query = nil, **kwargs) = call(operation: 'GET', subpath: subpath, query: query, **json_call_args(kwargs))
 
       # `PUT` JSON body

@@ -123,6 +123,8 @@ module Aspera
       # Base class for special results
       # The type is automatically derived from the class name
       class Special < Result
+        # Result without data: its type is the name of the class, e.g. `Result::Empty.new` (nothing found)
+        # @api public
         def initialize
           # Convert class name to symbol: Empty -> :empty, Nothing -> :nothing
           type = self.class.name.split('::').last.gsub(/([a-z])([A-Z])/, '\1_\2').downcase.to_sym
@@ -162,6 +164,8 @@ module Aspera
 
       # Status result (success, complete, etc.)
       class Status < Result
+        # @param data [String] Status of the command, e.g. `modified`: secrets hidden
+        # @api public
         def initialize(data)
           Aspera.assert_type(data, String) { 'status result data' }
           super(data: data)
@@ -184,6 +188,8 @@ module Aspera
 
       # Success status result
       class Success < Status
+        # Status `complete`
+        # @api public
         def initialize
           super('complete')
         end
@@ -192,6 +198,7 @@ module Aspera
       # Text result
       class Text < Result
         # @param data [String, Numeric, Symbol, Boolean] The value, hidden if it is a secret declared to `Secret::Hider`
+        # @api public
         def initialize(data)
           Aspera.assert_type(data, *SCALAR_TYPES, type: ArgumentError) { 'text result data' }
           super(data: data)
@@ -228,6 +235,9 @@ module Aspera
 
       # Single object result (Hash)
       class SingleObject < Result
+        # @param data   [Hash]                       The object
+        # @param fields [nil, Array<String>, Proc]   Fields shown by default (`DEF` of option `fields`), `nil`: all
+        # @api public
         def initialize(data, fields: nil)
           Aspera.assert_type(data, Hash) { 'single object result data' }
           super(data: data, fields: fields)
@@ -265,6 +275,7 @@ module Aspera
         # @param data [Array<Hash>] Array of hash objects to display
         # @param fields [Array<String>, Proc, nil] Fields to display in table/csv format
         # @param total [Integer, nil] Total number of items available (for pagination display)
+        # @api public
         def initialize(data, fields: nil, total: nil)
           Aspera.assert_array_all(data, Hash, type: ArgumentError) { 'object list result data' }
           Aspera.assert_type(total, Integer, NilClass) { 'total' }
@@ -359,6 +370,7 @@ module Aspera
         # Class method to automatically determine result type from data
         # @param data [Object] the data to analyze and format
         # @return [Result]
+        # @api public
         def auto(data)
           case data
           when NilClass

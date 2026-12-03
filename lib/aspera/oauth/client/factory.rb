@@ -80,6 +80,7 @@ module Aspera
         # Convert a class name to snake_case symbol
         # @param creator_class [Class] The class to convert
         # @return [Symbol] snake_case version of class name
+        # @api public
         def class_to_id(creator_class)
           return creator_class.name.split('::').last.capital_to_snake.to_sym
         end
@@ -233,6 +234,7 @@ module Aspera
       # Register a token creation method
       # @param creator_class [Class] The token creator class to register
       # @return [nil]
+      # @api public
       def register_token_creator(creator_class)
         Aspera.assert_type(creator_class, Class)
         id = Factory.class_to_id(creator_class)

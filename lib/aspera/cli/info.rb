@@ -26,6 +26,7 @@ module Aspera
       # Version of the API that the engine offers to plugins, apart from the gem version: `MAJOR.MINOR`.
       # MINOR + 1: something added to the API; MAJOR + 1: something removed or changed incompatibly.
       # A bundle requires it with field `engine` of its manifest (e.g. `~> 1.0`): not met, the bundle is unavailable.
+      # @api public
       PLUGIN_API_VERSION = '1.0'
       # Version with which this version of CLI was tested
       SDK_VERSION = '1.1.10'

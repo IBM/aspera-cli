@@ -105,6 +105,7 @@ module Aspera
       # @param value [String] Input string possibly containing secrets
       # @param all   [Boolean] `false`: only declared values and private keys, `true`: also all known secret patterns
       # @return [String] String with secrets replaced by placeholder
+      # @api public
       def hide_secrets_in_string(value, all: false)
         marker = hidden_marker
         value = hide_values_in_string(value, marker)
@@ -203,6 +204,7 @@ module Aspera
 
       # Declare secret values: hidden wherever they appear (logs, results), also when escaped in JSON, Ruby or URL
       # @param values [Array<Object>] Secret values: only non-empty Strings are retained
+      # @api public
       def add_secret_values(*values)
         forms = values.select { |v| v.is_a?(String) && !v.empty? }.flat_map do |v|
           [v, (JSON.generate(v)[1..-2] rescue nil), v.inspect[1..-2], URI.encode_www_form_component(v)]

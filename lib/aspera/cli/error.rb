@@ -70,6 +70,7 @@ module Aspera
     end
 
     # CLI base exception
+    # @api public
     class Error < StandardError; end
 
     # Raised by dispatch_from_registry when --help is encountered mid-dispatch.
@@ -86,6 +87,7 @@ module Aspera
     end
 
     # Raised when an unexpected argument is provided.
+    # @api public
     class BadArgument < Error; end
 
     # Raised before the command is executed, for long options of the command line that no option source of the command can declare (e.g. mistyped)
@@ -119,6 +121,7 @@ module Aspera
     #
     # Provides a formatted message indicating whether the entity was missing
     # or if multiple matches were found (ambiguity).
+    # @api public
     class BadIdentifier < Error
       # @param res_type [String] The type of entity being looked up (e.g., 'user').
       # @param res_id   [String] The value of the identifier that failed.

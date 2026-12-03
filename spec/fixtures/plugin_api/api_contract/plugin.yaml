@@ -1,0 +1,6 @@
+name: api_contract
+title: Contract of the public plugin API
+version: 1.0.0
+engine: '~> 1.0'
+description: Bundle outside the gem that uses the public plugin API, run by spec/plugin_api_contract_spec.rb
+commands: true

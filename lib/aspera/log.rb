@@ -101,6 +101,7 @@ module Aspera
       end
 
       # Get the logger object of singleton
+      # @api public
       def log; instance.logger; end
 
       # Dump object (`Hash`) to log using specified level
@@ -109,6 +110,7 @@ module Aspera
       # @param object [Hash, nil]       Data to dump
       # @param level  [Symbol]          Debug level
       # @yieldreturn [Object] Computed object to dump (alternative to object parameter)
+      # @api public
       def dump(name, object = nil, level: :debug, &block)
         return unless instance.logger.send(:"#{level}?")
         Aspera.assert(object.nil? || block.nil?, 'Use either object, or block, not both')

@@ -16,6 +16,7 @@ module Aspera
       #   STRING - the implicit default; equivalent to omitting `allowed:` entirely
       module Type
         # Option value is a String or Array of Strings (cumulative)
+        # @api public
         STRING_ARRAY = [Array, String].freeze
         # Option value is a Symbol from a constrained list; use as prefix: SYMBOL_ARRAY + [:val1, :val2]
         SYMBOL_ARRAY = [Array, Symbol].freeze
@@ -24,12 +25,14 @@ module Aspera
         # Option value is coerced to Float
         FLOAT = [Float].freeze
         # Option value is a Boolean
+        # @api public
         BOOLEAN = BoolValue::TYPES
         # Option has no value — it is a flag switch (e.g. `-N`, `--help`)
         NONE = [].freeze
         # Internal: derived when allowed: is an Array<Symbol>; do not pass directly
         ENUM   = [Symbol].freeze
         # Internal: implicit default (String); equivalent to omitting allowed: entirely
+        # @api public
         STRING = [String].freeze
       end
     end

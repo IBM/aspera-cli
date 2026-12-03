@@ -317,6 +317,7 @@ module Aspera
       # @param schema [String, nil] contextual schema path override; when set, raises SchemaRequest
       #   if the option value is 'help' (used for --query whose schema depends on the current command)
       # @param complete [Boolean] `true`: the value is used as is (no other source completes it): checked against the schema of the option, with its `required` properties
+      # @api public
       def get_option(option_symbol, mandatory: false, schema: nil, complete: false)
         Aspera.assert_type(option_symbol, Symbol)
         ensure_parsed

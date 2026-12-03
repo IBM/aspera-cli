@@ -7,6 +7,7 @@ module Aspera
   # MIME types used in `Content-Type` and `Accept`
   module Mime
     # JSON body
+    # @api public
     JSON = 'application/json'
     # URL encoded form body
     WWW = 'application/x-www-form-urlencoded'

@@ -28,6 +28,7 @@ module Aspera
       # @param redirect_uri   [String]  url to receive the code after auth (to be exchanged for token)
       # @param path_authorize [String]  path to login page on web app, or absolute URL (`http` or `https`), e.g. on another host than the token
       # @param pkce           [Boolean] use PKCE (RFC 7636): the code can be exchanged only by this process
+      # @api public
       def initialize(
         redirect_uri:,
         path_authorize: 'authorize',
@@ -44,6 +45,9 @@ module Aspera
         Aspera.assert(WebServerSimple.loopback?(uri.hostname)) { "redirect_uri host must be loopback (localhost, 127.0.0.0/8, ::1): #{uri.host}" }
       end
 
+      # Authorization code grant: the user logs in with the browser, the code received on `redirect_uri` is exchanged for a token
+      # @return [Net::HTTPResponse] Response of the token creation (see {Base#create_token_base})
+      # @api public
       def create_token
         # generate secure state to check later
         random_state = SecureRandom.uuid

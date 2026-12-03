@@ -76,6 +76,22 @@ RSpec.describe(Aspera::OAuth::Base) do
     factory.instance_variable_set(:@persist, previous)
   end
 
+  describe '#forget_token' do
+    it 'deletes the cached token with its refresh token: the next token is generated' do
+      cache('access_token' => valid_token, 'refresh_token' => refresh_token)
+      expect(oauth.forget_token).to(be_nil)
+      expect(cached).to(be_nil)
+      server('client_credentials' => {'access_token' => new_token})
+      expect(oauth.token).to(eq(new_token))
+      expect(@grants).to(eq(%w[client_credentials]))
+    end
+
+    it 'does nothing without cached token' do
+      expect(oauth.forget_token).to(be_nil)
+      expect(cached).to(be_nil)
+    end
+  end
+
   describe '#token' do
     it 'generates and caches a token if none in cache' do
       server('client_credentials' => {'access_token' => new_token})

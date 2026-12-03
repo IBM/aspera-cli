@@ -34,6 +34,7 @@ module Aspera
         # @param sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret (default: `url`), see `Option::Value`
         # @param help_depth  [Integer, nil]            For an option with a schema: levels of keys listed in help, one line each, `0`: none, `nil`: default, see `Option::Value#help_keys`
         # @param before      [Symbol, nil]             Option of a plugin class to place this one before, e.g. option of a module mounted on another plugin (see `Command::Registry#register_option`)
+        # @api public
         def option(name, description: nil,
           short: nil, allowed: nil, default: nil,
           on_set: nil, shorthand: nil, deprecation: nil, schema: nil, complete: nil, security: nil, sent_to: nil, help_depth: nil, before: nil)

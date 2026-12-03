@@ -11,6 +11,7 @@ module Aspera
     module Plugins
       # Module for plugins of applications supporting basic authentication: `include Cli::Plugins::BasicAuth` in a plugin class.
       # Its `included` hook gives the options of the module to the plugin class (`use_options`); `Oauth` includes this module and adds the options itself.
+      # @api public
       module BasicAuth
         extend Option::Declarator
 

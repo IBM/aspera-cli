@@ -53,6 +53,7 @@ ipaddr
 isatty
 ivar
 keyid
+keyreq
 keyrest
 klass
 kwargs

@@ -247,6 +247,24 @@ The `aspera-cli` architecture is designed to be modular and extensible.
 
 Detailed class diagrams are available in [docs/uml.png](docs/uml.png).
 
+### Public plugin API
+
+Plugins outside the gem (bundles of a plugin folder) use only the public plugin API: the elements of `lib/aspera/plugin_api.yaml`, whose documentation has the YARD tag `@api public`.
+The rest of the code is internal: it can change in any release.
+A bundle declares the versions of the API that it works with, in field `engine` of its manifest (e.g. `~> 1.0`): `Cli::Info::PLUGIN_API_VERSION` (`MAJOR.MINOR`), apart from the gem version.
+
+When an element of the public API changes, `spec/plugin_api_spec.rb` fails and tells the kind of change:
+
+| Change | Version of the API |
+| --- | --- |
+| New element (tag `@api public` and entry in `plugin_api.yaml`), new optional parameter | `MINOR + 1` |
+| Element removed, renamed, or parameter changed or added as mandatory | `MAJOR + 1`, unless the old form is kept |
+
+- Prefer keeping the old form: a deprecated element stays until the next `MAJOR`, with a warning (`Cli::Deprecation`).
+- Change `PLUGIN_API_VERSION` in `lib/aspera/cli/info.rb`, then write the parameters and the version of the code in the file: `PLUGIN_API_UPDATE=1 bundle exec rspec spec/plugin_api_spec.rb`.
+- A public class or module (tag on the class): all its public methods are elements.
+- `spec/plugin_api_contract_spec.rb` runs a bundle outside the gem (`spec/fixtures/plugin_api/api_contract`) that uses the API as an external plugin does: extend it for a new element.
+
 ## Ruby Environment
 
 `aspera-cli` is built with Ruby.

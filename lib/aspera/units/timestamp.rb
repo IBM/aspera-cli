@@ -37,6 +37,7 @@ module Aspera
         # @param utc   [Boolean] `true`: an absolute date without time zone, and midnight of keywords, are in UTC; else in local time
         # @return [Time]
         # @raise [ParameterError] if the date is invalid
+        # @api public
         def parse(value, now: Time.now, utc: false)
           Aspera.assert_type(value, String) { 'date' }
           text = value.strip
