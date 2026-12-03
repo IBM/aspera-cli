@@ -106,10 +106,12 @@ module Aspera
           oauth = OAuth::Factory.instance.parameters
           saved_oauth = oauth.dup
           saved_sleep = Rest::Parameters.instance.retry_sleep
+          saved_timeout = Rest::Parameters.instance.retry_on_timeout
           example.run
         ensure
           oauth.replace(saved_oauth)
           Rest::Parameters.instance.retry_sleep = saved_sleep
+          Rest::Parameters.instance.retry_on_timeout = saved_timeout
         end
 
         it 'accepts durations as number of seconds or string' do
@@ -142,6 +144,22 @@ module Aspera
           http = build_http(['--http=@json:{"session_cb":"x"}'])
           expect(Rest::Parameters.instance.session_cb).to(equal(session_cb))
           expect(http.session_options).to(eq('session_cb' => 'x'))
+        end
+
+        it 'accepts a boolean for retry_on_timeout: true is GET' do
+          build_http(['--http.retry_on_timeout=no'])
+          expect(Rest::Parameters.instance.retry_on_timeout).to(be(false))
+          build_http(['--http.retry_on_timeout=yes'])
+          expect(Rest::Parameters.instance.retry_on_timeout).to(eq(%w[GET]))
+        end
+
+        it 'accepts a list of HTTP methods for retry_on_timeout' do
+          build_http(['--http.retry_on_timeout=@list:,GET,POST'])
+          expect(Rest::Parameters.instance.retry_on_timeout).to(eq(%w[GET POST]))
+        end
+
+        it 'rejects an unknown HTTP method in retry_on_timeout' do
+          expect { build_http(['--http.retry_on_timeout=@list:,GET,FETCH']) }.to(raise_error(BadArgument, /retry_on_timeout/))
         end
 
         it 'rejects a folder separator in download_partial_suffix' do

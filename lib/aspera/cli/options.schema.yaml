@@ -491,11 +491,25 @@ components:
           default: .http_partial
         retry_on_error:
           type: boolean
-          description: Retry the request on any HTTP error response. (Rest)
+          description: Retry the request on any HTTP error response or network error (e.g. no response in `read_timeout` for a method not in `retry_on_timeout`). (Rest)
           default: false
         retry_on_timeout:
-          type: boolean
-          description: Retry the request on connection timeout. (Rest)
+          oneOf:
+            - type: boolean
+            - type: array
+              items:
+                type: string
+                enum:
+                  - GET
+                  - HEAD
+                  - OPTIONS
+                  - PUT
+                  - DELETE
+                  - POST
+                  - PATCH
+          description: >-
+            Retry the request on connection timeout, and on no response in `read_timeout` if its HTTP method is in the list. (Rest)
+            `true` is `[GET]`, `false` retries no timeout.
           default: true
         retry_on_unavailable:
           type: boolean

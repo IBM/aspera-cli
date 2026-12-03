@@ -219,7 +219,7 @@ module Aspera
             File.write(save_to, result_http.body, binmode: true)
           end
         rescue *NETWORK_ERRORS => e
-          raise unless retry_error?(e) && (error_tries -= 1).positive?
+          raise unless retry_error?(e, operation) && (error_tries -= 1).positive?
           Log.log.warn { "#{e.class}: #{e.message}: retrying" }
           retry_sleep
           retry
@@ -238,7 +238,7 @@ module Aspera
               Log.log.error { "Token renewal failed: #{e_renew.message}" }
             end
           end
-          if retry_error?(e) && (error_tries -= 1).positive?
+          if retry_error?(e, operation) && (error_tries -= 1).positive?
             retry_sleep(e.response)
             retry
           end
@@ -273,12 +273,19 @@ module Aspera
       private
 
       # Decide if an error is retried, according to Parameters
-      # @param error [Exception] Network error or CallError
+      # @param error     [Exception] Network error or CallError
+      # @param operation [String]    HTTP operation of the request (GET, POST, ...)
       # @return [Boolean] `true` if the request shall be retried
-      def retry_error?(error)
+      def retry_error?(error, operation)
         settings = Parameters.instance
-        # the request was not sent (connection) or its result is unknown (other)
-        return error.is_a?(Net::OpenTimeout) ? settings.retry_on_timeout : settings.retry_on_error unless error.is_a?(CallError)
+        unless error.is_a?(CallError)
+          # the request was not sent
+          return settings.retry_on_timeout.is_a?(Array) if error.is_a?(Net::OpenTimeout)
+          # no response: retried for the HTTP methods given (the server may have processed the request, e.g. created a resource)
+          return true if error.is_a?(Net::ReadTimeout) && settings.retry_on_timeout.is_a?(Array) && settings.retry_on_timeout.include?(operation)
+          # the result is unknown
+          return settings.retry_on_error
+        end
         response = error.response
         # a redirect is followed, not retried
         return false if response.is_a?(Net::HTTPRedirection)

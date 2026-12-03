@@ -4656,7 +4656,7 @@ To disable this warning, set the option `warn_insecure` to `no`.
 HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` (deprecated: `http_options`):
 
 | Field | Type | Description |
-| ----------------------- | -------------- | -------------------------------------------------------------------------------- |
+| ----------------------- | ------------------- | -------------------------------------------------------------------------------- |
 | `ca_file` | `String` | File with the CA certificates that verify the certificate of the server (HTTPS). (SSL) |
 | `download_partial_suffix` | `String` | File suffix appended to the target filename while a download is in progress, without folder separator. (Rest)<br/>Default: `.http_partial`. |
 | `jwt_accepted_offset_sec` | `String, Number` | Tolerance of clock difference with the server: a generated JWT is valid since this duration in the past (`nbf`). (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `300`. |
@@ -4670,9 +4670,9 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` 
 | `proxy.username` | `String` | User name for the proxy (`url`, or the one returned by `pac`). |
 | `read_timeout` | `String, Number` | Maximum time in seconds to wait for data to be read from the server. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `60`. |
 | `retry_max` | `Integer` | Maximum number of retry attempts. (Rest)<br/>Default: `1`. |
-| `retry_on_error` | `Bool` | Retry the request on any HTTP error response. (Rest)<br/>Default: `false`. |
+| `retry_on_error` | `Bool` | Retry the request on any HTTP error response or network error (e.g. no response in `read_timeout` for a method not in `retry_on_timeout`). (Rest)<br/>Default: `false`. |
 | `retry_on_rate_limit` | `Bool` | Retry the request on HTTP 429 Too Many Requests, after the delay given by the server (`Retry-After`). (Rest)<br/>Default: `true`. |
-| `retry_on_timeout` | `Bool` | Retry the request on connection timeout. (Rest)<br/>Default: `true`. |
+| `retry_on_timeout` | `Bool, Array[String]` | Retry the request on connection timeout, and on no response in `read_timeout` if its HTTP method is in the list. (Rest) `true` is `[GET]`, `false` retries no timeout.<br/>Default: `true`. |
 | `retry_on_unavailable` | `Bool` | Retry the request on HTTP 503 Service Unavailable. (Rest)<br/>Default: `true`. |
 | `retry_sleep` | `String, Number` | Delay in seconds between retry attempts, unless the server gives one (`Retry-After`). (Rest) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `4`. |
 | `ssl_options` | `Array[String]` | List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`). (SSL) |
@@ -4685,7 +4685,7 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` 
 
 Time values are durations: a number of **seconds** (`Integer` or `Float`), or a `String`, e.g. `30s`, `12h`, `1d`, `1h 30m`, `1d 02:00:00`.
 
-A request is retried, up to `retry_max` times, on a connection timeout (`retry_on_timeout`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
+A request is retried, up to `retry_max` times, on a connection timeout or no response in `read_timeout` for the HTTP methods of `retry_on_timeout` (`true`: `GET` only, e.g. `--http.retry_on_timeout=@list:,GET,POST`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
 It waits the delay given by the server (header `Retry-After` of HTTP 429 and 503), else `retry_sleep`.
 Any additional key is forwarded as a setter to the `Net::HTTP` session, at security level `low` only (see [Security Level](#security-level)).
 For a full list, refer to the Ruby library: [`Net::HTTP`](https://github.com/ruby/net-http/blob/master/lib/net/http.rb).
@@ -7063,8 +7063,8 @@ OPTIONS: global
       --http.verify_mode=VALUE                  OpenSSL verify mode of the server certificate, e.g. `none` to disable validation
       --http.user_agent=VALUE                   Value sent in the `User-Agent` HTTP request header
       --http.download_partial_suffix=VALUE      File suffix appended to the target filename while a download is in progress, without folder separator
-      --http.retry_on_error=yes|no              Retry the request on any HTTP error response
-      --http.retry_on_timeout=yes|no            Retry the request on connection timeout
+      --http.retry_on_error=yes|no              Retry the request on any HTTP error response or network error (e.g. no response in `read_timeout` for a method not in `retry_on_timeout`)
+      --http.retry_on_timeout=VALUE             Retry the request on connection timeout, and on no response in `read_timeout` if its HTTP method is in the list
       --http.retry_on_unavailable=yes|no        Retry the request on HTTP 503 Service Unavailable
       --http.retry_on_rate_limit=yes|no         Retry the request on HTTP 429 Too Many Requests, after the delay given by the server (`Retry-After`)
       --http.retry_max=INT                      Maximum number of retry attempts

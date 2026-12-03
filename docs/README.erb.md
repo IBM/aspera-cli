@@ -4388,7 +4388,7 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` 
 
 Time values are durations: a number of **seconds** (`Integer` or `Float`), or a `String`, e.g. `30s`, `12h`, `1d`, `1h 30m`, `1d 02:00:00`.
 
-A request is retried, up to `retry_max` times, on a connection timeout (`retry_on_timeout`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
+A request is retried, up to `retry_max` times, on a connection timeout or no response in `read_timeout` for the HTTP methods of `retry_on_timeout` (`true`: `GET` only, e.g. `--http.retry_on_timeout=@list:,GET,POST`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
 It waits the delay given by the server (header `Retry-After` of HTTP 429 and 503), else `retry_sleep`.
 Any additional key is forwarded as a setter to the `Net::HTTP` session, at security level `low` only (see [Security Level](#security-level)).
 For a full list, refer to the Ruby library: [`Net::HTTP`](https://github.com/ruby/net-http/blob/master/lib/net/http.rb).

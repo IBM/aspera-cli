@@ -318,6 +318,54 @@ RSpec.describe(Aspera::Rest) do
         expect { Aspera::Rest::Client.new(base_url: @url).read('echo') }.to(raise_error(Net::OpenTimeout))
       end
 
+      it 'retries read timeout of GET if retry_on_timeout' do
+        @params.retry_on_timeout = true
+        @params.retry_on_error = false
+        fail_once(Net::ReadTimeout)
+        expect(Aspera::Rest::Client.new(base_url: @url).read('echo')['query']).to(be_nil)
+      end
+
+      it 'does not retry read timeout of GET if not retry_on_timeout' do
+        @params.retry_on_timeout = false
+        @params.retry_on_error = false
+        fail_once(Net::ReadTimeout)
+        expect { Aspera::Rest::Client.new(base_url: @url).read('echo') }.to(raise_error(Net::ReadTimeout))
+      end
+
+      it 'does not retry read timeout of POST if retry_on_timeout' do
+        @params.retry_on_timeout = true
+        @params.retry_on_error = false
+        fail_once(Net::ReadTimeout)
+        expect { Aspera::Rest::Client.new(base_url: @url).create('echo', {}) }.to(raise_error(Net::ReadTimeout))
+      end
+
+      it 'retries read timeout of POST if in retry_on_timeout' do
+        @params.retry_on_timeout = %w[GET POST]
+        @params.retry_on_error = false
+        fail_once(Net::ReadTimeout)
+        expect(Aspera::Rest::Client.new(base_url: @url).create('echo', {})['query']).to(be_nil)
+      end
+
+      it 'does not retry read timeout of GET if not in retry_on_timeout' do
+        @params.retry_on_timeout = %w[POST]
+        @params.retry_on_error = false
+        fail_once(Net::ReadTimeout)
+        expect { Aspera::Rest::Client.new(base_url: @url).read('echo') }.to(raise_error(Net::ReadTimeout))
+      end
+
+      it 'retries connection timeout if retry_on_timeout is an empty list' do
+        @params.retry_on_timeout = []
+        fail_once(Net::OpenTimeout)
+        expect(Aspera::Rest::Client.new(base_url: @url).read('echo')['query']).to(be_nil)
+      end
+
+      it 'retries read timeout of POST if retry_on_error' do
+        @params.retry_on_timeout = false
+        @params.retry_on_error = true
+        fail_once(Net::ReadTimeout)
+        expect(Aspera::Rest::Client.new(base_url: @url).create('echo', {})['query']).to(be_nil)
+      end
+
       it 'retries connection reset if retry_on_error' do
         @params.retry_on_error = true
         fail_once(Errno::ECONNRESET)
