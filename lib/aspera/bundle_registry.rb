@@ -101,7 +101,17 @@ module Aspera
       # @return [Boolean] `true` if the plugin provides a top level command
       def commands? = manifest['commands'].eql?(true)
       # @return [Array<Symbol>] Bundles referenced by this one: of an entry `<MARKET>/<NAME>`, the name (the market is used by the installation)
-      def depends = manifest.fetch('depends', []).map { |dependency| dependency.split(MARKET_SEPARATOR).last.to_sym }
+      def depends = dependencies.keys
+
+      # @return [Hash{Symbol => String, nil}] Version required of each bundle referenced by this one (`nil`: any version), by name
+      #   (entry `<NAME>`, `<MARKET>/<NAME>`, or `{name:, version:}`)
+      def dependencies
+        manifest.fetch('depends', []).to_h do |entry|
+          entry = {'name' => entry} if entry.is_a?(String)
+          [entry['name'].split(MARKET_SEPARATOR).last.to_sym, entry['version']]
+        end
+      end
+
       # @return [Array<String>] Gems required by the code
       def gems = manifest.fetch('gems', [])
       # @return [Hash{Symbol => String}] Schema file of an entry, relative to the folder of the bundle, by name of the extension points it declares
@@ -150,21 +160,26 @@ module Aspera
       # @api public
       def require_bundle(name, file) = instance.require_code(name.to_sym, file)
 
-      # @param engine [String] Field `engine` of a manifest: conditions separated by commas, e.g. `>= 1.0, < 3`
+      # @param text [String] Requirement of a manifest (field `engine`, `version` of an entry of `depends`): conditions separated by commas,
+      #   e.g. `>= 1.0, < 3`
       # @return [Gem::Requirement] The requirement
       # @raise [Gem::Requirement::BadRequirementError] If a condition is not valid
-      def engine_requirement(engine) = Gem::Requirement.new(*engine.split(',').map(&:strip))
+      def requirement(text) = Gem::Requirement.new(*text.split(',').map(&:strip))
 
       # Validation of a manifest read from a plugin folder; the manifests of the gem are validated by a spec, with the same method.
       # @param manifest [Hash] Manifest of a bundle
-      # @return [Array<String>] Errors: of the schema, else of the requirement `engine`; empty if valid
+      # @return [Array<String>] Errors: of the schema, else of the requirements (`engine`, `version` of entries of `depends`); empty if valid
       def manifest_errors(manifest)
         errors = Schema::Validator.instance.errors(manifest, Schema::Registry::MANIFEST)
-        return errors unless errors.empty? && manifest.key?('engine')
-        engine_requirement(manifest['engine'])
-        []
-      rescue Gem::Requirement::BadRequirementError => e
-        ["engine: #{e.message}"]
+        return errors unless errors.empty?
+        requirements = manifest.fetch('depends', []).grep(Hash).to_h { |entry| ["depends: #{entry['name']}", entry['version']] }
+        requirements['engine'] = manifest['engine'] if manifest.key?('engine')
+        requirements.filter_map do |field, text|
+          requirement(text)
+          nil
+        rescue Gem::Requirement::BadRequirementError => e
+          "#{field}: #{e.message}"
+        end
       end
     end
 
@@ -489,8 +504,18 @@ module Aspera
     # @return [String, nil] Why the engine does not meet the requirement `engine` of the plugin, `nil` if it does, or if the plugin has none
     def engine_reason(plugin)
       return if plugin.engine.nil?
-      return if self.class.engine_requirement(plugin.engine).satisfied_by?(Gem::Version.new(Cli::Info::PLUGIN_API_VERSION))
+      return if self.class.requirement(plugin.engine).satisfied_by?(Gem::Version.new(Cli::Info::PLUGIN_API_VERSION))
       "requires plugin API #{plugin.engine}, engine provides #{Cli::Info::PLUGIN_API_VERSION}"
+    end
+
+    # @param name    [Symbol]      Name of a registered plugin, a dependency
+    # @param version [String, nil] Version required of it (`version` of the entry of `depends`)
+    # @return [String, nil] Why its version does not meet the requirement, `nil` if it does, or if none is required
+    def version_reason(name, version)
+      return if version.nil?
+      found = @plugins[name].version
+      return if !found.nil? && self.class.requirement(version).satisfied_by?(Gem::Version.new(found))
+      "requires #{name} #{version}, found #{found.nil? ? 'no version' : found}"
     end
 
     # @param plugin [Plugin] Registered plugin
@@ -607,9 +632,11 @@ module Aspera
       reason = claim_reason(plugin)
       return reason unless reason.nil?
       chain += [name]
-      plugin.depends.each do |dependency|
+      plugin.dependencies.each do |dependency, version|
         return "dependency cycle: #{(chain + [dependency]).join(' → ')}" if chain.include?(dependency)
         return "dependency #{dependency} is missing" unless @plugins.key?(dependency)
+        reason = version_reason(dependency, version)
+        return reason unless reason.nil?
         reason = dependency_reason(dependency, chain)
         return "dependency #{dependency} is unavailable: #{reason}" unless reason.nil?
       end

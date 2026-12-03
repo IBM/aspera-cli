@@ -320,6 +320,22 @@ module Aspera
         expect(registry.unavailable_reason(:spec_bundle_two)).to(be_nil)
         expect(registry.unavailable_reason(:spec_bundle_three)).to(eq('dependency spec_bundle_none is missing'))
       end
+
+      it 'checks the version required of a dependency: met, not met, dependency without version; string forms without version' do
+        write_bundle(folder, 'spec_bundle_lib', manifest: {'commands' => false, 'version' => '1.2.3'}, code: nil)
+        write_bundle(folder, 'spec_bundle_plain', manifest: {'commands' => false}, code: nil)
+        write_bundle(folder, 'spec_bundle_met', manifest: {'depends' => [{'name' => 'public/spec_bundle_lib', 'version' => '~> 1.2'}, 'spec_bundle_plain']})
+        write_bundle(folder, 'spec_bundle_newer', manifest: {'depends' => [{'name' => 'spec_bundle_lib', 'version' => '>= 1.3, < 2'}]})
+        write_bundle(folder, 'spec_bundle_unversioned', manifest: {'depends' => [{'name' => 'spec_bundle_plain', 'version' => '>= 0'}]})
+        write_bundle(folder, 'spec_bundle_user', manifest: {'depends' => %w[spec_bundle_newer]})
+        scan(folder)
+        expect(registry[:spec_bundle_met].dependencies).to(eq({spec_bundle_lib: '~> 1.2', spec_bundle_plain: nil}))
+        expect(registry[:spec_bundle_met].depends).to(eq(%i[spec_bundle_lib spec_bundle_plain]))
+        expect(registry.unavailable_reason(:spec_bundle_met)).to(be_nil)
+        expect(registry.unavailable_reason(:spec_bundle_newer)).to(eq('requires spec_bundle_lib >= 1.3, < 2, found 1.2.3'))
+        expect(registry.unavailable_reason(:spec_bundle_unversioned)).to(eq('requires spec_bundle_plain >= 0, found no version'))
+        expect(registry.unavailable_reason(:spec_bundle_user)).to(eq('dependency spec_bundle_newer is unavailable: requires spec_bundle_lib >= 1.3, < 2, found 1.2.3'))
+      end
     end
 
     describe 'versions' do
@@ -356,9 +372,11 @@ module Aspera
       it 'makes a bundle with an invalid requirement or version unavailable: invalid manifest' do
         write_bundle(folder, 'spec_bundle_engine', manifest: {'engine' => 'latest'})
         write_bundle(folder, 'spec_bundle_version', manifest: {'version' => '1.0'})
+        write_bundle(folder, 'spec_bundle_required', manifest: {'depends' => [{'name' => 'spec_bundle_engine', 'version' => 'latest'}]})
         scan(folder)
         expect(registry.unavailable_reason(:spec_bundle_engine)).to(match(/invalid manifest .+plugin.yaml: engine: Illformed requirement \["latest"\]/))
         expect(registry.unavailable_reason(:spec_bundle_version)).to(match(/invalid manifest .+plugin.yaml: .*version/))
+        expect(registry.unavailable_reason(:spec_bundle_required)).to(match(/invalid manifest .+plugin.yaml: depends: spec_bundle_engine: Illformed requirement \["latest"\]/))
       end
     end
 

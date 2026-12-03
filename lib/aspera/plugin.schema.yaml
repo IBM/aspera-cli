@@ -191,6 +191,25 @@ $defs:
     pattern: '^[a-z][a-z0-9_]*$'
   Dependency:
     description: >-
+      Bundle referenced by this one: its name, or an object with its name and the version required.
+    oneOf:
+      - $ref: "#/$defs/DependencyName"
+      - type: object
+        properties:
+          name:
+            $ref: "#/$defs/DependencyName"
+          version:
+            description: >-
+              Version of the bundle required, conditions separated by commas as `engine`, e.g. `~> 1.2`;
+              not met (or a bundle without `version`, e.g. of the gem): this bundle is unavailable.
+            type: string
+            minLength: 1
+        required:
+          - name
+          - version
+        additionalProperties: false
+  DependencyName:
+    description: >-
       Name of a bundle, or `<MARKET>/<NAME>` for a bundle of another market (both names as `Name`):
       the registry uses the name, the market is used by the installation.
     type: string

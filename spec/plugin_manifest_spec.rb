@@ -164,6 +164,29 @@ RSpec.describe(Aspera::BundleRegistry::MANIFEST) do
     end
   end
 
+  it 'accepts a dependency with the version required, by name or of another market' do
+    expect(errors(<<~YAML)).to(be_empty)
+      name: isc
+      title: ISC
+      depends:
+        - name: public/browser_login
+          version: '~> 1.2'
+        - name: xfer
+          version: '>= 1.0, < 3'
+        - node
+      commands: true
+    YAML
+  end
+
+  it 'refuses a dependency with an invalid version required, without version, or with another field' do
+    expect(errors(minimal.merge('depends' => [{'name' => 'browser_login', 'version' => 'latest'}])))
+      .to(eq(['depends: browser_login: Illformed requirement ["latest"]']))
+    expect(errors(minimal.merge('depends' => [{'name' => 'browser_login', 'version' => ''}]))).not_to(be_empty)
+    expect(errors(minimal.merge('depends' => [{'name' => 'browser_login'}]))).not_to(be_empty)
+    expect(errors(minimal.merge('depends' => [{'name' => 'Browser', 'version' => '~> 1.0'}]))).not_to(be_empty)
+    expect(errors(minimal.merge('depends' => [{'name' => 'browser_login', 'version' => '~> 1.0', 'market' => 'public'}]))).not_to(be_empty)
+  end
+
   it 'refuses a dependency or a gem listed twice' do
     expect(errors(minimal.merge('depends' => %w[node node]))).not_to(be_empty)
     expect(errors(minimal.merge('gems' => %w[grpc grpc]))).not_to(be_empty)
