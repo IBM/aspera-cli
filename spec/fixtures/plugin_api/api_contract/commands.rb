@@ -39,8 +39,8 @@ module Aspera
         include Cli::Plugins::BasicAuth
         include Mixin
 
-        # Identifier of the value of `session save`
-        SESSION_ID = 'api_contract_session'
+        # Identifier of the value of `kept save`
+        KEPT_ID = 'api_contract_kept'
 
         describe_option :url, 'URL of the server of the contract'
         option :contract_flag, description: 'A boolean', allowed: Cli::Option::Type::BOOLEAN, default: false
@@ -50,11 +50,15 @@ module Aspera
         command :values, description: 'Values of the options'
         command :result, description: 'A result of each type', arguments: [{name: :type}]
         command :fail, description: 'An error of each type', arguments: [{name: :kind}]
-        commands_under :session, description: 'A value kept between runs' do
+        commands_under :kept, description: 'A value kept between runs' do
           command :save, description: 'Save the value', arguments: [{name: :value}]
           command :load, description: 'Load the value'
           command :delete, description: 'Delete the value'
         end
+        command :login, description: 'Save a session with a token', arguments: [{name: :token}]
+        command :info, description: 'The saved session, its token logged'
+        command :logout, description: 'Delete the saved session'
+        command :api, description: 'GET on the API of option url (development)', arguments: [{name: :path, description: 'Path with its query'}]
         command :rest, description: 'Calls of the REST API of option url, with basic authentication'
         command :secret, description: 'A secret hidden in the logs and the results', arguments: [{name: :value}]
         command :engine, description: 'Version of the plugin API, configuration folder, messages of the formatter, code of the dependency'
@@ -90,19 +94,39 @@ module Aspera
           end
         end
 
-        def action_session_save(value:, **)
-          persistency.put(SESSION_ID, value)
+        def action_kept_save(value:, **)
+          persistency.put(KEPT_ID, value)
           Cli::Result::Status.new('saved')
         end
 
-        def action_session_load(**)
-          value = persistency.get(SESSION_ID)
+        def action_kept_load(**)
+          value = persistency.get(KEPT_ID)
           value.nil? ? Cli::Result::Empty.new : Cli::Result::Text.new(value)
         end
 
-        def action_session_delete(**)
-          persistency.delete(SESSION_ID)
+        def action_kept_delete(**)
+          persistency.delete(KEPT_ID)
           Cli::Result::Status.new('deleted')
+        end
+
+        def action_login(token:, **)
+          saved = session_store.save({'token' => token, 'user' => 'contract'})
+          Cli::Result::Status.new("logged in at #{saved['saved']}")
+        end
+
+        def action_info(**)
+          session = session_store.load
+          Log.log.warn { "contract token: #{session['token']}" }
+          Cli::Result::SingleObject.new(session)
+        end
+
+        def action_logout(**)
+          session_store.delete
+          Cli::Result::Status.new('logged out')
+        end
+
+        def action_api(path:, **)
+          api_result(path) { |subpath, query| Rest::Client.new(base_url: options.get_option(:url, mandatory: true)).read(subpath, query) }
         end
 
         def action_rest(**)

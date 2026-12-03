@@ -43,7 +43,11 @@ module Aspera
         end
         @server.mount_proc('/echo') do |request, response|
           response.content_type = 'application/json'
-          response.body = JSON.generate({'header' => request['X-Contract']})
+          response.body = JSON.generate({'header' => request['X-Contract'], 'query' => request.query})
+        end
+        @server.mount_proc('/text') do |_request, response|
+          response.content_type = 'text/plain'
+          response.body = 'plain text'
         end
         @thread = Thread.new { @server.start }
         @url = "http://127.0.0.1:#{@server.config[:Port]}"
@@ -112,10 +116,31 @@ module Aspera
       end
 
       it 'keeps a value between runs, in the persistency folder' do
-        expect(result('session', 'save', 'kept value')).to(eq('saved'))
-        expect(result('session', 'load')).to(eq('kept value'))
-        expect(result('session', 'delete')).to(eq('deleted'))
-        expect(result('session', 'load')).to(eq([]))
+        expect(result('kept', 'save', 'kept value')).to(eq('saved'))
+        expect(result('kept', 'load')).to(eq('kept value'))
+        expect(result('kept', 'delete')).to(eq('deleted'))
+        expect(result('kept', 'load')).to(eq([]))
+      end
+
+      it 'keeps the session of the plugin between runs, its secrets hidden in the logs and the results, until logout' do
+        no_session = ['Argument: No session of plugin api_contract: execute: ascli api_contract login', ExitCode::USAGE]
+        _, error, status = ascli('api_contract', 'info')
+        expect([error[/ERRR (.*)$/, 1], status]).to(eq(no_session))
+        token = SecureRandom.alphanumeric(20)
+        expect(result('login', token)).to(start_with('logged in at '))
+        output, error, status = ascli('api_contract', 'info', '--format=json')
+        expect(status).to(eq(ExitCode::SUCCESS), error)
+        expect(JSON.parse(output)).to(include('user' => 'contract', 'saved' => be_a(String)))
+        expect(error).to(include('contract token: '))
+        expect(output + error).not_to(include(token))
+        expect(result('logout')).to(eq('logged out'))
+        _, error, status = ascli('api_contract', 'info')
+        expect([error[/ERRR (.*)$/, 1], status]).to(eq(no_session))
+      end
+
+      it 'calls any path of an API with command api: path with its query, answer as structure or text' do
+        expect(result('api', '/echo?name=a%20b&limit=10', "--url=#{@url}")).to(eq({'header' => nil, 'query' => {'name' => 'a b', 'limit' => '10'}}))
+        expect(result('api', 'text', "--url=#{@url}")).to(eq('plain text'))
       end
 
       it 'calls a REST API, with basic authentication, headers and the response' do

@@ -13,6 +13,8 @@ require_relative '../lib/aspera/cli/context'
 require_relative '../lib/aspera/cli/parser'
 require_relative '../lib/aspera/cli/plugins/base'
 require_relative '../lib/aspera/cli/plugins/oauth'
+require_relative '../lib/aspera/persistency_folder'
+require 'tmpdir'
 
 module Aspera
   module Cli
@@ -1093,6 +1095,48 @@ module Aspera
           it 'accepts a String or the standard input with stdin:, which sets the type' do
             expect(Argument.new(name: :p, complete: :file, access: :read, stdin: true).type).to(eq([String, StandardInput]))
             expect { Argument.new(name: :p, complete: :file, access: :read, stdin: true, type: Hash) }.to(raise_error(ArgumentError, /stdin: sets the type/))
+          end
+        end
+
+        describe '#session_store' do
+          it 'stores the session under the name of the plugin, in the persistency folder' do
+            Dir.mktmpdir do |folder|
+              context.persistency = PersistencyFolder.new(folder)
+              plugin_class.plugin_name = 'sample'
+              expect(plugin.session_store).to(be(plugin.session_store))
+              plugin.session_store.save({'user' => 'someone'})
+              expect(File.exist?(File.join(folder, 'sample_session.txt'))).to(be(true))
+            end
+          end
+        end
+
+        describe '#api_result' do
+          # @return [Array] Path and query given to the block, and the result
+          def api(path, answer = {'a' => 1})
+            given = nil
+            result = plugin.api_result(path) do |subpath, query|
+              given = [subpath, query]
+              answer
+            end
+            [*given, result]
+          end
+
+          it 'gives the path without its leading slash, and its query decoded' do
+            expect(api('/v1/items?limit=10&name=a%20b').first(2)).to(eq(['v1/items', {'limit' => '10', 'name' => 'a b'}]))
+          end
+
+          it 'gives nil as query when the path has none' do
+            expect(api('v1/items').first(2)).to(eq(['v1/items', nil]))
+          end
+
+          it 'keeps a question mark of the query' do
+            expect(api('search?q=what?').first(2)).to(eq(['search', {'q' => 'what?'}]))
+          end
+
+          it 'gives a result of the type of the answer' do
+            expect(api('one').last).to(be_a(Result::SingleObject))
+            expect(api('list', [{'a' => 1}]).last).to(be_a(Result::ObjectList))
+            expect(api('text', 'some text').last).to(be_a(Result::Text))
           end
         end
       end

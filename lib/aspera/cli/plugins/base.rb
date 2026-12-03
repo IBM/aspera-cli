@@ -11,6 +11,7 @@ require_relative '../poll'
 require_relative '../command/registry'
 require_relative '../option/declarator'
 require_relative '../security'
+require_relative '../session_store'
 require_relative '../special_values'
 require_relative '../../bundle_registry'
 require_relative '../../log'
@@ -431,6 +432,25 @@ module Aspera
         def http_config; @context.http_config; end
         # @return [Aspera::Cli::TransferProgress, nil]
         def progress_bar; @context.progress_bar; end
+
+        # Session of this plugin, saved by its command `login`: `load`, `save`, `delete` (see `SessionStore`)
+        # @return [SessionStore]
+        # @api public
+        def session_store
+          @session_store ||= SessionStore.new(persistency: persistency, plugin: self.class.plugin_name)
+        end
+
+        # Result of a command `api` (any path of the API, for development): `api <PATH>`, the path with its query, e.g. `v1/items?limit=10`
+        # @param path [String] Path relative to the API, with its query: a leading `/` is removed, the query is decoded
+        # @yieldparam subpath [String]    Path without its query
+        # @yieldparam query   [Hash, nil] Parameters of the query, `nil` when there is none
+        # @yieldreturn [Object] Answer of the API: structure, or text
+        # @return [Result] Result of the answer (see `Result.auto`)
+        # @api public
+        def api_result(path)
+          subpath, query = path.delete_prefix('/').split('?', 2)
+          Result.auto(yield(subpath, query && URI.decode_www_form(query).to_h))
+        end
 
         # Entry point for all DSL-based plugins.
         def execute_action

@@ -66,6 +66,10 @@ elements:
     - key mandatory
     - key schema
     - key complete
+  Aspera::Cli::Plugins::Base#api_result:
+    kind: method
+    parameters:
+    - req path
   Aspera::Cli::Plugins::Base#context:
     kind: method
   Aspera::Cli::Plugins::Base#formatter:
@@ -73,6 +77,8 @@ elements:
   Aspera::Cli::Plugins::Base#options:
     kind: method
   Aspera::Cli::Plugins::Base#persistency:
+    kind: method
+  Aspera::Cli::Plugins::Base#session_store:
     kind: method
   Aspera::Cli::Plugins::Base.command:
     kind: method
@@ -132,6 +138,23 @@ elements:
     kind: method
     parameters:
     - req data
+  Aspera::Cli::SessionStore:
+    kind: class
+  Aspera::Cli::SessionStore#delete:
+    kind: method
+  Aspera::Cli::SessionStore#load:
+    kind: method
+    parameters:
+    - key mandatory
+  Aspera::Cli::SessionStore#save:
+    kind: method
+    parameters:
+    - req data
+  Aspera::Cli::SessionStore.new:
+    kind: method
+    parameters:
+    - keyreq persistency
+    - keyreq plugin
   Aspera::Environment.restrict_file_access:
     kind: method
     parameters:
