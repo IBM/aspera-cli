@@ -9,20 +9,28 @@ require_relative '../assert'
 module Aspera
   module Cli
     # Deprecation of a feature (e.g. an option).
-    # @!attribute last    [String] Last released version supporting the feature without deprecation, e.g. `4.25.0`
-    # @!attribute message [String] What to use instead, e.g. `use --out.level`
-    Deprecation = Struct.new(:last, :message, keyword_init: true) do
+    # Of the gem by default; of a plugin released apart from the gem (bundle with a `version`): `last` is a version of the plugin.
+    # @!attribute last    [String]      Last released version supporting the feature without deprecation, e.g. `4.25.0`
+    # @!attribute message [String]      What to use instead, e.g. `use --out.level`
+    # @!attribute plugin  [String, nil] Name of the plugin whose version is `last`, `nil`: version of the gem
+    # @!attribute version [String, nil] Current version of the plugin, with `plugin`
+    Deprecation = Struct.new(:last, :message, :plugin, :version, keyword_init: true) do
       def initialize(**kwargs)
         super
         Aspera.assert_type(last, String) { 'deprecation last' }
-        Aspera.assert(Gem::Version.correct?(last) && Gem::Version.new(last) < Gem::Version.new(VERSION)) do
-          "deprecation: last (#{last}) must be a released version, before #{VERSION}"
+        Aspera.assert(plugin.nil?.eql?(version.nil?)) { 'deprecation: plugin and version go together' }
+        current = version || VERSION
+        Aspera.assert(Gem::Version.correct?(last) && Gem::Version.correct?(current) && Gem::Version.new(last) < Gem::Version.new(current)) do
+          "deprecation: last (#{last}) must be a released version#{" of plugin #{plugin}" unless plugin.nil?}, before #{current}"
         end
         Aspera.assert_type(message, String) { 'deprecation message' }
       end
 
-      # @return [String] e.g. `deprecated after 4.25.0: use --out.level`
-      def to_s = "deprecated after #{last}: #{message}"
+      # @return [String] Last version without deprecation, with the name of the plugin if any, e.g. `4.25.0` or `slack 1.3.0`
+      def after = [plugin, last].compact.join(' ')
+
+      # @return [String] e.g. `deprecated after 4.25.0: use --out.level`, `deprecated after slack 1.3.0: use --channel`
+      def to_s = "deprecated after #{after}: #{message}"
 
       class << self
         # @param value [Deprecation, Hash, nil] Deprecation, or its attributes: `{last:, message:}`

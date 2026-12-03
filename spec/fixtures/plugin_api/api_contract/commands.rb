@@ -46,6 +46,7 @@ module Aspera
         option :contract_flag, description: 'A boolean', allowed: Cli::Option::Type::BOOLEAN, default: false
         option :contract_list, description: 'A list', allowed: Cli::Option::Type::STRING_ARRAY
         option :contract_count, description: 'An integer', allowed: Integer, default: 1
+        option :contract_old, description: 'A deprecated option', deprecation: {last: '0.9.0', message: 'use --contract-count'}
 
         command :values, description: 'Values of the options'
         command :result, description: 'A result of each type', arguments: [{name: :type}]

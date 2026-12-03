@@ -286,6 +286,13 @@ module Aspera
     # @return [Plugin, nil] Registered plugin, `nil` if none
     def [](name) = @plugins[name]
 
+    # @param file [String] Path of a file of code (e.g. where an option is declared)
+    # @return [Plugin, nil] Registered bundle whose folder holds the file, `nil` if none (e.g. a file of the engine)
+    def bundle_of_file(file)
+      path = real_path(file)
+      @plugins.each_value.find { |plugin| plugin.bundle? && path.start_with?("#{real_path(plugin.path)}#{File::SEPARATOR}") }
+    end
+
     # @param name [Symbol] Name of a registered plugin
     # @return [String, nil] Why the plugin is unavailable, `nil` if available: invalid manifest, name of a service, extension point or schema already declared by a plugin registered before,
     #   dependency missing or unavailable, extension of a point not declared by a dependency or invalid for the schema of the point
@@ -431,6 +438,14 @@ module Aspera
     end
 
     private
+
+    # @param path [String] Path of a file or folder
+    # @return [String] Its real path (links resolved), else its absolute path if it does not exist
+    def real_path(path)
+      File.realpath(path)
+    rescue SystemCallError
+      File.expand_path(path)
+    end
 
     # @return [Array<Plugin>] Available plugins, by name
     def available_plugins = names.select { |name| unavailable_reason(name).nil? }.map { |name| @plugins[name] }

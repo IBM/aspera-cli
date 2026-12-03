@@ -405,6 +405,38 @@ module Aspera
         end
       end
 
+      describe 'deprecation of an option of a bundle' do
+        before { allow(described_class).to(receive(:instance).and_return(registry)) }
+
+        # @param manifest [Hash]   Fields added to the manifest of the bundle
+        # @param last     [String] `last` of the deprecation of its option
+        # @return [Cli::Option::Value] Option `spec_old` of the bundle, declared on a parser
+        def declared_option(manifest, last)
+          bundle = write_bundle(folder, 'spec_bundle_dep', manifest: manifest, code: nil)
+          write_bundle_file(bundle, 'commands.rb', <<~RUBY)
+            class Commands < Aspera::Cli::Plugins::Base
+              option :spec_old, description: 'Old option', deprecation: {last: '#{last}', message: 'use --spec-new'}
+            end
+          RUBY
+          scan(folder)
+          parser = Cli::Parser.new('test', [])
+          registry.load_constant(:spec_bundle_dep, 'commands.rb', 'Commands').option_specs[:spec_old].declare_on(parser)
+          parser.declared_options[:spec_old]
+        end
+
+        it 'is relative to the version of a bundle released apart from the gem: message with the name and version of the plugin' do
+          expect(declared_option({'version' => '1.2.0'}, '1.1.0').deprecation.to_s).to(eq('deprecated after spec_bundle_dep 1.1.0: use --spec-new'))
+        end
+
+        it 'refuses a last version that is not older than the version of the bundle' do
+          expect { declared_option({'version' => '1.2.0'}, '1.2.0') }.to(raise_error(AssertError, /of plugin spec_bundle_dep, before 1.2.0/))
+        end
+
+        it 'is relative to the version of the gem for a bundle without version, as the bundles of the gem' do
+          expect(declared_option({}, '4.27.0').deprecation.to_s).to(eq('deprecated after 4.27.0: use --spec-new'))
+        end
+      end
+
       it 'loads a bundle whose gems are installed' do
         write_bundle(folder, 'spec_bundle_two', manifest: {'gems' => %w[json]})
         scan(folder)

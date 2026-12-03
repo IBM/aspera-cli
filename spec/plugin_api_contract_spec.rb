@@ -94,6 +94,15 @@ module Aspera
         expect(result('values')).to(eq({'flag' => false, 'list' => [], 'count' => 1, 'mixin' => 'mixed'}))
       end
 
+      it 'warns of a deprecated option with the name and the version of the plugin' do
+        _, error, status = ascli('api_contract', 'values', '--contract-old=x')
+        expect(status).to(eq(ExitCode::SUCCESS), error)
+        expect(error).to(include('Option contract_old is deprecated after api_contract 0.9.0: use --contract-count'))
+        output, error, status = ascli('config', 'options', 'api_contract', '--select.option=--contract-old', '--fields=option,deprecated,replacement', '--format=json')
+        expect(status).to(eq(ExitCode::SUCCESS), error)
+        expect(JSON.parse(output)).to(eq([{'option' => '--contract-old', 'deprecated' => 'api_contract 0.9.0', 'replacement' => 'use --contract-count'}]))
+      end
+
       it 'gives a result of each type' do
         expect(result('result', 'object')).to(eq({'name' => 'one'}))
         expect(result('result', 'list')).to(eq([{'name' => 'one'}, {'name' => 'two'}]))

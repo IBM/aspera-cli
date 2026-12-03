@@ -688,7 +688,7 @@ module Aspera
               'description' => opt.description.to_s
             }
             row['allowed']     = opt.allowed_info unless opt.allowed_info.nil?
-            row['deprecated']  = opt.deprecation.last if opt.deprecation
+            row['deprecated']  = opt.deprecation.after if opt.deprecation
             row['replacement'] = opt.deprecation.message if opt.deprecation
             # Keys of a `Hash` option, as in help, not for a deprecated option
             keys = opt.deprecation ? [] : context.options.help_keys(sym).map { |key| {'option' => key[:name], 'description' => key[:description], 'allowed' => key[:allowed]}.compact }
