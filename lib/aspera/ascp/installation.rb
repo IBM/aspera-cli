@@ -5,6 +5,7 @@
 
 # cspell:ignore ckpt
 require_relative '../yaml'
+require_relative '../archive'
 require_relative '../environment'
 require_relative 'data_repository'
 require_relative '../log'
@@ -275,39 +276,22 @@ module Aspera
         return File.read(meta_data_file).scan(%r{<version>(.*?)</version>}).flatten.first
       end
 
+      # Files and symbolic links of the archive, checked by `Archive` (names, types, limits); hard links are skipped
       # @param url         [String] URL or filename used to detect archive format
       # @param archive_io  [StringIO] archive content as an in-memory IO stream
       # @yieldparam entry_name [String] File path in archive
-      # @yieldparam entry_stream [IO, Gem::Package::TarReader::Entry] Data stream
+      # @yieldparam entry_stream [IO, nil] Data stream, nil for a symlink
       # @yieldparam link_target [String, nil] Link target if symlink, nil otherwise
+      # @raise [Error] If an entry is refused (absolute path, `..`, device...), or if a limit is reached
       def extract_archive_files(url, archive_io)
         Aspera.assert(block_given?, 'missing block')
-        case url
-        # Windows and Mac use zip
-        when /\.zip$/
-          require 'zip'
-          Zip::File.open_buffer(archive_io) do |zip_file|
-            zip_file.each do |entry|
-              next if entry.name.end_with?('/')
-              entry.get_input_stream do |io|
-                yield(entry.name, io, nil)
-              end
-            end
+        Archive.each_entry(archive_io, format: Archive.format(url), links: true, hidden: true) do |entry|
+          case entry.kind
+          when :file then yield(entry.name, entry.io, nil)
+          when :symlink then yield(entry.name, nil, entry.link)
+          when :hardlink then Log.log.warn { "Skipping hard link: #{entry.name} -> #{entry.link}" }
+          else Aspera.error_unexpected_value(entry.kind)
           end
-        # Other Unixes use tar.gz
-        when /\.tar\.gz/
-          require 'zlib'
-          require 'rubygems/package'
-          Zlib::GzipReader.wrap(archive_io) do |gzip|
-            Gem::Package::TarReader.new(gzip) do |tar|
-              tar.each do |entry|
-                next if entry.directory?
-                yield(entry.full_name, entry, entry.symlink? ? entry.header.linkname : nil)
-              end
-            end
-          end
-        else
-          raise "unknown archive extension: #{url}"
         end
       end
 

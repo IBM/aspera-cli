@@ -112,6 +112,7 @@ systmpdir
 targetrate
 tmpdir
 Tmpname
+typeflag
 ucrt
 unmarshal
 unpermitted

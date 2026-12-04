@@ -8,10 +8,14 @@
 
 require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/market/folder'
+require_relative '../lib/aspera/market/archive'
 require_relative '../lib/aspera/cli/test_kit'
 require 'tmpdir'
 require 'fileutils'
 require 'yaml'
+require 'digest'
+require 'rubygems/package'
+require 'zlib'
 
 module Aspera
   RSpec.describe(Market) do
@@ -221,6 +225,70 @@ module Aspera
           File.write(File.join(folder, '.gitattributes'), "*.png binary\n*.rb text eol=lf\n")
           expect(market.errors).to(be_empty)
         end
+      end
+    end
+
+    describe Market::Archive do
+      let(:packs) { Dir.mktmpdir }
+
+      after { FileUtils.rm_rf(packs) }
+
+      # @param files [Hash{String => String}] Content by name, else the files of the market folder
+      # @return [String] Path of a pack `.tgz` of the files
+      def pack(files = Dir.glob('**/*', base: folder).select { |name| File.file?(File.join(folder, name)) }.to_h { |name| [name, File.read(File.join(folder, name))] })
+        path = File.join(packs, 'pack.tgz')
+        File.open(path, 'wb') do |file|
+          Zlib::GzipWriter.wrap(file) do |gzip|
+            Gem::Package::TarWriter.new(gzip) do |tar|
+              files.each { |name, content| tar.add_file_simple(name, 0o644, content.bytesize) { |io| io.write(content) } }
+            end
+          end
+        end
+        path
+      end
+
+      before do
+        write_index(index.merge('plugins' => [plugin('chat', families: ['chat'])]))
+        write_market_bundle('chat', manifest: {'families' => ['chat']})
+      end
+
+      it 'reads a pack given by a path or a file URL, with its SHA-256, extracted in a temporary folder deleted by cleanup' do
+        path = pack
+        [path, UriReader.file_url(path)].each do |url|
+          archive = Market::Archive.new(url, sha256: Digest::SHA256.file(path).hexdigest.upcase)
+          expect(archive.index['plugins'].map { |entry| entry['name'] }).to(eq(['chat']))
+          extracted = archive.folder.folder
+          expect(File.read(File.join(extracted, 'chat', 'plugin.yaml'))).to(include('name: chat'))
+          archive.cleanup
+          expect(File.exist?(extracted)).to(be(false))
+        end
+      end
+
+      it 'reads a pack given by a https URL, downloaded' do
+        path = pack
+        allow(UriReader).to(receive(:read_as_file).with('https://mirror.example.com/pack.tgz').and_return(path))
+        archive = Market::Archive.new('https://mirror.example.com/pack.tgz')
+        expect(archive.index['name']).to(eq('spec_market'))
+        archive.cleanup
+      end
+
+      it 'refuses a pack whose SHA-256 differs, a URL of another scheme, a missing pack' do
+        expect { Market::Archive.new(pack, sha256: '0' * 64).index }.to(raise_error(Error, /SHA-256 is \h{64}, expected 0{64}\z/))
+        expect { Market::Archive.new('ftp://mirror.example.com/pack.tgz') }.to(raise_error(ParameterError, /https: or file: URL expected/))
+        expect { Market::Archive.new(File.join(packs, 'none.tgz')).index }.to(raise_error(Error, /none.tgz: not found\z/))
+        expect { Market::Archive.new('x', sha256: 'abc') }.to(raise_error(ParameterError, /64 hexadecimal digits/))
+      end
+
+      it 'refuses a pack with a parent folder, a hidden file, too large, without deleting files outside of it' do
+        archive = Market::Archive.new(pack('market.yaml' => 'name: x', '../outside' => 'x'))
+        expect { archive.index }.to(raise_error(Error, %r{: entry \.\./outside: parent folder}))
+        expect(File.exist?(File.join(packs, '..', 'outside'))).to(be(false))
+        expect { Market::Archive.new(pack('chat/.origin.yaml' => 'x')).index }.to(raise_error(Error, %r{: entry chat/.origin.yaml: hidden name\z}))
+        expect { Market::Archive.new(pack, max_size: 100).index }.to(raise_error(Error, /: (larger|files larger) than 100 bytes\z/))
+      end
+
+      it 'refuses a pack without index at its root' do
+        expect { Market::Archive.new(pack('top/market.yaml' => 'name: x')).index }.to(raise_error(Error, /is not a market: no index market.yaml/))
       end
     end
 
