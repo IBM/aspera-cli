@@ -7166,6 +7166,7 @@ Plugins are looked up in the folder of the gem (built-in plugins), and in the fo
 - Each use of the option appends to the list: `--plugin-folder=DEF --plugin-folder=<FOLDER>`. A plugin of a folder later in the list has priority over one of the same name.
 - `--plugin-folder=@json:[]`: no folder other than the one of the gem.
 - Permissions (not on Windows), as `ssh` checks the files of keys: a folder of option `plugin_folder` that the group or others can write, or that another user than the current one or `root` owns, is not used, with a warning. The same for a plugin in it (its file, or the folder of a bundle and all its content): the plugin is unavailable (status of `config plugins list`). The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
+- Gems of plugins (field `gems` of a manifest): folder `gems/<RUBY_ABI>` of the configuration folder (e.g. `~/.aspera/ascli/gems/3.4.0`, one folder for each version of Ruby, as for native extensions), added to the gem path at start, at security level `low` (as the plugins of option `plugin_folder`), with the same check of permissions. A missing gem gives the command that installs it there, with the Ruby that runs `ascli`, e.g. `/usr/bin/ruby /usr/bin/gem install --install-dir ~/.aspera/ascli/gems/3.4.0 <GEM>`. This works with the portable packages and the container (keep the configuration folder in a volume). With Bundler, only the gems of the `Gemfile` can be loaded.
 
 The folders of option `plugin_folder`:
 
@@ -7302,7 +7303,7 @@ Manifest `plugin.yaml` (schema `lib/aspera/plugin.schema.yaml`: no other field t
 | `title` | (mandatory) | Name of the product, in the lists and in the instructions of `mcp server` |
 | `mcp` | none | Section added to the instructions of `mcp server` for the AI client, about the use of the plugin (e.g. development guides). `%{<POINT>}` is replaced by the list of the entries of the extension point `<POINT>`: the field `name` of each entry, with the title of its bundle, so the schema of an extension point used this way requires `name` |
 | `depends` | `[]` | Bundles that this one uses. If one is missing or unavailable, this bundle is unavailable |
-| `gems` | `[]` | Optional gems required by the code, checked when the code is loaded: the error tells `gem install <GEM>` |
+| `gems` | `[]` | Optional gems required by the code, checked when the code is loaded: the error gives the command that installs them in the gem folder of `ascli` (see [Plugins](#plugins)) |
 | `commands` | `false` | `true`: `commands.rb` defines `Commands`, the top level command `<name>` |
 | `schemas` | `[]` | Schemas added to the registry: `key` (unique), `file`, `owned` (default `false`: schema of a vendor API, not used to check values), `source` (`url`, `version` of a downloaded schema, used by `rake tools:openapi`) |
 | `extension_points` | `[]` | Points that other bundles extend: `name`, `schema` (file: schema of one entry) |

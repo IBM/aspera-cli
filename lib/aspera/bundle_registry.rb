@@ -10,8 +10,8 @@ require_relative 'string_ext'
 require_relative 'schema/registry'
 require_relative 'schema/validator'
 require_relative 'cli/info'
-require_relative 'environment'
-require 'etc'
+require_relative 'gem_folder'
+require_relative 'write_access'
 require 'singleton'
 
 module Aspera
@@ -340,7 +340,7 @@ module Aspera
       reason = unavailable_reason(name)
       return "plugin #{name} is unavailable: #{reason}" unless reason.nil?
       missing = missing_gems(name)
-      return "plugin #{name} requires gem #{missing.join(', ')}: gem install #{missing.join(' ')}" unless missing.empty?
+      return "plugin #{name} requires gem #{missing.join(', ')}: #{GemFolder.install_command(missing)}" unless missing.empty?
       nil
     end
 
@@ -464,35 +464,15 @@ module Aspera
 
     private
 
-    # Permissions of a plugin folder, or of a plugin in it, as `ssh` checks the files of keys: another user who can write them would make the current user run code.
-    # Only for sources with a security level (plugin folders, see `add_source`), not on Windows.
+    # Permissions of a plugin folder, or of a plugin in it: another user who can write them would make the current user run code (see `WriteAccess`).
+    # Only for sources with a security level (plugin folders, see `add_source`).
     # @param source    [Source]  Source of the path
     # @param path      [String]  Folder of the source, file of a single plugin, or folder of a bundle
     # @param recursive [Boolean] `true`: also the content of the folder (bundle)
     # @return [String, nil] Why the path is not used, with the command to fix it, `nil` if it can be used
     def permission_reason(source, path, recursive:)
-      return if source.security.nil? || Environment.instance.os.eql?(Environment::OS_WINDOWS)
-      paths = [path]
-      paths.concat(Dir.glob('**/*', File::FNM_DOTMATCH, base: path).reject { |child| child.eql?('.') }.map { |child| File.join(path, child) }) if recursive
-      paths.each do |item|
-        stat = File.stat(item)
-        unless [::Process.uid, 0].include?(stat.uid)
-          return "#{item} is owned by #{user_name(stat.uid)}, not by #{user_name(::Process.uid)} or root: execute: sudo chown #{'-R ' if recursive}#{user_name(::Process.uid)} #{path}"
-        end
-        return "#{item} is writable by group or others: execute: chmod #{'-R ' if recursive}go-w #{path}" unless (stat.mode & 0o022).zero?
-      rescue SystemCallError
-        # e.g. broken link: not loaded
-        next
-      end
-      nil
-    end
-
-    # @param uid [Integer] User identifier
-    # @return [String] Name of the user, else the identifier
-    def user_name(uid)
-      Etc.getpwuid(uid)&.name || uid.to_s
-    rescue ArgumentError
-      uid.to_s
+      return if source.security.nil?
+      WriteAccess.reason(path, recursive: recursive)
     end
 
     # @param path [String] Path of a file or folder

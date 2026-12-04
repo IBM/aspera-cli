@@ -26,6 +26,7 @@ require_relative 'factory'
 require_relative '../../assert'
 require_relative '../../bundle_registry'
 require_relative '../../environment'
+require_relative '../../gem_folder'
 require_relative '../../hash_ext'
 require_relative '../../log'
 require_relative '../../uri_reader'
@@ -415,7 +416,8 @@ module Aspera
 
         attr_reader :gem_url
 
-        # Add the folders of option `plugin_folder` to the plugin lookup: `DEF` is the folder `plugins` of the configuration folder.
+        # Add the folders of option `plugin_folder` to the plugin lookup: `DEF` is the folder `plugins` of the configuration folder,
+        # and the gem folder of the configuration folder to the gem path (see `GemFolder`), at security level `low` only, as these plugins.
         # Called once options are final, before plugins are looked up: the last folder has priority.
         # @return [nil]
         def add_plugin_lookup_folders
@@ -425,6 +427,8 @@ module Aspera
           unused_home = !folders.include?(SpecialValues::DEF) && Dir.glob(["*#{Environment::RB_EXT}", "*/#{BundleRegistry::MANIFEST}"], base: home_plugins).any?
           Log.log.warn { "Plugins of #{home_plugins} are not used: add #{SpecialValues::DEF} to option plugin_folder" } if unused_home
           folders.each { |f| Plugins::Factory.instance.add_lookup_folder(f.eql?(SpecialValues::DEF) ? home_plugins : f, security: :low) }
+          # Gems of the plugins: code, as the plugins of these folders
+          GemFolder.add(context.main_folder) if Security.instance.allowed?(:low)
           nil
         end
 
