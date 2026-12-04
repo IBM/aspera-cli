@@ -8,6 +8,7 @@ require_relative 'folder'
 require_relative '../archive'
 require_relative '../assert'
 require_relative '../bundle_registry'
+require_relative '../cli/info'
 require_relative '../id_generator'
 require_relative '../log'
 require_relative '../rest'
@@ -41,6 +42,8 @@ module Aspera
       API_HEADERS = {'Accept' => 'application/vnd.github+json', 'X-GitHub-Api-Version' => '2022-11-28'}.freeze
       # Most number of redirects of the archive (to `codeload`)
       ARCHIVE_REDIRECTS = 3
+      # Prefix of the branch of a major version of the plugin API, default ref when it exists
+      ENGINE_BRANCH_PREFIX = 'engine-'
       # Path of the manifest of a bundle, relative to the folder of the bundles: the name of the bundle is captured
       MANIFEST_PATH = %r{\A([a-z][a-z0-9_]*)/#{Regexp.escape(BundleRegistry::MANIFEST)}\z}
 
@@ -90,7 +93,8 @@ module Aspera
         @commit ||=
           begin
             query = {'per_page' => 1}
-            query['sha'] = @ref unless @ref.nil?
+            ref = @ref || engine_branch
+            query['sha'] = ref unless ref.nil?
             commits = api_get('commits', query: query)
             if commits.nil?
               raise Error, "#{label}: repository #{@owner}/#{@repo}#{" or ref #{@ref}" unless @ref.nil?} not found#{' (a private repository needs a token)' if @token.nil?}"
@@ -154,6 +158,14 @@ module Aspera
       # @return [String] Name of the market in messages
       def label = "market #{@url}"
 
+      # Default ref when none is given: the branch of the major version of the plugin API of the engine, if the repository has it,
+      # e.g. `engine-1`: the market keeps the versions of its plugins for an older engine there
+      # @return [String, nil] The branch, `nil` if the repository has none (the default branch is used)
+      def engine_branch
+        branch = "#{ENGINE_BRANCH_PREFIX}#{Gem::Version.new(Cli::Info::PLUGIN_API_VERSION).segments.first}"
+        api_get("branches/#{branch}").nil? ? nil : branch
+      end
+
       # @param url [String] URL
       # @return [URI::HTTPS] The URL parsed
       def parse_url(url)
@@ -190,7 +202,7 @@ module Aspera
           raise Error, "#{label}: not in the cache: #{request}" if cached.nil?
           return JSON.parse(cached['body'])
         end
-        headers = cached.nil? ? {} : {'If-None-Match' => cached['etag']}
+        headers = cached.nil? || cached['etag'].empty? ? {} : {'If-None-Match' => cached['etag']}
         response = api.call(operation: 'GET', subpath: request, query: query, headers: headers, exception: false, ret: :resp)
         case response.code.to_i
         when 200
@@ -199,7 +211,10 @@ module Aspera
         when 304
           raise Error, "#{label}: answer 304 without cache: #{request}" if cached.nil?
           JSON.parse(cached['body'])
-        when 404 then nil
+        when 404
+          # Kept: without network, the same answer (e.g. no branch of the engine: the same ref)
+          @cache&.put(cache_id, JSON.generate({'etag' => '', 'body' => 'null'}))
+          nil
         when 401
           raise Error, "#{label}: token refused by #{@api_url} (HTTP 401): create a new token at #{@web}/settings/tokens, " \
             "with read access to the contents of #{@owner}/#{@repo}, and set it in key token of the declaration of the market"

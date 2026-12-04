@@ -31,6 +31,11 @@ module Aspera
       def index_errors(index)
         errors = Schema::Validator.instance.errors(index, Schema::Registry::MARKET)
         return errors unless errors.empty?
+        begin
+          BundleRegistry.requirement(index['engine']) if index.key?('engine')
+        rescue Gem::Requirement::BadRequirementError => e
+          errors.push("engine: #{e.message}")
+        end
         families = index.fetch('families', []).map { |family| family['name'] }
         plugins = index.fetch('plugins', []).map { |plugin| plugin['name'] }
         errors.concat(twice(families).map { |name| "family #{name} is declared twice" })
@@ -45,6 +50,14 @@ module Aspera
           end
         end
         errors
+      end
+
+      # @param index  [Hash]   Index of a market
+      # @param engine [String] Version of the plugin API of the engine
+      # @return [String, nil] Why the market is not for this engine (its field `engine`), `nil` if it is, or if it has no requirement
+      def engine_reason(index, engine)
+        return if index['engine'].nil? || BundleRegistry.requirement(index['engine']).satisfied_by?(Gem::Version.new(engine))
+        "market requires plugin API #{index['engine']}, engine provides #{engine}"
       end
 
       # @param index   [Hash]   Index of a market

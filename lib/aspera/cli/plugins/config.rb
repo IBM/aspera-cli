@@ -372,7 +372,7 @@ module Aspera
             command :pack, description: 'Write a pack of plugins for a host without access to the markets: plugins, family:<FAMILY>, and their dependencies; engine:<VERSION>: plugin API of the target', security: :low,
               arguments: [
                 {name: :file, description: 'Pack to write (.tgz)', complete: :file, access: :write},
-                {name: :items, description: '<PLUGIN>, <MARKET>/<PLUGIN>, family:<FAMILY>, engine:<VERSION>', multiple: true}
+                {name: :items, description: '<PLUGIN>, <MARKET>/<PLUGIN>, family:<FAMILY>, lock:<FILE>, engine:<VERSION>', multiple: true}
               ]
             command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
               arguments: [
@@ -384,6 +384,13 @@ module Aspera
           command :update, description: 'Install the newest compatible version of the plugins installed from markets, or of one (option dry_run: only show them)', security: :low,
             arguments: [{name: :plugin, mandatory: false, default: nil}]
           command :verify, description: 'Plugins installed from markets: files changed since their installation (SHA-256 of the receipt)'
+          command :export, description: 'Write a lock file of the plugins installed from markets: version, commit, SHA-256 of their files',
+            arguments: [{name: :file, complete: :file, access: :write}]
+          command :import, description: 'Install the plugins of a lock file, in its versions, their files checked (option dry_run: only show them)', security: :low,
+            arguments: [
+              {name: :file, complete: :file, access: :read},
+              {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
+            ]
           command :uninstall, description: 'Remove a plugin installed from a market, if no plugin needs it; lists what it leaves (presets, vault entries, cache)', security: :low,
             arguments: [{name: :plugin}]
           command :install, description: 'Install a plugin of a market, and its dependencies (option dry_run: only show them)', security: :low,

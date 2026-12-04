@@ -52,9 +52,12 @@ module Aspera
 
         # @param plugin [BundleRegistry::Plugin] Bundle installed from a market (receipt)
         # @return [Array<String>] Files of the bundle changed, added or removed since the installation (SHA-256 of the receipt), empty if none
-        def changes(plugin)
-          expected = (Receipt.read(plugin.path) || {}).fetch('files', {})
-          actual = Receipt.checksums(plugin.path)
+        def changes(plugin) = differences((Receipt.read(plugin.path) || {}).fetch('files', {}), Receipt.checksums(plugin.path))
+
+        # @param expected [Hash{String => String}] SHA-256 of files expected, by path
+        # @param actual   [Hash{String => String}] SHA-256 of files found, by path
+        # @return [Array<String>] Files changed, added or removed
+        def differences(expected, actual)
           changed = expected.keys.select { |path| actual.key?(path) && !actual[path].eql?(expected[path]) }
           [*changed.map { |path| "changed: #{path}" }, *(actual.keys - expected.keys).map { |path| "added: #{path}" }, *(expected.keys - actual.keys).map { |path| "removed: #{path}" }]
         end
@@ -68,6 +71,8 @@ module Aspera
       # @param engine       [String]                 Version of the plugin API of the engine that loads the plugins (of another host for a pack)
       def initialize(markets:, folder:, registry:, reserved:, declarations: {}, engine: Cli::Info::PLUGIN_API_VERSION)
         @markets = markets
+        # Versions imposed, by name of plugin (lock file), and the SHA-256 of their files, see `pin`
+        @pins = {}
         @folder = folder.nil? ? nil : File.expand_path(folder)
         @registry = registry
         @reserved = reserved.map(&:to_s)
@@ -129,6 +134,16 @@ module Aspera
         steps
       end
 
+      # Impose the version of a plugin (and of a dependency) for the next plans, and check its files when it is installed (lock file)
+      # @param name    [String]                     Name of the plugin
+      # @param version [String]                     Version
+      # @param files   [Hash{String => String}, nil] SHA-256 of each file, by path relative to the bundle, `nil`: not checked
+      # @return [nil]
+      def pin(name, version, files: nil)
+        @pins[name] = {version: version, files: files}
+        nil
+      end
+
       # All or nothing: the plan of every member is made before any installation, a member that cannot be installed (e.g. not compatible) fails the plan.
       # @param family [String] `<MARKET>/<FAMILY>`, or `<FAMILY>` if a single market declares it
       # @return [Array<Step>] The plugins of the family (that declare it in their manifest) and their dependencies, dependencies first
@@ -180,6 +195,8 @@ module Aspera
         return result.merge(status: "market #{market} is not declared") unless @markets.key?(market)
         name = plugin.name.to_s
         return result.merge(status: "no longer in market #{market}") unless index(market).fetch('plugins', []).any? { |item| item['name'].eql?(name) }
+        market_reason = Market.engine_reason(index(market), @engine)
+        return result.merge(available: entry(market, name)['version'], status: "#{market_reason}: not checked") unless market_reason.nil?
         versions = candidates(market, name)
         installed = Gem::Version.new(receipt['version'] || '0')
         newest = versions.first
@@ -258,7 +275,13 @@ module Aspera
       # @return [Hash] The newest version that meets the requirement, is not withdrawn, and is compatible with the engine (see `candidates`)
       # @raise [Error] If no version can be installed: why each one cannot
       def choose(market, name, requirement, dependent)
+        reason = Market.engine_reason(index(market), @engine)
+        raise Error, "plugin #{name} of market #{market}: #{reason}" unless reason.nil?
         versions = candidates(market, name)
+        unless @pins[name].nil?
+          versions = versions.select { |item| item['version'].eql?(@pins[name][:version]) }
+          raise Error, "market #{market} has no version #{@pins[name][:version]} of plugin #{name} (lock file)" if versions.empty?
+        end
         refusals = versions.map { |item| refusal(market, name, item, requirement, dependent) }
         index = refusals.index(&:nil?)
         return versions[index] unless index.nil?
@@ -339,6 +362,9 @@ module Aspera
         raise Error, "market #{step.market}: no folder #{step.name}" unless File.directory?(bundle)
         temp = File.join(@folder, ".#{step.name}.installing-#{SecureRandom.hex(4)}")
         copy_bundle(bundle, temp)
+        expected = @pins.dig(step.name, :files)
+        differences = expected.nil? ? [] : Installer.differences(expected, Receipt.checksums(temp))
+        raise Error, "plugin #{step.name} #{step.version} of market #{step.market}: files differ from the lock file: #{differences.join(', ')}" unless differences.empty?
         Receipt.write(temp, receipt(step, source, temp))
         target = File.join(@folder, step.name)
         if step.action.eql?(:replace)

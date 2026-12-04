@@ -13,6 +13,7 @@ require_relative '../bundle_registry'
 require_relative '../log'
 require_relative '../gem_folder'
 require_relative '../market/installer'
+require_relative '../market/lock'
 require_relative '../market/pack'
 require_relative '../market/source'
 require 'fileutils'
@@ -52,7 +53,12 @@ module Aspera
         rows = declared_markets.map do |name, declaration|
           row = {market: name, url: declaration['url'], ref: declaration['ref'], path: declaration['path'], trusted: declaration.fetch('trusted', false), plugins: nil, status: 'ok'}
           begin
-            with_source(declaration) { |source| row[:plugins] = source.index.fetch('plugins', []).length }
+            with_source(declaration) do |source|
+              index = source.index
+              row[:plugins] = index.fetch('plugins', []).length
+              reason = Market.engine_reason(index, Info::PLUGIN_API_VERSION)
+              row[:status] = "incompatible: #{reason}" unless reason.nil?
+            end
           rescue Cli::Error, ParameterError => e
             row[:status] = e.message
           end
@@ -64,7 +70,8 @@ module Aspera
       # Plugins of one market (declared, or given by its URL at level `low`), or of all declared markets
       def action_plugins_market_browse(market: nil, **)
         rows = each_market(market) do |name, source|
-          source.index.fetch('plugins', []).map { |plugin| browse_row(name, plugin) }
+          index = source.index
+          index.fetch('plugins', []).map { |plugin| browse_row(name, plugin, index) }
         end
         Result::ObjectList.new(rows, fields: %w[market plugin version title families compatible installed])
       end
@@ -79,7 +86,7 @@ module Aspera
           manifest_file = "#{name}/#{BundleRegistry::MANIFEST}"
           manifest, error = BundleRegistry.parse_manifest(source.file(manifest_file).to_s, name.to_sym, origin: "market #{market}: #{manifest_file}")
           Log.log.warn { "#{error}: fields of the index shown" } unless error.nil?
-          row = browse_row(market, error.nil? ? manifest : entry)
+          row = browse_row(market, error.nil? ? manifest : entry, source.index)
           documentation_file, documentation = DOCUMENTATION_FILES.lazy.map { |file| [file, source.file("#{name}/#{file}")] }.find { |_, text| !text.nil? }
           Result::SingleObject.new({'market' => market}.merge(error.nil? ? manifest : entry).merge(
             'compatible'         => row[:compatible],
@@ -94,10 +101,11 @@ module Aspera
       def action_plugins_market_search(words:, **)
         words = words.map { |word| word.to_s.downcase }
         rows = each_market(nil) do |name, source|
-          source.index.fetch('plugins', []).select do |plugin|
+          index = source.index
+          index.fetch('plugins', []).select do |plugin|
             text = [plugin['name'], plugin['title'], plugin['description'], *plugin.fetch('keywords', [])].compact.join("\n").downcase
             words.all? { |word| text.include?(word) }
-          end.map { |plugin| browse_row(name, plugin) }
+          end.map { |plugin| browse_row(name, plugin, index) }
         end
         Result::ObjectList.new(rows, fields: %w[market plugin version title description compatible installed])
       end
@@ -113,22 +121,26 @@ module Aspera
       end
 
       # Pack for a host without access to the markets (air gap): plugins, families, and their dependencies, from the declared markets.
-      # Items: `<PLUGIN>` or `<MARKET>/<PLUGIN>`, `family:<FAMILY>` (or `family:<MARKET>/<FAMILY>`), `engine:<VERSION>` (plugin API of the target host, default: this one)
+      # Items: `<PLUGIN>` or `<MARKET>/<PLUGIN>`, `family:<FAMILY>` (or `family:<MARKET>/<FAMILY>`), `lock:<FILE>` (the versions of a lock file, see `export`),
+      # `engine:<VERSION>` (plugin API of the target host, default: this one)
       def action_plugins_market_pack(file:, items:, **)
         engine = Info::PLUGIN_API_VERSION
         plugins = []
         families = []
+        locks = []
         items.each do |item|
           case item
           when /\Aengine:(.+)\z/ then engine = Regexp.last_match(1)
           when /\Afamily:(.+)\z/ then families.push(Regexp.last_match(1))
+          when /\Alock:(.+)\z/ then locks.push(read_lock(Regexp.last_match(1)))
           else plugins.push(item)
           end
         end
         raise BadArgument, "engine:#{engine}: not a version" unless Gem::Version.correct?(engine)
-        raise BadArgument, 'Nothing to pack: give plugins, or families with family:<FAMILY>' if plugins.empty? && families.empty?
+        raise BadArgument, 'Nothing to pack: give plugins, families with family:<FAMILY>, or lock files with lock:<FILE>' if plugins.empty? && families.empty? && locks.empty?
         with_markets do |sources, declarations|
           installer = Market::Installer.new(markets: sources, declarations: declarations, folder: nil, registry: nil, reserved: reserved_plugins, engine: engine)
+          plugins.concat(locks.flat_map { |lock| pin_lock(installer, lock, declarations) })
           steps = []
           (plugins.map { |plugin| installer.plan(plugin) } + families.map { |family| installer.family_plan(family) }).flatten.each do |step|
             steps.push(step) unless steps.any? { |other| other.name.eql?(step.name) && other.market.eql?(step.market) }
@@ -175,6 +187,25 @@ module Aspera
           {plugin: plugin.name.to_s, market: Market::Receipt.read(plugin.path)['market'], status: changes.empty? ? 'ok' : changes.join(', ')}
         end
         Result::ObjectList.new(rows, fields: %w[plugin market status])
+      end
+
+      # Lock file of the plugins installed from markets: their versions, commits and the SHA-256 of their files
+      def action_plugins_export(file:, **)
+        plugins = installed_from_markets
+        File.write(file, Market::Lock.of(plugins).to_yaml)
+        Result::Status.new("Wrote #{file}: #{plugins.length} plugin#{'s' unless plugins.length.eql?(1)}")
+      end
+
+      # Install the plugins of a lock file, in the versions of the lock file, their files checked (option `dry_run`: only the plan)
+      def action_plugins_import(file:, folder: nil, **)
+        lock = read_lock(file)
+        install_plan(folder) do |installer|
+          steps = []
+          pin_lock(installer, lock, declared_markets).each do |plugin|
+            installer.plan(plugin).each { |step| steps.push(step) unless steps.any? { |other| other.name.eql?(step.name) } }
+          end
+          steps
+        end
       end
 
       # Remove a plugin installed from a market (bundle with a receipt), not needed by another plugin.
@@ -354,6 +385,29 @@ module Aspera
         left.concat(persistency.current_items("#{plugin.name}_").keys.sort.map { |id| "cache entry #{id}" })
       end
 
+      # @param file [String] Lock file
+      # @return [Hash] Lock file, checked
+      # @raise [Cli::Error] If it cannot be read
+      def read_lock(file)
+        Market::Lock.read(file)
+      rescue Aspera::Error => e
+        raise Cli::Error, e.message
+      end
+
+      # Impose the versions of a lock file to the installer
+      # @param installer    [Market::Installer] Installer
+      # @param lock         [Hash]              Lock file
+      # @param declarations [Hash]              Declarations of the markets
+      # @return [Array<String>] Plugins of the lock file, `<MARKET>/<NAME>`
+      # @raise [Cli::Error] If a market of the lock file is not declared
+      def pin_lock(installer, lock, declarations)
+        lock['plugins'].map do |plugin|
+          raise Cli::Error, "Market #{plugin['market']} of the lock file is not declared: declare it, e.g. --plugin.market.#{plugin['market']}.url=#{plugin['url']}" unless declarations.key?(plugin['market'])
+          installer.pin(plugin['name'], plugin['version'], files: plugin['files'])
+          "#{plugin['market']}/#{plugin['name']}"
+        end
+      end
+
       # @return [Hash{String => Hash}] Declarations of the markets of option `plugin`, by name
       def declared_markets
         markets = (options.get_option(:plugin) || {}).transform_keys(&:to_s)[MARKET_KEY] || {}
@@ -421,13 +475,16 @@ module Aspera
 
       # @param market [String] Name of the market
       # @param plugin [Hash]   Entry of the index, or manifest
-      # @return [Hash] Row of `browse`: compatibility with the plugin API of this engine (Boolean), version installed (or its source: `builtin`, `local`)
-      def browse_row(market, plugin)
+      # @param index  [Hash]   Index of the market
+      # @return [Hash] Row of `browse`: compatibility with the plugin API of this engine (Boolean: of the market, and of a version of the plugin),
+      #   version installed (or its source: `builtin`, `local`)
+      def browse_row(market, plugin, index)
         factory = Plugins::Factory.instance
         installed = factory.registry[plugin['name'].to_sym]
         compatible =
           begin
-            BundleRegistry.requirement(plugin['engine'].to_s).satisfied_by?(Gem::Version.new(Info::PLUGIN_API_VERSION))
+            Market.engine_reason(index, Info::PLUGIN_API_VERSION).nil? &&
+              [plugin, *plugin.fetch('versions', [])].any? { |item| BundleRegistry.requirement(item['engine'].to_s).satisfied_by?(Gem::Version.new(Info::PLUGIN_API_VERSION)) }
           rescue Gem::Requirement::BadRequirementError
             false
           end

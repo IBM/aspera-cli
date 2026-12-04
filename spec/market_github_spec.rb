@@ -45,6 +45,7 @@ module Aspera
     def github(request, prefix: '')
       path = request.path.delete_prefix(prefix)
       case path
+      when %r{/branches/engine-} then http_response({'message' => 'Branch not found'}, status: 404)
       when '/repos/owner/repo/commits' then [{'sha' => commit}]
       when %r{\A/repos/owner/repo/contents/(.+)\z}
         text = files[Regexp.last_match(1)]
@@ -94,6 +95,7 @@ module Aspera
         expect(market.commit).to(eq(commit))
         expect(market.index).to(eq(index))
         expect(http_requests.map(&:url)).to(eq([
+          'https://api.github.com/repos/owner/repo/branches/engine-1',
           'https://api.github.com/repos/owner/repo/commits?per_page=1',
           "https://api.github.com/repos/owner/repo/contents/market.yaml?ref=#{commit}"
         ]))
@@ -123,6 +125,13 @@ module Aspera
         expect(Log.log).to(have_received(:warn).twice)
       end
 
+      it 'takes by default the branch of the major version of the plugin API, when it exists' do
+        branch = "engine-#{Gem::Version.new(Cli::Info::PLUGIN_API_VERSION).segments.first}"
+        http_answers { |request| request.path.end_with?("/branches/#{branch}") ? {'name' => branch} : github(request) }
+        described_class.new('https://github.com/owner/repo').index
+        expect(http_requests[1].url).to(eq("https://api.github.com/repos/owner/repo/commits?per_page=1&sha=#{branch}"))
+      end
+
       it 'refuses an invalid index, a repository not found' do
         files['market.yaml'] = {'name' => 'public'}.to_yaml
         http_answers { |request| github(request) }
@@ -148,9 +157,10 @@ module Aspera
         end
         expect(described_class.new('https://github.com/owner/repo', cache: cache).index).to(eq(index))
         http_requests.clear
-        http_answers { |request| http_response(nil, status: 304) if request.headers['if-none-match'].eql?(%("#{request.path}")) }
+        # No ETag with a 404 (branch of the engine): asked again
+        http_answers { |request| request.headers['if-none-match'].eql?(%("#{request.path}")) ? http_response(nil, status: 304) : github(request) }
         expect(described_class.new('https://github.com/owner/repo', cache: cache).index).to(eq(index))
-        expect(http_requests.length).to(eq(2))
+        expect(http_requests.map { |request| request.headers.key?('if-none-match') }).to(eq([false, true, true]))
       end
     end
 

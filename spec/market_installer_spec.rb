@@ -335,6 +335,7 @@ module Aspera
       index = File.read(File.join(public_folder, Market::INDEX))
       http_answers do |request|
         case request.path
+        when %r{/branches/engine-} then http_response({'message' => 'Branch not found'}, status: 404)
         when '/repos/owner/repo/commits' then [{'sha' => commit}]
         when '/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index)}
         when "/repos/owner/repo/tarball/#{commit}" then http_response(nil, status: 302, headers: {'Location' => 'https://codeload.example.com/archive.tgz'})

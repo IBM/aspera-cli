@@ -27,6 +27,12 @@ properties:
     description: Person or organization that maintains the market.
     type: string
     minLength: 1
+  engine:
+    description: >-
+      Requirement of the market on the version of the plugin API of the engine, conditions separated by commas, e.g. `>= 2.0`:
+      a market maintained only for some versions of the plugin API. Not met: none of its plugins can be installed.
+    type: string
+    minLength: 1
   families:
     description: Families of plugins, installed together. A plugin declares the families it belongs to in its manifest (`families`).
     type: array

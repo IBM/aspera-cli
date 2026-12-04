@@ -161,10 +161,11 @@ module Aspera
         http_answers do |request|
           answer =
             case request.path
+            when %r{/branches/engine-} then http_response({'message' => 'Branch not found'}, status: 404)
             when '/repos/owner/repo/commits' then [{'sha' => commit}]
             when '/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index.to_yaml)}
             end
-          http_response(answer, headers: {'ETag' => '"1"'})
+          answer.respond_to?(:status) ? answer : http_response(answer, headers: {'ETag' => '"1"'})
         end
         ascli('config', 'plugins', 'market', 'browse', github)
         http_requests.clear
@@ -199,6 +200,7 @@ module Aspera
         index = {'name' => 'public', 'title' => 'Public', 'plugins' => [{'name' => 'spec_bundle_checked', 'title' => 'Checked', 'version' => '1.1.0', 'engine' => '~> 1.0'}]}
         http_answers do |request|
           case request.path
+          when %r{/branches/engine-} then http_response({'message' => 'Branch not found'}, status: 404)
           when '/repos/owner/repo/commits' then [{'sha' => commit}]
           when '/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index.to_yaml)}
           end
@@ -227,6 +229,7 @@ module Aspera
         files = {'market.yaml' => index.to_yaml, 'slack/plugin.yaml' => manifest, 'slack/SKILL.md' => "# Skill of slack\n"}
         http_answers do |request|
           case request.path
+          when %r{/branches/engine-} then http_response({'message' => 'Branch not found'}, status: 404)
           when '/repos/owner/repo/commits' then [{'sha' => commit}]
           when %r{\A/repos/owner/repo/contents/(.+)\z}
             text = files[Regexp.last_match(1)]
@@ -244,6 +247,7 @@ module Aspera
         index = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX)))
         http_answers do |request|
           case request.path
+          when %r{/branches/engine-} then http_response({'message' => 'Branch not found'}, status: 404)
           when '/api/v3/repos/owner/repo/commits' then [{'sha' => commit}]
           when '/api/v3/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index.to_yaml)}
           end

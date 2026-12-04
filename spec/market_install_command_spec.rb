@@ -286,6 +286,58 @@ module Aspera
       end
     end
 
+    describe 'lock file' do
+      let(:lock) { File.join(root, 'plugins.lock') }
+      let(:other) { File.join(root, 'other') }
+
+      before do
+        # No gem: a pack would download it (no network)
+        write_bundle(market, 'spec_bundle_lib', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0', 'commands' => false}, code: nil)
+        Market::Folder.new(market).write_index
+        _, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_chat', plugins)
+        expect(status).to(eq(0), error)
+        _, error, status = ascli('config', 'plugins', 'export', lock)
+        expect(status).to(eq(0), error)
+      end
+
+      # @param folder [String] Plugin folder
+      # @return [Hash] Receipts of the bundles, without the date of installation
+      def receipts(folder) = Dir.children(folder).reject { |child| child.start_with?('.') }.sort.to_h { |name| [name, Market::Receipt.read(File.join(folder, name)).except('installed')] }
+
+      it 'installs in another folder the versions of the lock file, with the same receipts' do
+        expect(YAML.safe_load(File.read(lock))['plugins'].map { |plugin| plugin.values_at('name', 'market', 'version') })
+          .to(eq([%w[spec_bundle_chat public 1.2.0], %w[spec_bundle_lib public 1.0.0]]))
+        _, error, status = ascli('config', 'plugins', 'import', lock, other, folder: other)
+        expect(status).to(eq(0), error)
+        expect(receipts(other)).to(eq(receipts(plugins)))
+      end
+
+      it 'refuses a plugin whose files differ from the lock file' do
+        File.write(File.join(market, 'spec_bundle_lib', 'plugin.yaml'), "# changed\n", mode: 'a')
+        _, error, status = ascli('config', 'plugins', 'import', lock, other, folder: other)
+        expect([status, error]).to(match([1, /plugin spec_bundle_lib 1.0.0 of market public: files differ from the lock file: changed: plugin.yaml/]))
+        expect(Dir.exist?(other) ? Dir.children(other).reject { |child| child.start_with?('.') } : []).to(be_empty)
+      end
+
+      it 'packs the versions of a lock file' do
+        pack = File.join(root, 'pack.tgz')
+        output, error, status = ascli('config', 'plugins', 'market', 'pack', pack, "lock:#{lock}")
+        expect(status).to(eq(0), error)
+        expect(JSON.parse(output)['plugins']).to(eq(['public/spec_bundle_lib 1.0.0', 'public/spec_bundle_chat 1.2.0']))
+      end
+    end
+
+    it 'shows a market for another plugin API as incompatible, and installs none of its plugins' do
+      index_file = File.join(market, 'market.yaml')
+      File.write(index_file, YAML.safe_load(File.read(index_file)).merge('engine' => '>= 99').to_yaml)
+      output, = ascli('config', 'plugins', 'market', 'list')
+      expect(JSON.parse(output).first['status']).to(match(/\Aincompatible: market requires plugin API >= 99, engine provides \d/))
+      output, = ascli('config', 'plugins', 'market', 'browse')
+      expect(JSON.parse(output).map { |row| row['compatible'] }).to(eq([false, false]))
+      _, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_chat', plugins)
+      expect([status, error]).to(match([1, /plugin spec_bundle_chat of market public: market requires plugin API >= 99/]))
+    end
+
     it 'refuses the name of a plugin of the gem' do
       write_bundle(market, 'node', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0'})
       Market::Folder.new(market).write_index
