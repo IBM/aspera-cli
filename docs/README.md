@@ -318,6 +318,15 @@ There are three ways, the first one is the simplest:
   /plugin install ascli@aspera-cli
   ```
 
+  With IBM Bob, copy the folder as in the example above, to `~/.bob/skills/` (all workspaces) or to `.bob/skills/` of a project (shared with its repository).
+
+  For any AI client, the command `skills` ([vercel-labs/skills](https://github.com/vercel-labs/skills), executed with `npx` of Node.js) installs the skill from the GitHub repository into the skills folder of each AI client given with option `-a` (e.g. `bob`, `claude-code`, `codex`, `github-copilot`, `cursor`, `gemini-cli`; without it, the command asks).
+  It installs in the current project, or for all projects of the user with option `-g`:
+
+  ```shell
+  npx skills add IBM/aspera-cli -a bob -g
+  ```
+
 - **The AI executes commands through MCP**: for an AI client without a shell, or an agent built with [Langflow](#langflow), start the [MCP server](#plugin-mcp-model-context-protocol-server) and register it in the AI client.
   The AI discovers commands and their arguments by itself, and executes them.
   By default, the server restricts what the AI can do (see [Security](#security)), and the AI never sees secrets.
