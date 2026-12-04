@@ -28,7 +28,9 @@ module Aspera
         option :username, description: 'User name'
         option :password, description: 'Password of the user'
 
-        # returns a Rest::Client object with basic auth
+        # Parameters of a REST client of the application, with Basic authentication: options `url`, `username` and `password`
+        # @param subpath [String, nil] Path added to the URL
+        # @return [Hash] Parameters of `Rest::Client.new`
         def basic_auth_params(subpath = nil)
           api_url = options.get_option(:url, mandatory: true)
           api_url = "#{api_url}/#{subpath}" unless subpath.nil?
@@ -42,6 +44,9 @@ module Aspera
           }
         end
 
+        # REST client of the application, with Basic authentication: options `url`, `username` and `password`
+        # @param subpath [String, nil] Path added to the URL
+        # @return [Rest::Client] The client
         def basic_auth_api(subpath = nil)
           return Rest::Client.new(**basic_auth_params(subpath))
         end

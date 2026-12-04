@@ -109,6 +109,15 @@ namespace :doc do
     DocHelper.config_to_template(config, Paths::TMPL_CONF_FILE)
   end
 
+  file Paths::PLUGIN_API_MD => [Paths::PLUGIN_API_ERB, Paths::LIB / 'aspera/plugin_api.yaml', Paths::TOP / 'build/lib/plugin_api_doc.rb'] do
+    require_relative '../build/lib/plugin_api_doc'
+    Aspera::Log.log.info { "Generating: #{Paths::PLUGIN_API_MD}" }
+    PluginApiDoc.generate(template: Paths::PLUGIN_API_ERB, api: Paths::LIB / 'aspera/plugin_api.yaml', output: Paths::PLUGIN_API_MD)
+  end
+
+  desc 'Generate the developer documentation of the plugin API (docs/PLUGIN_API.md)'
+  task plugin_api: [Paths::PLUGIN_API_MD]
+
   file Paths::TSPEC_JSON_SCHEMA => [Paths::TSPEC_YAML_SCHEMA] do
     Aspera::Log.log.info { "Generating: #{Paths::TSPEC_JSON_SCHEMA}" }
     run(Paths::BIN / Aspera::Cli::Info::CMD_NAME, 'config', 'ascp', 'schema', '--format=jsonpp', "--out.file=#{Paths::TSPEC_JSON_SCHEMA}")
@@ -157,7 +166,7 @@ namespace :doc do
   task md: [:check_commands, Paths::MD_MANUAL]
 
   desc 'Generate docs except PDF'
-  task prep: [Paths::TMPL_CONF_FILE, Paths::TSPEC_JSON_SCHEMA, Paths::MD_MANUAL, Paths::SKILL_MD]
+  task prep: [Paths::TMPL_CONF_FILE, Paths::TSPEC_JSON_SCHEMA, Paths::MD_MANUAL, Paths::SKILL_MD, Paths::PLUGIN_API_MD]
 
   desc 'Generate All Docs'
   task build: [:prep, :check_anchors, Paths::PDF_MANUAL]

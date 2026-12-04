@@ -6579,6 +6579,7 @@ end
 
 A bundle is a folder `<name>/` of a plugin folder, with a manifest `plugin.yaml`: the built-in plugins (`aoc`, `node`, `transferd`, ...) are bundles, in `lib/aspera/plugins/<name>/` of the gem.
 A single file stays the simplest form, for a plugin that has commands only.
+A plugin outside the gem uses only the public plugin API of <%=tool%>, with its own version: see [Plugin API](<%=link_repo('docs/PLUGIN_API.md')%>) (elements, rules of the version, test kit).
 The manifest is data: reading it never runs code of the bundle, and `config plugins list` and `config plugins show <NAME>` show the plugin, also when it is unavailable (invalid manifest, missing dependency), with the reason.
 
 ```text
@@ -6846,6 +6847,7 @@ plugins: []                    # generated: config plugins market index
 - Checked: valid manifests, `version` and `engine` present, dependencies in the market (or `<MARKET>/<NAME>`), families declared, no symbolic link in a bundle, no file tracked by Git LFS nor marked `export-ignore` (an archive of GitHub would not give them). Hidden files of a bundle are not installed.
 - Older versions: tags `<NAME>-v<VERSION>` of the repository; the index lists them (`versions`, with their commit), the newest compatible one is installed. A branch `engine-<MAJOR>` keeps the plugins of an older plugin API: it is the default ref of the engines of that major version.
 - The specs of the bundles (folder `spec/`, with the test kit) and the index are checked against <%=tool%> with `rake test:market[<FOLDER or GIT_URL>]` of its repository.
+- Developer documentation: [Plugin API](<%=link_repo('docs/PLUGIN_API.md')%>).
 
 ### Plugins vs Transfer Agents
 

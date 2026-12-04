@@ -86,6 +86,9 @@ module Paths
   MASCOT_PDF = DOC / 'art' / 'mascot.pdf'
   # Manual (Markdown), generated from `MD_ERB`
   MD_MANUAL = DOC / 'README.md'
+  # Developer documentation of the plugin API, and its template
+  PLUGIN_API_MD = DOC / 'PLUGIN_API.md'
+  PLUGIN_API_ERB = DOC / 'PLUGIN_API.erb.md'
   # Summary for AI assistants, at the root of the gem (and of the documentation web site)
   LLMS_TXT = TOP / 'llms.txt'
   # Agent skill, generated from `LLMS_TXT`: copied by the user in the skills folder of the AI client

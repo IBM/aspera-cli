@@ -250,6 +250,7 @@ Detailed class diagrams are available in [docs/uml.png](docs/uml.png).
 ### Public plugin API
 
 Plugins outside the gem (bundles of a plugin folder) use only the public plugin API: the elements of `lib/aspera/plugin_api.yaml`, whose documentation has the YARD tag `@api public`.
+Their developer documentation `docs/PLUGIN_API.md` is generated from `docs/PLUGIN_API.erb.md`, this file and the documentation of the code: `bundle exec rake doc:plugin_api`.
 The rest of the code is internal: it can change in any release.
 A bundle declares the versions of the API that it works with, in field `engine` of its manifest (e.g. `~> 1.0`): `Cli::Info::PLUGIN_API_VERSION` (`MAJOR.MINOR`), apart from the gem version.
 
