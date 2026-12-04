@@ -180,12 +180,20 @@ module Aspera
         return errors unless errors.empty?
         requirements = manifest.fetch('depends', []).grep(Hash).to_h { |entry| ["depends: #{entry['name']}", entry['version']] }
         requirements['engine'] = manifest['engine'] if manifest.key?('engine')
-        requirements.filter_map do |field, text|
+        # A built-in plugin is released with the engine: it has no version, the plugin API is required with `engine`
+        builtin = manifest.fetch('depends', []).grep(Hash).map { |entry| entry['name'] }.select { |name| builtin_names.include?(name) }
+          .map { |name| "depends: #{name}: built-in plugin, without version: require the plugin API with field engine" }
+        builtin + requirements.filter_map do |field, text|
           requirement(text)
           nil
         rescue Gem::Requirement::BadRequirementError => e
           "#{field}: #{e.message}"
         end
+      end
+
+      # @return [Array<String>] Names of the built-in bundles (folder of the bundles of the gem), sorted
+      def builtin_names
+        @builtin_names ||= Dir.children(GEM_FOLDER).select { |name| File.file?(File.join(GEM_FOLDER, name, MANIFEST)) }.sort.freeze
       end
 
       # @param file     [String]  Manifest file

@@ -171,7 +171,7 @@ RSpec.describe(Aspera::BundleRegistry::MANIFEST) do
       depends:
         - name: public/browser_login
           version: '~> 1.2'
-        - name: xfer
+        - name: chat
           version: '>= 1.0, < 3'
         - node
       commands: true
@@ -185,6 +185,12 @@ RSpec.describe(Aspera::BundleRegistry::MANIFEST) do
     expect(errors(minimal.merge('depends' => [{'name' => 'browser_login'}]))).not_to(be_empty)
     expect(errors(minimal.merge('depends' => [{'name' => 'Browser', 'version' => '~> 1.0'}]))).not_to(be_empty)
     expect(errors(minimal.merge('depends' => [{'name' => 'browser_login', 'version' => '~> 1.0', 'market' => 'public'}]))).not_to(be_empty)
+  end
+
+  it 'refuses a version required of a built-in plugin (released with the engine: the plugin API is required with engine), not of a plugin of a market with the same name' do
+    expect(errors(minimal.merge('depends' => [{'name' => 'node', 'version' => '>= 1.0'}])))
+      .to(eq(['depends: node: built-in plugin, without version: require the plugin API with field engine']))
+    expect(errors(minimal.merge('depends' => ['node', {'name' => 'public/node', 'version' => '>= 1.0'}]))).to(be_empty)
   end
 
   it 'refuses a dependency or a gem listed twice' do

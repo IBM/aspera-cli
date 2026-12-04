@@ -298,9 +298,10 @@ If you'd prefer to test against Aspera on Cloud, skip ahead to the [AoC Wizard](
 ### Leveraging AI Assistance
 
 You can significantly accelerate your workflow by using an AI assistant with `ascli`.
-There are three ways, the first one is the simplest:
+There are three ways, the first one is the simplest and the most complete:
 
-- **The AI executes commands in a shell** (coding agents): nothing to set up, and no limitation: the AI uses `ascli` as you do, with your configuration.
+- **The AI executes commands in a shell** (coding agents): nothing to set up, and no limitation: the AI uses `ascli` as you do, with your configuration and your rights.
+  Remote systems need no MCP server: the APIs of the products (Aspera on Cloud, Faspex 5, Node API...) are remote, and a transfer can use a remote [agent](#transfer-clients-agents) (`node`, `httpgw`, or `transferd` attached to a remote daemon).
   Give it the file [`llms.txt`](https://raw.githubusercontent.com/IBM/aspera-cli/refs/heads/main/llms.txt), located at the root of the gem and of the GitHub repository.
   It tells the AI what `ascli` does with IBM Aspera products, and how to discover commands, arguments and options (`config commands`, `help`, `config options`, `config documentation`).
   The same content is displayed by `ascli config skill`: an AI that can execute `ascli` can read it with no file to find.
@@ -327,9 +328,17 @@ There are three ways, the first one is the simplest:
   npx skills add IBM/aspera-cli -a bob -g
   ```
 
-- **The AI executes commands through MCP**: for an AI client without a shell, or an agent built with [Langflow](#langflow), start the [MCP server](#plugin-mcp-model-context-protocol-server) and register it in the AI client.
-  The AI discovers commands and their arguments by itself, and executes them.
-  By default, the server restricts what the AI can do (see [Security](#security)), and the AI never sees secrets.
+- **The AI executes commands through MCP**: start the [MCP server](#plugin-mcp-model-context-protocol-server) and register it in the AI client.
+  The AI discovers commands and their arguments by itself, and executes them with a single tool.
+  The server gives no feature that the shell does not give: use it in one of the following cases, else it only adds restrictions.
+  - **The AI cannot execute commands**: desktop and chat clients (for example, Claude Desktop), and agent platforms that take only tools (for example, [Langflow](#langflow)).
+    An AI client that runs in the cloud can only reach an HTTPS endpoint: use transport `http`, with `auth_token` or OAuth (see [MCP client configuration](#mcp-client-configuration)).
+    What matters is where the AI runs, not where the data is.
+  - **The AI must not hold the credentials**: in a shell, the AI has your rights, it can read your configuration file, and what it reads goes into the context of the model: to the provider of the model, and into the transcripts.
+    Aspera data also contains text written by others, for example the title and the note of a package from an external sender, or file names: an AI with a shell that reads such text can be instructed by it to execute any command (prompt injection).
+    Through MCP, with [security level](#security-level) `high` by default, the AI has a single tool and cannot execute code, secrets are hidden in the results before the model sees them, a secret of the configuration is sent only to a URL of the configuration, and the user enters a secret asked with `@secret:` on a web page (see [Security](#security) and [Secrets entered in a web page](#secrets-entered-in-a-web-page)).
+    This protects the credentials only if the AI has no other access to the system of the server, for example a shell.
+  - **Give AI access without giving out the credentials**: one server holds the credentials (for example, of a service account) and the rules (option `security`: level, `writable_paths`), and the AI clients of users or of bots connect to it with a token or OAuth.
 
 - **The AI generates commands that you execute** (chat assistant that cannot execute commands): it cannot read the documentation through `ascli`, so provide it as context, as described below.
 
@@ -7323,7 +7332,7 @@ Manifest `plugin.yaml` (schema `lib/aspera/plugin.schema.yaml`: no other field t
 | `keywords` | `[]` | Words found by `config plugins market search`, besides the name, title and description |
 | `replaces` | `[]` | Former names of the plugin (renamed, or moved from another market: `<MARKET>/<NAME>`): an installed plugin of such a name is shown as superseded |
 | `mcp` | none | Section added to the instructions of `mcp server` for the AI client, about the use of the plugin (e.g. development guides). `%{<POINT>}` is replaced by the list of the entries of the extension point `<POINT>`: the field `name` of each entry, with the title of its bundle, so the schema of an extension point used this way requires `name`. For a plugin installed from a market, only if the market is `trusted` |
-| `depends` | `[]` | Bundles that this one uses: `<NAME>`, `<MARKET>/<NAME>` (bundle of another market), or `{name: <NAME>, version: <REQUIREMENT>}`. If one is missing, unavailable, or of a version that does not meet the requirement, this bundle is unavailable |
+| `depends` | `[]` | Bundles that this one uses: `<NAME>`, `<MARKET>/<NAME>` (bundle of another market), or `{name: <NAME>, version: <REQUIREMENT>}` (not for a built-in plugin: it is released with `ascli`, it has no version, require the plugin API with `engine`). If one is missing, unavailable, or of a version that does not meet the requirement, this bundle is unavailable |
 | `gems` | `[]` | Optional gems required by the code, checked when the code is loaded: the error gives the command that installs them in the gem folder of `ascli` (see [Plugins](#plugins)) |
 | `commands` | `false` | `true`: `commands.rb` defines `Commands`, the top level command `<name>` |
 | `schemas` | `[]` | Schemas added to the registry: `key` (unique), `file`, `owned` (default `false`: schema of a vendor API, not used to check values), `source` (`url`, `version` of a downloaded schema, used by `rake tools:openapi`) |
@@ -12650,6 +12659,9 @@ trevents --once-only=yes --skip-types=office --log-level=info
 
 The `mcp` plugin starts a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that exposes `ascli` to AI assistants, LLM-based tools and agent builders such as [Langflow](#langflow).
 The server registers a single tool, `execute_ascli_command`, which executes any `ascli` command in-process and returns the result as text.
+
+Use it when the AI cannot execute commands, when the AI must not hold the credentials, or to give AI clients access without giving out the credentials (see [Leveraging AI Assistance](#leveraging-ai-assistance)).
+Otherwise, an AI that executes `ascli` in a shell has every feature, also for remote systems, and the server only adds restrictions.
 
 > [!IMPORTANT]
 > The `mcp` and `rack` gems are required, see section [Installing Optional Gems](#installing-optional-gems).
