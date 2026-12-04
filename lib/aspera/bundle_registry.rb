@@ -183,6 +183,21 @@ module Aspera
           "#{field}: #{e.message}"
         end
       end
+
+      # @param file     [String]  Manifest file
+      # @param name     [Symbol]  Name of the bundle: name of its folder
+      # @param validate [Boolean] `true`: validate with the schema (`manifest_errors`)
+      # @return [Array(Hash, String)] Manifest (empty if invalid) and why it is invalid (`nil` if valid)
+      def read_manifest(file, name, validate: true)
+        manifest = Yaml.safe_load(File.read(file))
+        return [{}, "invalid manifest #{file}: not a mapping"] unless manifest.is_a?(Hash)
+        errors = validate ? manifest_errors(manifest) : []
+        errors.push("name #{manifest['name']} is not the name of the folder #{name}") if errors.empty? && !manifest['name'].eql?(name.to_s)
+        return [manifest, nil] if errors.empty?
+        [{}, "invalid manifest #{file}: #{errors.join('; ')}"]
+      rescue Psych::Exception, AssertError, SystemCallError => e
+        [{}, "invalid manifest #{file}: #{e.message}"]
+      end
     end
 
     # @param builtin [Boolean] `true`: the folder of the bundles of the gem is a source
@@ -624,25 +639,10 @@ module Aspera
     # @return [Plugin] The bundle, with the reason if another user can change it (see `permission_reason`) or its manifest is invalid
     def read_bundle(name, folder, source)
       # Manifests of the gem are validated by a spec: `json_schemer` is not loaded on each start
-      manifest, error = read_manifest(File.join(folder, MANIFEST), name, validate: !source.folder.eql?(GEM_FOLDER))
+      manifest, error = self.class.read_manifest(File.join(folder, MANIFEST), name, validate: !source.folder.eql?(GEM_FOLDER))
       # Code of the bundle that another user can change is never loaded
       error = permission_reason(source, folder, recursive: true) || error
       Plugin.new(name: name, form: :bundle, path: folder, security: source.security, manifest: manifest, error: error)
-    end
-
-    # @param file     [String]  Manifest file
-    # @param name     [Symbol]  Name of the bundle: name of its folder
-    # @param validate [Boolean] `true`: validate with the schema
-    # @return [Array(Hash, String)] Manifest (empty if invalid) and why it is invalid (`nil` if valid)
-    def read_manifest(file, name, validate:)
-      manifest = Yaml.safe_load(File.read(file))
-      return [{}, "invalid manifest #{file}: not a mapping"] unless manifest.is_a?(Hash)
-      errors = validate ? self.class.manifest_errors(manifest) : []
-      errors.push("name #{manifest['name']} is not the name of the folder #{name}") if errors.empty? && !manifest['name'].eql?(name.to_s)
-      return [manifest, nil] if errors.empty?
-      [{}, "invalid manifest #{file}: #{errors.join('; ')}"]
-    rescue Psych::Exception, AssertError, SystemCallError => e
-      [{}, "invalid manifest #{file}: #{e.message}"]
     end
 
     # @param name  [Symbol]        Name of a registered plugin

@@ -109,11 +109,12 @@ module Aspera
       # Schemas of the framework, relative to `lib`: the other ones are added by the libraries that use them (`register`) and by bundles (manifest)
       LOCATIONS = {
         opts:     'aspera/cli/options.schema.yaml',
-        manifest: 'aspera/plugin.schema.yaml'
+        manifest: 'aspera/plugin.schema.yaml',
+        market:   'aspera/market.schema.yaml'
       }.freeze
 
       # Schemas owned by ascli: values are validated against them (vendor API schemas are validated by the API)
-      OWNED = %i[opts manifest].freeze
+      OWNED = %i[opts manifest market].freeze
 
       OPTIONS = 'opts'
       # Keys of the schemas of the domain library, added by their files (`register`)
@@ -126,6 +127,8 @@ module Aspera
       RESERVED = [TRANSFER_SPEC, SYNC_CONF, SYNC_ARGS, ASYNC_TABLES, ASCP_LOG].map(&:to_sym).freeze
       # Manifest `plugin.yaml` of a plugin bundle, see `BundleRegistry`
       MANIFEST = 'manifest'
+      # Index `market.yaml` of a market of plugins, see `Market`
+      MARKET = 'market'
       LOG_OPTIONS             = "#{OPTIONS}:components.schemas.LogOptions".freeze
       UI_OPTIONS              = "#{OPTIONS}:components.schemas.UiOptions".freeze
       SECURITY_OPTIONS        = "#{OPTIONS}:components.schemas.SecurityOptions".freeze

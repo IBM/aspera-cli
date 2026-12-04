@@ -1,0 +1,101 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://github.com/IBM/aspera-cli/tree/main/lib/aspera/market.schema.yaml
+title: Plugin market index
+description: >-
+  Index `market.yaml` of a market of plugins: a folder (a clone of a Git repository, a copy, an extracted pack) with bundles,
+  each in folder `<name>/` next to the index.
+  Hand-written part: `name`, `title`, `owner`, `families`. Generated part: `plugins`, from the manifests of the bundles.
+$comment: >-
+  Read by `Market`. Definitions shared with the manifest of a bundle (`plugin.yaml`) are references to schema `manifest`.
+  Checked besides the schema (`Market.index_errors`): names of plugins and families unique, families of plugins declared,
+  dependencies in the market or in another one (`<MARKET>/<NAME>`).
+type: object
+additionalProperties: false
+required:
+  - name
+  - title
+properties:
+  name:
+    description: Name of the market, used by the bundles of other markets in `depends` (`<MARKET>/<NAME>`).
+    allOf:
+      - $ref: "manifest:#/$defs/Name"
+  title:
+    description: Title of the market, for listings.
+    type: string
+    minLength: 1
+  owner:
+    description: Person or organization that maintains the market.
+    type: string
+    minLength: 1
+  families:
+    description: Families of plugins, installed together. A plugin declares the families it belongs to in its manifest (`families`).
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - title
+      properties:
+        name:
+          $ref: "manifest:#/$defs/Name"
+        title:
+          description: Title of the family, for listings.
+          type: string
+          minLength: 1
+        description:
+          description: One line about the family.
+          type: string
+          minLength: 1
+    default: []
+  plugins:
+    description: Plugins of the market, generated from the manifests of the bundles (never written by hand), by name.
+    type: array
+    items:
+      $ref: "#/$defs/Plugin"
+    default: []
+$defs:
+  Plugin:
+    description: 'Fields of the manifest of a bundle: the bundle is folder `<name>/` next to the index.'
+    type: object
+    additionalProperties: false
+    required:
+      - name
+      - title
+      - version
+      - engine
+    properties:
+      name:
+        $ref: "manifest:#/$defs/Name"
+      title:
+        $ref: "manifest:#/properties/title"
+      version:
+        $ref: "manifest:#/properties/version"
+      engine:
+        $ref: "manifest:#/properties/engine"
+      description:
+        $ref: "manifest:#/properties/description"
+      families:
+        type: array
+        uniqueItems: true
+        items:
+          $ref: "manifest:#/$defs/Name"
+      depends:
+        type: array
+        uniqueItems: true
+        items:
+          oneOf:
+            - $ref: "manifest:#/$defs/DependencyName"
+            - type: object
+              additionalProperties: false
+              required:
+                - name
+                - version
+              properties:
+                name:
+                  $ref: "manifest:#/$defs/DependencyName"
+                version:
+                  type: string
+                  minLength: 1
+      gems:
+        $ref: "manifest:#/properties/gems"

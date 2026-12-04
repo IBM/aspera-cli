@@ -33,7 +33,7 @@ RSpec.describe(Aspera::Schema::Registry) do
 
   describe '.register' do
     it 'gives the schemas of the domain library, added by the files that read them, and only the framework in LOCATIONS' do
-      expect(described_class::LOCATIONS.keys).to(eq(%i[opts manifest]))
+      expect(described_class::LOCATIONS.keys).to(eq(%i[opts manifest market]))
       expect(described_class.registered(:spec)[:file]).to(end_with('/aspera/transfer/spec.schema.yaml'))
       expect(described_class.known?(:spec)).to(be(true))
       expect(described_class.owned?(described_class::TRANSFER_SPEC)).to(be(true))
