@@ -10,6 +10,8 @@ require_relative 'security'
 require_relative '../assert'
 require_relative '../bundle_registry'
 require_relative '../log'
+require_relative '../gem_folder'
+require_relative '../market/installer'
 require_relative '../market/source'
 
 module Aspera
@@ -95,6 +97,31 @@ module Aspera
           end.map { |plugin| browse_row(name, plugin) }
         end
         Result::ObjectList.new(rows, fields: %w[market plugin version title description compatible installed])
+      end
+
+      # Install a plugin of a market and its dependencies in a plugin folder (with option `dry_run`: only the plan)
+      def action_plugins_install(plugin:, folder: nil, **)
+        folder = File.expand_path(folder || home_plugins_folder)
+        Log.log.warn { "Folder #{folder} is not in option plugin.folder: its plugins are not used" } unless plugin_folders.any? { |configured| File.expand_path(configured).eql?(folder) }
+        declarations = declared_markets
+        raise BadArgument, 'No market declared: option plugin, key market' if declarations.empty?
+        sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+        begin
+          factory = Plugins::Factory.instance
+          reserved = (factory.registry.names.map { |name| factory.registry[name] } + factory.registry.replaced).select { |item| factory.builtin?(item) }.map(&:name).uniq
+          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: factory.registry, reserved: reserved)
+          steps = installer.plan(plugin)
+          steps = installer.install(steps) unless options.get_option(:dry_run)
+          missing = installer.missing_gems(steps)
+          Log.log.warn { "Plugins need gems: #{missing.join(', ')}: execute: #{GemFolder.install_command(missing)}" } unless missing.empty?
+          Result::ObjectList.new(steps.map(&:to_h), fields: %w[name market version action folder])
+        rescue ParameterError, Cli::Error
+          raise
+        rescue Aspera::Error => e
+          raise Cli::Error, e.message
+        ensure
+          sources.each_value(&:cleanup)
+        end
       end
 
       # Families of one market, or of all declared markets, with their plugins

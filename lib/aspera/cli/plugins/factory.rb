@@ -6,6 +6,7 @@
 require_relative '../../assert'
 require_relative '../../log'
 require_relative '../../bundle_registry'
+require_relative '../../market/receipt'
 require_relative '../error'
 require_relative '../security'
 require_relative '../../string_ext'
@@ -60,10 +61,17 @@ module Aspera
         def replaced_plugins = @registry.replaced
 
         # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
-        # @return [String] `builtin` if in the gem, `local` if in a plugin folder
+        # @return [String] `builtin` if in the gem, the market of its receipt if installed from a market, else `local` (a plugin folder)
         def source_of(plugin)
+          return SOURCE_BUILTIN if builtin?(plugin)
+          (plugin.bundle? ? Market::Receipt.read(plugin.path)&.fetch('market', nil) : nil) || SOURCE_LOCAL
+        end
+
+        # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
+        # @return [Boolean] `true` for a plugin of the gem
+        def builtin?(plugin)
           folder = File.dirname(plugin.path)
-          [BundleRegistry::GEM_FOLDER, GEM_SINGLE_FILES_FOLDER].any? { |gem_folder| File.identical?(folder, gem_folder) } ? SOURCE_BUILTIN : SOURCE_LOCAL
+          [BundleRegistry::GEM_FOLDER, GEM_SINGLE_FILES_FOLDER].any? { |gem_folder| File.identical?(folder, gem_folder) }
         end
 
         # @param name [Symbol] Name of a registered plugin
@@ -75,7 +83,8 @@ module Aspera
         # Description of a registered plugin, for introspection (data only: no code of the plugin is loaded).
         # @param name [Symbol] Name of a registered plugin
         # @return [Hash] `plugin`, `title`, `source` (`builtin` or `local`), `form`, `path`, `security`, `status`, `commands`, then for a bundle:
-        #   `version`, `engine`, `description`, `families`, `keywords`, `agents`, `schemas`, `mounts`, `services`, `extension_points`, `depends`, `gems`, `missing_gems`
+        #   `version`, `engine`, `description`, `families`, `keywords`, `agents`, `schemas`, `mounts`, `services`, `extension_points`, `depends`, `gems`, `missing_gems`,
+        #   and for a bundle installed from a market: `market`, `url`, `commit`, `installed`
         # @raise [NoSuchElement] If no plugin has this name
         def describe(name)
           plugin = @registry[name]
@@ -105,7 +114,15 @@ module Aspera
             depends:          plugin.depends,
             gems:             plugin.gems,
             missing_gems:     @registry.missing_gems(name)
-          )
+          ).merge(installation(plugin))
+        end
+
+        # @param plugin [BundleRegistry::Plugin] Registered bundle
+        # @return [Hash] For a bundle installed from a market (receipt): `market`, `url`, `commit`, `installed` (date); else empty
+        def installation(plugin)
+          receipt = Market::Receipt.read(plugin.path)
+          return {} if receipt.nil?
+          {market: receipt['market'], url: receipt['url'], commit: receipt['commit'], installed: receipt['installed']}
         end
 
         # add a folder to the list of folders to look for plugins

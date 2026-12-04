@@ -1,0 +1,252 @@
+# frozen_string_literal: true
+
+# SPDX-FileCopyrightText: IBM Corp.
+# SPDX-License-Identifier: Apache-2.0
+
+require_relative '../market'
+require_relative 'github'
+require_relative 'receipt'
+require_relative '../assert'
+require_relative '../bundle_registry'
+require_relative '../cli/info'
+require_relative '../log'
+require 'fileutils'
+require 'securerandom'
+require 'time'
+
+module Aspera
+  module Market
+    # Installation of plugins of markets in a plugin folder.
+    # `plan` resolves a plugin and its dependencies (dependencies first): a dependency is in the same market, or in the market it names (`<MARKET>/<NAME>`);
+    # a dependency already registered in a version that meets the requirement is kept.
+    # Refused: a plugin not compatible with the plugin API of the engine, the name of a plugin of the gem, a plugin of the same name in another plugin folder,
+    # a bundle (or single file) of the same name without receipt (it belongs to the user), or installed from another market.
+    # `install` copies each bundle (no hidden file, no link) to a temporary folder of the plugin folder, writes its receipt, then renames it into place:
+    # never a half-installed bundle. The plugin folder is locked during the installation: a second installation waits.
+    class Installer
+      # A plugin to install, or kept
+      # @!attribute name    [String] Name of the plugin
+      # @!attribute market  [String, nil] Name of the declaration of its market, `nil` for a plugin kept that is not from a market
+      # @!attribute version [String, nil] Version
+      # @!attribute action  [Symbol] `:install`, `:replace` (another version installed from the same market), `:keep`
+      # @!attribute folder  [String] Plugin folder of the plugin
+      Step = Data.define(:name, :market, :version, :action, :folder)
+
+      # Lock file of a plugin folder during an installation
+      LOCK_FILE = '.install.lock'
+
+      # @param markets      [Hash{String => Object}] Sources of the declared markets (`Market.source`), by name of declaration
+      # @param folder       [String]                 Plugin folder where plugins are installed
+      # @param registry     [BundleRegistry]         Registered plugins: of the plugin folders and of the gem
+      # @param reserved     [Array<Symbol>]          Names of the plugins of the gem
+      # @param declarations [Hash{String => Hash}]   Declarations of the markets (`url`, `ref`), for the receipts
+      def initialize(markets:, folder:, registry:, reserved:, declarations: {})
+        @markets = markets
+        @folder = File.expand_path(folder)
+        @registry = registry
+        @reserved = reserved.map(&:to_s)
+        @declarations = declarations
+        @indexes = {}
+      end
+
+      # @param plugin [String] `<MARKET>/<PLUGIN>`, or `<PLUGIN>` if a single market has it
+      # @return [Array<Step>] The plugin and its dependencies, dependencies first
+      # @raise [Error] If the plugin, or a dependency, cannot be installed
+      def plan(plugin)
+        market, name = locate(plugin)
+        steps = []
+        resolve(market, name, nil, steps, [])
+        steps
+      end
+
+      # Install the plugins of a plan, the plugin folder locked: the action of each plugin is checked again once the lock is held
+      # (e.g. installed by another installation in the meantime: kept)
+      # @param steps [Array<Step>] Plan
+      # @return [Array<Step>] Plan, with the actions done
+      # @raise [Error] If a plugin cannot be installed: the plugins before it are installed
+      def install(steps)
+        FileUtils.mkdir_p(@folder, mode: 0o755)
+        lock do
+          steps.map do |step|
+            next step if step.action.eql?(:keep)
+            step = step.with(action: action(step.market, step.name, entry(step.market, step.name)))
+            install_bundle(step) unless step.action.eql?(:keep)
+            step
+          end
+        end
+      end
+
+      # @param steps [Array<Step>] Plan
+      # @return [Array<String>] Gems of the plugins of the plan that are not installed
+      def missing_gems(steps)
+        steps.reject { |step| step.action.eql?(:keep) }.flat_map { |step| entry(step.market, step.name).fetch('gems', []) }.uniq
+          .select { |gem| Gem::Specification.find_all_by_name(gem).empty? }
+      end
+
+      private
+
+      # @param market [String] Name of a declared market
+      # @return [Hash] Index of the market, read once
+      def index(market) = @indexes[market] ||= @markets.fetch(market).index
+
+      # @param market [String] Name of a declared market
+      # @param name   [String] Name of a plugin
+      # @return [Hash] Entry of the plugin in the index of the market
+      # @raise [Error] If the market has no such plugin
+      def entry(market, name)
+        found = index(market).fetch('plugins', []).find { |plugin| plugin['name'].eql?(name) }
+        raise Error, "market #{market} has no plugin #{name}" if found.nil?
+        found
+      end
+
+      # @param plugin [String] `<MARKET>/<PLUGIN>` or `<PLUGIN>`
+      # @return [Array(String, String)] Name of the declared market, and of the plugin
+      def locate(plugin)
+        label, name = plugin.split(BundleRegistry::MARKET_SEPARATOR, 2)
+        return [market_named(label), name] unless name.nil?
+        name = label
+        found = @markets.keys.select { |market| index(market).fetch('plugins', []).any? { |item| item['name'].eql?(name) } }
+        raise Error, "no market has plugin #{name}" if found.empty?
+        raise Error, "plugin #{name} is in several markets: #{found.join(', ')}: use <MARKET>/#{name}" if found.length > 1
+        [found.first, name]
+      end
+
+      # @param label [String] Name of a market: of its declaration, or of its index (`name` of `market.yaml`, used in `depends` of other markets)
+      # @return [String] Name of the declaration
+      # @raise [Error] If no declared market has this name
+      def market_named(label)
+        return label if @markets.key?(label)
+        found = @markets.keys.find { |market| index(market)['name'].eql?(label) }
+        raise Error, "market #{label} is not declared: declared: #{@markets.keys.join(', ')}" if found.nil?
+        found
+      end
+
+      # Add a plugin and its dependencies to the plan
+      # @param market      [String]        Name of the declared market of the plugin
+      # @param name        [String]        Name of the plugin
+      # @param requirement [String, nil]   Version required by a plugin that depends on it
+      # @param steps       [Array<Step>]   Plan, completed
+      # @param chain       [Array<String>] Plugins that depend on it, to detect a cycle
+      def resolve(market, name, requirement, steps, chain)
+        return if steps.any? { |step| step.name.eql?(name) }
+        raise Error, "dependency cycle: #{(chain + [name]).join(' → ')}" if chain.include?(name)
+        found = entry(market, name)
+        raise Error, "#{chain.last} requires #{name} #{requirement}, market #{market} has #{found['version']}" unless requirement.nil? || satisfied?(requirement, found['version'])
+        engine = Cli::Info::PLUGIN_API_VERSION
+        raise Error, "plugin #{name} #{found['version']} requires plugin API #{found['engine']}, engine provides #{engine}" unless satisfied?(found['engine'], engine)
+        action = action(market, name, found)
+        found.fetch('depends', []).each do |dependency|
+          dependency = {'name' => dependency} if dependency.is_a?(String)
+          *label, dependency_name = dependency['name'].split(BundleRegistry::MARKET_SEPARATOR)
+          next if steps.any? { |step| step.name.eql?(dependency_name) }
+          kept = kept(dependency_name, dependency['version'])
+          next steps.push(kept) unless kept.nil?
+          resolve(label.empty? ? market : market_named(label.first), dependency_name, dependency['version'], steps, chain + [name])
+        end
+        steps.push(Step.new(name: name, market: market, version: found['version'], action: action, folder: @folder))
+      end
+
+      # @param name        [String]      Name of a dependency
+      # @param requirement [String, nil] Version required
+      # @return [Step, nil] The dependency kept: registered (any plugin folder, or the gem) in a version that meets the requirement; `nil` if not
+      def kept(name, requirement)
+        plugin = @registry[name.to_sym]
+        return if plugin.nil?
+        return unless requirement.nil? || (!plugin.version.nil? && satisfied?(requirement, plugin.version))
+        receipt = plugin.bundle? ? Receipt.read(plugin.path) : nil
+        Step.new(name: name, market: receipt&.fetch('market', nil), version: plugin.version, action: :keep, folder: File.dirname(plugin.path))
+      end
+
+      # @param market [String] Name of the declared market
+      # @param name   [String] Name of the plugin
+      # @param found  [Hash]   Entry of the plugin in the index
+      # @return [Symbol] `:install`, `:replace` or `:keep`
+      # @raise [Error] If the name is refused
+      def action(market, name, found)
+        raise Error, "#{name} is the name of a built-in plugin" if @reserved.include?(name)
+        registered = @registry[name.to_sym]
+        raise Error, "plugin #{name} exists in #{File.dirname(registered.path)}: not installed in #{@folder}" if !registered.nil? && !same_folder?(File.dirname(registered.path), @folder)
+        target = File.join(@folder, name)
+        raise Error, "#{target}#{BundleRegistry::RB_EXT} exists: not changed" if File.exist?("#{target}#{BundleRegistry::RB_EXT}")
+        return :install unless File.exist?(target)
+        receipt = Receipt.read(target)
+        raise Error, "#{target} exists, not installed from a market: not changed" if receipt.nil?
+        raise Error, "#{target} is installed from market #{receipt['market']}, not from #{market}: not changed" unless receipt['market'].eql?(market)
+        receipt['version'].eql?(found['version']) ? :keep : :replace
+      end
+
+      # @param requirement [String] Requirement, conditions separated by commas, e.g. `~> 1.0`
+      # @param version     [String] Version
+      # @return [Boolean] `true` if the version meets the requirement
+      def satisfied?(requirement, version) = BundleRegistry.requirement(requirement).satisfied_by?(Gem::Version.new(version))
+
+      # @return [Boolean] `true` if both paths are the same folder
+      def same_folder?(one, other) = File.expand_path(one).eql?(File.expand_path(other)) || (File.exist?(one) && File.exist?(other) && File.identical?(one, other))
+
+      # Hold the lock of the plugin folder during the block: another installation in the same folder waits
+      def lock
+        File.open(File.join(@folder, LOCK_FILE), File::RDWR | File::CREAT, 0o644) do |file|
+          file.flock(File::LOCK_EX)
+          yield
+        end
+      end
+
+      # Copy the bundle from its market to a temporary folder of the plugin folder, write its receipt, then rename it into place
+      # @param step [Step] Plugin to install or replace
+      def install_bundle(step)
+        source = @markets.fetch(step.market)
+        bundle = File.join(source.extracted.folder, step.name)
+        raise Error, "market #{step.market}: no folder #{step.name}" unless File.directory?(bundle)
+        temp = File.join(@folder, ".#{step.name}.installing-#{SecureRandom.hex(4)}")
+        copy_bundle(bundle, temp)
+        Receipt.write(temp, receipt(step, source, temp))
+        target = File.join(@folder, step.name)
+        if step.action.eql?(:replace)
+          old = File.join(@folder, ".#{step.name}.old-#{SecureRandom.hex(4)}")
+          File.rename(target, old)
+          File.rename(temp, target)
+          FileUtils.rm_rf(old)
+        else
+          File.rename(temp, target)
+        end
+        Log.log.debug { "Installed #{step.name} #{step.version} from market #{step.market} in #{target}" }
+      ensure
+        FileUtils.rm_rf(temp) if !temp.nil? && File.exist?(temp)
+      end
+
+      # Copy the files and folders of a bundle: hidden ones are not copied (e.g. a receipt), links are refused
+      # @param from [String] Folder of the bundle in the market
+      # @param to   [String] New folder
+      def copy_bundle(from, to)
+        Dir.mkdir(to, 0o755)
+        Dir.glob('**/*', File::FNM_DOTMATCH, base: from).sort.each do |path|
+          next if path.split('/').any? { |segment| segment.start_with?('.') }
+          source = File.join(from, path)
+          raise Error, "#{source}: symbolic link, not installed" if File.symlink?(source)
+          if File.directory?(source)
+            Dir.mkdir(File.join(to, path), 0o755)
+          else
+            File.open(File.join(to, path), File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o644) { |file| File.open(source, 'rb') { |input| IO.copy_stream(input, file) } }
+          end
+        end
+      end
+
+      # @param step   [Step]   Plugin installed
+      # @param source [Object] Source of its market
+      # @param bundle [String] Folder of the new bundle
+      # @return [Hash] Receipt of the bundle
+      def receipt(step, source, bundle)
+        declaration = @declarations.fetch(step.market, {})
+        {
+          'market'    => step.market,
+          'url'       => declaration['url'],
+          'ref'       => declaration['ref'],
+          'commit'    => source.is_a?(Github) ? source.commit : nil,
+          'version'   => step.version,
+          'installed' => Time.now.utc.iso8601,
+          'files'     => Receipt.checksums(bundle)
+        }.compact
+      end
+    end
+  end
+end

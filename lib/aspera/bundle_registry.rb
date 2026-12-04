@@ -621,6 +621,8 @@ module Aspera
       singles = {}
       bundles = {}
       Dir.children(source.folder).sort.each do |child|
+        # Hidden: e.g. a bundle being installed, a lock
+        next if child.start_with?('.')
         path = File.join(source.folder, child)
         if child.end_with?(RB_EXT)
           name = File.basename(child, RB_EXT).to_sym

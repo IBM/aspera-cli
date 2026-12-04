@@ -375,6 +375,11 @@ module Aspera
                 {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
               ]
           end
+          command :install, description: 'Install a plugin of a market, and its dependencies (option dry_run: only show them)', security: :low,
+            arguments: [
+              {name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'},
+              {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
+            ]
           commands_under :family, description: 'Families of plugins of the markets' do
             command :list, description: 'List the families of a market, or of all declared markets, with their plugins',
               arguments: [{name: :market, mandatory: false, default: nil}]
@@ -443,16 +448,23 @@ module Aspera
         # Called once options are final, before plugins are looked up: the last folder has priority.
         # @return [nil]
         def add_plugin_lookup_folders
-          home_plugins = File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME)
-          # A single folder may be given as a String
-          folders = Array((options.get_option(:plugin) || {}).transform_keys(&:to_s).fetch(PLUGIN_FOLDER_KEY, [SpecialValues::DEF]))
+          home_plugins = home_plugins_folder
           # Before 4.30, this folder was always used: plugins there would silently stop working
-          unused_home = !folders.include?(SpecialValues::DEF) && Dir.glob(["*#{Environment::RB_EXT}", "*/#{BundleRegistry::MANIFEST}"], base: home_plugins).any?
+          unused_home = !plugin_folders.include?(home_plugins) && Dir.glob(["*#{Environment::RB_EXT}", "*/#{BundleRegistry::MANIFEST}"], base: home_plugins).any?
           Log.log.warn { "Plugins of #{home_plugins} are not used: add #{SpecialValues::DEF} to option plugin.folder" } if unused_home
-          folders.each { |f| Plugins::Factory.instance.add_lookup_folder(f.eql?(SpecialValues::DEF) ? home_plugins : f, security: :low) }
+          plugin_folders.each { |f| Plugins::Factory.instance.add_lookup_folder(f, security: :low) }
           # Gems of the plugins: code, as the plugins of these folders
           GemFolder.add(context.main_folder) if Security.instance.allowed?(:low)
           nil
+        end
+
+        # @return [String] Folder `plugins` of the configuration folder (`DEF` of option `plugin.folder`)
+        def home_plugins_folder = File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME)
+
+        # @return [Array<String>] Folders of option `plugin.folder` (a single folder may be given as a String), `DEF` replaced by `home_plugins_folder`
+        def plugin_folders
+          folders = Array((options.get_option(:plugin) || {}).transform_keys(&:to_s).fetch(PLUGIN_FOLDER_KEY, [SpecialValues::DEF]))
+          folders.map { |folder| folder.eql?(SpecialValues::DEF) ? home_plugins_folder : folder }
         end
 
         # `on_set` callback of the deprecated option `plugin_folder`: its value is the key `folder` of option `plugin`,
@@ -603,7 +615,7 @@ module Aspera
           plugin_name = name.downcase
           # The name is inserted in Ruby code and in file names
           Aspera.assert(plugin_name.match?(/\A[a-z][a-z0-9_]*\z/), type: BadArgument) { "plugin name must be lowercase letters, digits and underscores: #{name}" }
-          bundle_folder = File.join(folder || File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME), plugin_name)
+          bundle_folder = File.join(folder || home_plugins_folder, plugin_name)
           raise BadArgument, "Already exists: #{bundle_folder}" if File.exist?(bundle_folder)
           files = PluginSkeleton.files(plugin_name)
           files.each do |path, content|
