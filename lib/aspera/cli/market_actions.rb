@@ -13,6 +13,7 @@ require_relative '../bundle_registry'
 require_relative '../log'
 require_relative '../gem_folder'
 require_relative '../market/installer'
+require_relative '../market/pack'
 require_relative '../market/source'
 require 'fileutils'
 
@@ -111,6 +112,32 @@ module Aspera
         install_plan(folder) { |installer| installer.family_plan(family) }
       end
 
+      # Pack for a host without access to the markets (air gap): plugins, families, and their dependencies, from the declared markets.
+      # Items: `<PLUGIN>` or `<MARKET>/<PLUGIN>`, `family:<FAMILY>` (or `family:<MARKET>/<FAMILY>`), `engine:<VERSION>` (plugin API of the target host, default: this one)
+      def action_plugins_market_pack(file:, items:, **)
+        engine = Info::PLUGIN_API_VERSION
+        plugins = []
+        families = []
+        items.each do |item|
+          case item
+          when /\Aengine:(.+)\z/ then engine = Regexp.last_match(1)
+          when /\Afamily:(.+)\z/ then families.push(Regexp.last_match(1))
+          else plugins.push(item)
+          end
+        end
+        raise BadArgument, "engine:#{engine}: not a version" unless Gem::Version.correct?(engine)
+        raise BadArgument, 'Nothing to pack: give plugins, or families with family:<FAMILY>' if plugins.empty? && families.empty?
+        with_markets do |sources, declarations|
+          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: nil, registry: nil, reserved: reserved_plugins, engine: engine)
+          steps = []
+          (plugins.map { |plugin| installer.plan(plugin) } + families.map { |family| installer.family_plan(family) }).flatten.each do |step|
+            steps.push(step) unless steps.any? { |other| other.name.eql?(step.name) && other.market.eql?(step.market) }
+          end
+          sha256 = Market::Pack.write(file, steps: steps, installer: installer, markets: sources)
+          Result::SingleObject.new({'file' => file, 'sha256' => sha256, 'engine' => engine, 'plugins' => steps.map { |step| "#{step.market}/#{step.name} #{step.version}" }})
+        end
+      end
+
       # Remove a plugin installed from a market (bundle with a receipt), not needed by another plugin.
       # What it leaves is listed, not removed: its default preset, its options in presets, the references to the vault in them, its entries in the cache.
       def action_plugins_uninstall(plugin:, **)
@@ -167,18 +194,27 @@ module Aspera
       def install_plan(folder)
         folder = File.expand_path(folder || home_plugins_folder)
         Log.log.warn { "Folder #{folder} is not in option plugin.folder: its plugins are not used" } unless plugin_folders.any? { |configured| File.expand_path(configured).eql?(folder) }
-        declarations = declared_markets
-        raise BadArgument, 'No market declared: option plugin, key market' if declarations.empty?
-        sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
-        begin
-          factory = Plugins::Factory.instance
-          reserved = (factory.registry.names.map { |name| factory.registry[name] } + factory.registry.replaced).select { |item| factory.builtin?(item) }.map(&:name).uniq
-          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: factory.registry, reserved: reserved)
+        with_markets do |sources, declarations|
+          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: Plugins::Factory.instance.registry, reserved: reserved_plugins)
           steps = yield(installer)
           steps = installer.install(steps) unless options.get_option(:dry_run)
           missing = installer.missing_gems(steps)
           Log.log.warn { "Plugins need gems: #{missing.join(', ')}: execute: #{GemFolder.install_command(missing)}" } unless missing.empty?
           Result::ObjectList.new(steps.map(&:to_h), fields: %w[name market version action folder])
+        end
+      end
+
+      # Sources of the declared markets, cleaned up after the block; errors of the markets are errors of the command
+      # @yieldparam sources      [Hash{String => Object}] Sources, by name of declaration
+      # @yieldparam declarations [Hash{String => Hash}]   Declarations, by name
+      # @return [Object] Result of the block
+      # @raise [BadArgument] If no market is declared
+      def with_markets
+        declarations = declared_markets
+        raise BadArgument, 'No market declared: option plugin, key market' if declarations.empty?
+        sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+        begin
+          yield(sources, declarations)
         rescue ParameterError, Cli::Error
           raise
         rescue Aspera::Error => e
@@ -186,6 +222,12 @@ module Aspera
         ensure
           sources.each_value(&:cleanup)
         end
+      end
+
+      # @return [Array<Symbol>] Names of the plugins of the gem, used or replaced: refused for an installation
+      def reserved_plugins
+        factory = Plugins::Factory.instance
+        (factory.registry.names.map { |name| factory.registry[name] } + factory.registry.replaced).select { |item| factory.builtin?(item) }.map(&:name).uniq
       end
 
       # @param plugin [BundleRegistry::Plugin] Registered plugin

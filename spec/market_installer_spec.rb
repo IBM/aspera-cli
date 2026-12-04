@@ -8,6 +8,7 @@
 
 require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/market/installer'
+require_relative '../lib/aspera/market/pack'
 require_relative '../lib/aspera/market/source'
 require_relative '../lib/aspera/cli/test_kit'
 require 'base64'
@@ -173,6 +174,41 @@ module Aspera
         expect { installer.family_plan('nothing') }.to(raise_error(Error, 'no market has family nothing'))
         expect { installer.family_plan('other/teamwork') }.to(raise_error(Error, 'market other has no family teamwork'))
         expect { installer.family_plan('empty') }.to(raise_error(Error, 'family empty of market public has no plugin'))
+      end
+    end
+
+    describe "pack (#{Market::Pack})" do
+      let(:pack) { File.join(other_folder, 'pack.tgz') }
+
+      # @return [Market::Installer] Installer for another host (pack): no folder, no registry
+      def packer(engine = Cli::Info::PLUGIN_API_VERSION) = Market::Installer.new(markets: markets, folder: nil, registry: nil, reserved: %i[node], engine: engine)
+
+      it 'packs plugins of several markets with their dependencies, a market itself, from which they are installed' do
+        planner = packer
+        steps = planner.plan('other/video')
+        sha256 = Market::Pack.write(pack, steps: steps, installer: planner, markets: markets)
+        expect(sha256).to(eq(Digest::SHA256.file(pack).hexdigest))
+        archive = Market::Archive.new(pack, sha256: sha256)
+        index = archive.index
+        expect(index.slice('name', 'title')).to(eq({'name' => 'public', 'title' => 'Pack of Market public, Market other'}))
+        expect(index['plugins'].map { |plugin| plugin['name'] }).to(eq(%w[lib video]))
+        expect(index['plugins'].last['depends']).to(eq([{'name' => 'lib', 'version' => '~> 1.0'}]))
+        extracted = archive.extracted.folder
+        sums = File.read(File.join(extracted, Market::Pack::SUMS)).lines.to_h { |line| line.chomp.split('  ', 2).reverse }
+        expect(sums.keys).to(eq(['lib/commands.rb', 'lib/plugin.yaml', 'market.yaml', 'video/commands.rb', 'video/plugin.yaml']))
+        sums.each { |path, sum| expect(Digest::SHA256.file(File.join(extracted, path)).hexdigest).to(eq(sum)) }
+        declarations['offline'] = {'url' => pack}
+        offline = installer({'offline' => archive})
+        expect(summary(offline.install(offline.plan('video')))).to(eq([['lib', 'offline', '1.0.0', :install], ['video', 'offline', '1.0.0', :install]]))
+        expect(Market::Receipt.read(File.join(target, 'video'))['url']).to(eq(pack))
+      ensure
+        archive&.cleanup
+      end
+
+      it 'includes the dependencies registered on this host, and refuses a plugin not compatible with the plugin API of the target' do
+        installer.install(installer.plan('public/lib'))
+        expect(summary(packer.plan('public/chat')).map(&:last)).to(eq(%i[install install]))
+        expect { packer('0.9').plan('public/chat') }.to(raise_error(Error, 'plugin chat 1.2.0 requires plugin API ~> 1.0, engine provides 0.9'))
       end
     end
 

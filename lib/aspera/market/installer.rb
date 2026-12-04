@@ -48,17 +48,33 @@ module Aspera
       end
 
       # @param markets      [Hash{String => Object}] Sources of the declared markets (`Market.source`), by name of declaration
-      # @param folder       [String]                 Plugin folder where plugins are installed
-      # @param registry     [BundleRegistry]         Registered plugins: of the plugin folders and of the gem
+      # @param folder       [String, nil]            Plugin folder where plugins are installed; `nil` for a plan of another host (pack): nothing is kept, no folder is checked
+      # @param registry     [BundleRegistry, nil]    Registered plugins: of the plugin folders and of the gem; `nil` with `folder` `nil`
       # @param reserved     [Array<Symbol>]          Names of the plugins of the gem
       # @param declarations [Hash{String => Hash}]   Declarations of the markets (`url`, `ref`), for the receipts
-      def initialize(markets:, folder:, registry:, reserved:, declarations: {})
+      # @param engine       [String]                 Version of the plugin API of the engine that loads the plugins (of another host for a pack)
+      def initialize(markets:, folder:, registry:, reserved:, declarations: {}, engine: Cli::Info::PLUGIN_API_VERSION)
         @markets = markets
-        @folder = File.expand_path(folder)
+        @folder = folder.nil? ? nil : File.expand_path(folder)
         @registry = registry
         @reserved = reserved.map(&:to_s)
         @declarations = declarations
+        @engine = engine
         @indexes = {}
+      end
+
+      # @param market [String] Name of a declared market
+      # @return [Hash] Index of the market, read once
+      def index(market) = @indexes[market] ||= @markets.fetch(market).index
+
+      # @param market [String] Name of a declared market
+      # @param name   [String] Name of a plugin
+      # @return [Hash] Entry of the plugin in the index of the market
+      # @raise [Error] If the market has no such plugin
+      def entry(market, name)
+        found = index(market).fetch('plugins', []).find { |plugin| plugin['name'].eql?(name) }
+        raise Error, "market #{market} has no plugin #{name}" if found.nil?
+        found
       end
 
       # @param plugin [String] `<MARKET>/<PLUGIN>`, or `<PLUGIN>` if a single market has it
@@ -120,20 +136,6 @@ module Aspera
 
       private
 
-      # @param market [String] Name of a declared market
-      # @return [Hash] Index of the market, read once
-      def index(market) = @indexes[market] ||= @markets.fetch(market).index
-
-      # @param market [String] Name of a declared market
-      # @param name   [String] Name of a plugin
-      # @return [Hash] Entry of the plugin in the index of the market
-      # @raise [Error] If the market has no such plugin
-      def entry(market, name)
-        found = index(market).fetch('plugins', []).find { |plugin| plugin['name'].eql?(name) }
-        raise Error, "market #{market} has no plugin #{name}" if found.nil?
-        found
-      end
-
       # @param plugin [String] `<MARKET>/<PLUGIN>` or `<PLUGIN>`
       # @return [Array(String, String)] Name of the declared market, and of the plugin
       def locate(plugin)
@@ -167,7 +169,7 @@ module Aspera
         raise Error, "dependency cycle: #{(chain + [name]).join(' → ')}" if chain.include?(name)
         found = entry(market, name)
         raise Error, "#{chain.last} requires #{name} #{requirement}, market #{market} has #{found['version']}" unless requirement.nil? || satisfied?(requirement, found['version'])
-        engine = Cli::Info::PLUGIN_API_VERSION
+        engine = @engine
         raise Error, "plugin #{name} #{found['version']} requires plugin API #{found['engine']}, engine provides #{engine}" unless satisfied?(found['engine'], engine)
         action = action(market, name, found)
         found.fetch('depends', []).each do |dependency|
@@ -185,6 +187,7 @@ module Aspera
       # @param requirement [String, nil] Version required
       # @return [Step, nil] The dependency kept: registered (any plugin folder, or the gem) in a version that meets the requirement; `nil` if not
       def kept(name, requirement)
+        return if @registry.nil?
         plugin = @registry[name.to_sym]
         return if plugin.nil?
         return unless requirement.nil? || (!plugin.version.nil? && satisfied?(requirement, plugin.version))
@@ -199,6 +202,7 @@ module Aspera
       # @raise [Error] If the name is refused
       def action(market, name, found)
         raise Error, "#{name} is the name of a built-in plugin" if @reserved.include?(name)
+        return :install if @folder.nil?
         registered = @registry[name.to_sym]
         raise Error, "plugin #{name} exists in #{File.dirname(registered.path)}: not installed in #{@folder}" if !registered.nil? && !same_folder?(File.dirname(registered.path), @folder)
         target = File.join(@folder, name)

@@ -10,6 +10,7 @@ require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/cli/info'
 require_relative '../lib/aspera/cli/version'
 require_relative '../lib/aspera/market/folder'
+require 'digest'
 require 'fileutils'
 require 'json'
 require 'open3'
@@ -144,6 +145,22 @@ module Aspera
         output, = ascli('config', 'plugins', 'uninstall', 'spec_bundle_lib')
         expect(JSON.parse(output)['left']).to(eq([]))
       end
+    end
+
+    it 'writes a pack, from which plugins are installed on a host without access to the market' do
+      pack = File.join(root, 'pack.tgz')
+      output, error, status = ascli('config', 'plugins', 'market', 'pack', pack, 'spec_bundle_chat')
+      expect(status).to(eq(0), error)
+      result = JSON.parse(output)
+      expect(result).to(include('file' => pack, 'sha256' => Digest::SHA256.file(pack).hexdigest, 'plugins' => ['public/spec_bundle_lib 1.0.0', 'public/spec_bundle_chat 1.2.0']))
+      _, error, status = ascli('config', 'plugins', 'market', 'pack', File.join(root, 'old.tgz'), 'engine:0.9', 'spec_bundle_chat')
+      expect([status, error]).to(match([1, /plugin spec_bundle_chat 1.2.0 requires plugin API ~> 1.0, engine provides 0.9/]))
+      FileUtils.rm_rf(market)
+      cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Cli::Info::CMD_NAME), 'config', 'plugins', 'install', 'spec_bundle_chat', plugins,
+        "--plugin.market.offline.url=#{pack}", "--plugin.market.offline.sha256=#{result['sha256']}", "--plugin.folder=#{plugins}", '--version-check-days=0', '--format=json']
+      output, error, status = Open3.capture3({'ASCLI_HOME' => home}, *cmd)
+      expect(status.exitstatus).to(eq(0), error)
+      expect(JSON.parse(output).map { |row| row.values_at('name', 'market', 'action') }).to(eq([%w[spec_bundle_lib offline install], %w[spec_bundle_chat offline install]]))
     end
 
     it 'refuses the name of a plugin of the gem' do

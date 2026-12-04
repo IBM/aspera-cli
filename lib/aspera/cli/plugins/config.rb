@@ -369,6 +369,11 @@ module Aspera
               arguments: [{name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'}]
             command :search, description: 'Find the plugins of the declared markets whose name, title, description or keywords contain all the words',
               arguments: [{name: :words, multiple: true}]
+            command :pack, description: 'Write a pack of plugins for a host without access to the markets: plugins, family:<FAMILY>, and their dependencies; engine:<VERSION>: plugin API of the target', security: :low,
+              arguments: [
+                {name: :file, description: 'Pack to write (.tgz)', complete: :file, access: :write},
+                {name: :items, description: '<PLUGIN>, <MARKET>/<PLUGIN>, family:<FAMILY>, engine:<VERSION>', multiple: true}
+              ]
             command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
               arguments: [
                 {name: :folder, complete: :folder, access: :write},
