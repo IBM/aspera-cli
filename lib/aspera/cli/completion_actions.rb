@@ -142,10 +142,11 @@ module Aspera
         return [] if plugin_sym.nil?
         begin
           plugin_class = Plugins::Factory.instance.plugin_class(plugin_sym)
+          # An option of the plugin declared with another definition (see `Option#declare_on`): no completion, as for a plugin that cannot be loaded
+          plugin_class.declare_options(options)
         rescue StandardError
           return []
         end
-        plugin_class.declare_options(options)
         # Options of the plugin may take a value: split again
         [plugin_class, *completion_split(words)]
       end

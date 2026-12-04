@@ -10,6 +10,7 @@
 require_relative '../lib/aspera/cli/runner'
 require_relative '../lib/aspera/cli/plugins/config'
 require 'fileutils'
+require 'json'
 require 'open3'
 require 'rbconfig'
 require 'shellwords'
@@ -105,6 +106,26 @@ module Aspera
           service_results = run_words('transferd', 'service')
           expect(service_results).to(include('spec', 'configure'))
           expect(service_results.none? { |r| r.start_with?('-') }).to(be(true))
+        end
+
+        it 'proposes nothing for a plugin with an option of the engine declared with another definition, without error' do
+          Dir.mktmpdir do |plugins|
+            FileUtils.mkdir_p(File.join(plugins, 'spec_bundle_conflict'))
+            File.write(File.join(plugins, 'spec_bundle_conflict', 'plugin.yaml'), {'name' => 'spec_bundle_conflict', 'title' => 'Conflict', 'commands' => true}.to_yaml)
+            File.write(File.join(plugins, 'spec_bundle_conflict', 'commands.rb'), <<~RUBY)
+              module Aspera
+                module Plugins
+                  module SpecBundleConflict
+                    class Commands < Aspera::Cli::Plugins::Base
+                      option :format, description: 'Format of another type', allowed: Integer
+                      command :list, description: 'List'
+                    end
+                  end
+                end
+              end
+            RUBY
+            expect(run_words('spec_bundle_conflict', env: {'ASCLI_PLUGIN' => "@json:#{JSON.generate({'folder' => [plugins]})}"})).to(be_empty)
+          end
         end
 
         it 'proposes the commands of the markets of plugins' do
