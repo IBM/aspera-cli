@@ -48,6 +48,27 @@ properties:
           type: string
           minLength: 1
     default: []
+  yanked:
+    description: >-
+      Versions of plugins withdrawn (written by hand): never installed, and reported when installed.
+      The version stays listed until a newer one is published.
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - version
+      properties:
+        name:
+          $ref: "manifest:#/$defs/Name"
+        version:
+          $ref: "manifest:#/properties/version"
+        reason:
+          description: Why the version is withdrawn, e.g. a security issue.
+          type: string
+          minLength: 1
+    default: []
   plugins:
     description: Plugins of the market, generated from the manifests of the bundles (never written by hand), by name.
     type: array

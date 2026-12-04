@@ -47,6 +47,15 @@ module Aspera
         errors
       end
 
+      # @param index   [Hash]   Index of a market
+      # @param name    [String] Name of a plugin
+      # @param version [String] Version
+      # @return [String, nil] Why this version is withdrawn (`yanked` of the index), `withdrawn` if no reason is given; `nil` if it is not
+      def yanked(index, name, version)
+        found = index.fetch('yanked', []).find { |item| item['name'].eql?(name) && item['version'].eql?(version) }
+        found&.fetch('reason', 'withdrawn')
+      end
+
       private
 
       # @param names [Array<String>] Names

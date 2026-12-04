@@ -138,6 +138,45 @@ module Aspera
         end
       end
 
+      # Plugins installed from markets, against their market: newer version (compatible or why not), installed version withdrawn
+      def action_plugins_outdated(**)
+        with_markets(required: false) do |sources, declarations|
+          rows = installed_from_markets.map { |plugin| installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin) }
+          Result::ObjectList.new(rows, fields: %w[plugin market installed available status])
+        end
+      end
+
+      # Install the newest compatible version of the plugins installed from markets, or of one (option `dry_run`: only the plan)
+      def action_plugins_update(plugin: nil, **)
+        plugins = installed_from_markets
+        unless plugin.nil?
+          plugins = plugins.select { |item| item.name.to_s.eql?(plugin) }
+          raise BadIdentifier.new('plugin installed from a market', plugin) if plugins.empty?
+        end
+        with_markets do |sources, declarations|
+          steps = plugins.flat_map do |installed|
+            installer = installer_in(File.dirname(installed.path), sources, declarations)
+            status = installer.outdated(installed)
+            Log.log.warn { "Plugin #{installed.name}: #{status[:status]}" } if status[:status].include?('withdrawn') || status[:status].include?('not installable')
+            next [] unless status[:update]
+            plan = installer.plan("#{status[:market]}/#{installed.name}")
+            options.get_option(:dry_run) ? plan : installer.install(plan)
+          end
+          changed = !options.get_option(:dry_run) && steps.any? { |step| !step.action.eql?(:keep) }
+          Log.log.warn { 'Restart the processes of ascli that last (e.g. mcp server): Ruby loads the code of a plugin once' } if changed
+          Result::ObjectList.new(steps.map(&:to_h), fields: %w[name market version action folder])
+        end
+      end
+
+      # Files of the plugins installed from markets changed since their installation (SHA-256 of the receipts)
+      def action_plugins_verify(**)
+        rows = installed_from_markets.map do |plugin|
+          changes = Market::Installer.changes(plugin)
+          {plugin: plugin.name.to_s, market: Market::Receipt.read(plugin.path)['market'], status: changes.empty? ? 'ok' : changes.join(', ')}
+        end
+        Result::ObjectList.new(rows, fields: %w[plugin market status])
+      end
+
       # Remove a plugin installed from a market (bundle with a receipt), not needed by another plugin.
       # What it leaves is listed, not removed: its default preset, its options in presets, the references to the vault in them, its entries in the cache.
       def action_plugins_uninstall(plugin:, **)
@@ -216,13 +255,14 @@ module Aspera
       end
 
       # Sources of the declared markets, cleaned up after the block; errors of the markets are errors of the command
+      # @param required [Boolean] `true`: at least one market must be declared
       # @yieldparam sources      [Hash{String => Object}] Sources, by name of declaration
       # @yieldparam declarations [Hash{String => Hash}]   Declarations, by name
       # @return [Object] Result of the block
       # @raise [BadArgument] If no market is declared
-      def with_markets
+      def with_markets(required: true)
         declarations = declared_markets
-        raise BadArgument, 'No market declared: option plugin, key market' if declarations.empty?
+        raise BadArgument, 'No market declared: option plugin, key market' if required && declarations.empty?
         sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
         begin
           yield(sources, declarations)
@@ -233,6 +273,20 @@ module Aspera
         ensure
           sources.each_value(&:cleanup)
         end
+      end
+
+      # @param folder       [String] Plugin folder
+      # @param sources      [Hash]   Sources of the markets
+      # @param declarations [Hash]   Declarations of the markets
+      # @return [Market::Installer] Installer in the folder
+      def installer_in(folder, sources, declarations)
+        Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: Plugins::Factory.instance.registry, reserved: reserved_plugins)
+      end
+
+      # @return [Array<BundleRegistry::Plugin>] Registered bundles installed from a market (with a receipt), by name
+      def installed_from_markets
+        registry = Plugins::Factory.instance.registry
+        registry.names.map { |name| registry[name] }.select { |plugin| plugin.bundle? && !Market::Receipt.read(plugin.path).nil? }
       end
 
       # @return [Array<Symbol>] Names of the plugins of the gem, used or replaced: refused for an installation

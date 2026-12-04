@@ -45,6 +45,15 @@ module Aspera
             yield
           end
         end
+
+        # @param plugin [BundleRegistry::Plugin] Bundle installed from a market (receipt)
+        # @return [Array<String>] Files of the bundle changed, added or removed since the installation (SHA-256 of the receipt), empty if none
+        def changes(plugin)
+          expected = (Receipt.read(plugin.path) || {}).fetch('files', {})
+          actual = Receipt.checksums(plugin.path)
+          changed = expected.keys.select { |path| actual.key?(path) && !actual[path].eql?(expected[path]) }
+          [*changed.map { |path| "changed: #{path}" }, *(actual.keys - expected.keys).map { |path| "added: #{path}" }, *(expected.keys - actual.keys).map { |path| "removed: #{path}" }]
+        end
       end
 
       # @param markets      [Hash{String => Object}] Sources of the declared markets (`Market.source`), by name of declaration
@@ -127,6 +136,30 @@ module Aspera
         end
       end
 
+      # Status of a plugin installed from a market, against the index of its market
+      # @param plugin [BundleRegistry::Plugin] Bundle installed from a market (receipt)
+      # @return [Hash] `plugin`, `market`, `installed` (version), `available` (version of the market), `update` (`true` if a newer compatible version
+      #   can be installed), `status`: `up to date`, `newer version`, why the newer version cannot be installed, the installed version withdrawn, the market not declared
+      def outdated(plugin)
+        receipt = Receipt.read(plugin.path) || {}
+        market = receipt['market']
+        result = {plugin: plugin.name.to_s, market: market, installed: receipt['version'], available: nil, update: false}
+        return result.merge(status: "market #{market} is not declared") unless @markets.key?(market)
+        found = index(market).fetch('plugins', []).find { |item| item['name'].eql?(plugin.name.to_s) }
+        return result.merge(status: "no longer in market #{market}") if found.nil?
+        result[:available] = found['version']
+        statuses = []
+        withdrawn = receipt['version'].nil? ? nil : Market.yanked(index(market), plugin.name.to_s, receipt['version'])
+        statuses.push("installed version withdrawn: #{withdrawn}") unless withdrawn.nil?
+        if Gem::Version.new(found['version']) > Gem::Version.new(receipt['version'] || '0')
+          reason = Market.yanked(index(market), plugin.name.to_s, found['version'])
+          reason = "requires plugin API #{found['engine']}, engine provides #{@engine}" if reason.nil? && !satisfied?(found['engine'], @engine)
+          result[:update] = reason.nil?
+          statuses.push(reason.nil? ? 'newer version' : "newer version not installable: #{reason}")
+        end
+        result.merge(status: statuses.empty? ? 'up to date' : statuses.join('; '))
+      end
+
       # @param steps [Array<Step>] Plan
       # @return [Array<String>] Gems of the plugins of the plan that are not installed
       def missing_gems(steps)
@@ -169,6 +202,8 @@ module Aspera
         raise Error, "dependency cycle: #{(chain + [name]).join(' → ')}" if chain.include?(name)
         found = entry(market, name)
         raise Error, "#{chain.last} requires #{name} #{requirement}, market #{market} has #{found['version']}" unless requirement.nil? || satisfied?(requirement, found['version'])
+        withdrawn = Market.yanked(index(market), name, found['version'])
+        raise Error, "plugin #{name} #{found['version']} is withdrawn from market #{market}: #{withdrawn}" unless withdrawn.nil?
         engine = @engine
         raise Error, "plugin #{name} #{found['version']} requires plugin API #{found['engine']}, engine provides #{engine}" unless satisfied?(found['engine'], engine)
         action = action(market, name, found)

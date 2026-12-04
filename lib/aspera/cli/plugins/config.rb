@@ -380,6 +380,10 @@ module Aspera
                 {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
               ]
           end
+          command :outdated, description: 'Plugins installed from markets: newer version in their market, installed version withdrawn'
+          command :update, description: 'Install the newest compatible version of the plugins installed from markets, or of one (option dry_run: only show them)', security: :low,
+            arguments: [{name: :plugin, mandatory: false, default: nil}]
+          command :verify, description: 'Plugins installed from markets: files changed since their installation (SHA-256 of the receipt)'
           command :uninstall, description: 'Remove a plugin installed from a market, if no plugin needs it; lists what it leaves (presets, vault entries, cache)', security: :low,
             arguments: [{name: :plugin}]
           command :install, description: 'Install a plugin of a market, and its dependencies (option dry_run: only show them)', security: :low,

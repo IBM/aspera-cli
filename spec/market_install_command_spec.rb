@@ -11,6 +11,7 @@ require_relative '../lib/aspera/cli/info'
 require_relative '../lib/aspera/cli/version'
 require_relative '../lib/aspera/market/archive'
 require_relative '../lib/aspera/market/folder'
+require_relative '../lib/aspera/market/receipt'
 require 'digest'
 require 'fileutils'
 require 'json'
@@ -218,6 +219,70 @@ module Aspera
         expect(status.exitstatus).to(eq(0), error)
         expect(error).to(include("Plugins need gems: spec-bundle-gem: in the pack: extract them: tar -xzf #{pack} gems, then execute: "))
         expect(error).to(match(%r{ install --local .*gems/spec-bundle-gem-1.0.0.gem}))
+      end
+    end
+
+    describe 'outdated, update, verify' do
+      # @param fields [Hash] Fields changed in the manifest of a bundle of the market
+      def change_manifest(name, fields)
+        file = File.join(market, name, 'plugin.yaml')
+        File.write(file, YAML.safe_load(File.read(file)).merge(fields).to_yaml)
+      end
+
+      # @param yanked [Array<Hash>] Versions withdrawn (hand-written part of the index)
+      def write_yanked(yanked)
+        index_file = File.join(market, 'market.yaml')
+        File.write(index_file, YAML.safe_load(File.read(index_file)).merge('yanked' => yanked).to_yaml)
+      end
+
+      # @return [Array<Hash>] Rows of the command, in JSON
+      def rows(*args)
+        output, error, status = ascli('config', 'plugins', *args)
+        expect(status).to(eq(0), error)
+        JSON.parse(output)
+      end
+
+      before do
+        _, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_chat', plugins)
+        expect(status).to(eq(0), error)
+      end
+
+      it 'finds a newer version and installs it, tells to restart long running processes' do
+        expect(rows('outdated').map { |row| row.values_at('plugin', 'installed', 'available', 'status') })
+          .to(eq([['spec_bundle_chat', '1.2.0', '1.2.0', 'up to date'], ['spec_bundle_lib', '1.0.0', '1.0.0', 'up to date']]))
+        change_manifest('spec_bundle_chat', 'version' => '1.3.0')
+        Market::Folder.new(market).write_index
+        expect(rows('outdated').first.values_at('available', 'status')).to(eq(['1.3.0', 'newer version']))
+        output, error, status = ascli('config', 'plugins', 'update')
+        expect(status).to(eq(0), error)
+        expect(JSON.parse(output).map { |row| row.values_at('name', 'version', 'action') }).to(eq([%w[spec_bundle_lib 1.0.0 keep], %w[spec_bundle_chat 1.3.0 replace]]))
+        expect(error).to(include('Restart the processes of ascli that last (e.g. mcp server)'))
+        expect(Market::Receipt.read(File.join(plugins, 'spec_bundle_chat'))['version']).to(eq('1.3.0'))
+        expect(rows('update')).to(be_empty)
+      end
+
+      it 'skips a newer version that is not compatible, or withdrawn, with the reason, and warns for an installed version withdrawn' do
+        change_manifest('spec_bundle_chat', 'version' => '2.0.0', 'engine' => '>= 99')
+        Market::Folder.new(market).write_index
+        expect(rows('outdated').first['status']).to(match(/\Anewer version not installable: requires plugin API >= 99, engine provides \d/))
+        expect(rows('update')).to(be_empty)
+        change_manifest('spec_bundle_chat', 'engine' => '~> 1.0')
+        write_yanked([{'name' => 'spec_bundle_chat', 'version' => '2.0.0', 'reason' => 'broken'}, {'name' => 'spec_bundle_chat', 'version' => '1.2.0'}])
+        Market::Folder.new(market).write_index
+        expect(rows('outdated').first['status']).to(eq('installed version withdrawn: withdrawn; newer version not installable: broken'))
+        output, error, status = ascli('config', 'plugins', 'update', 'spec_bundle_chat')
+        expect(status).to(eq(0), error)
+        expect(JSON.parse(output)).to(be_empty)
+        expect(error).to(include('Plugin spec_bundle_chat: installed version withdrawn: withdrawn; newer version not installable: broken'))
+        _, error, status = ascli('config', 'plugins', 'install', 'public/spec_bundle_chat', File.join(root, 'other'))
+        expect([status, error]).to(match([1, /plugin spec_bundle_chat 2.0.0 is withdrawn from market public: broken/]))
+      end
+
+      it 'detects the files changed, added or removed since the installation' do
+        expect(rows('verify')).to(eq([{'plugin' => 'spec_bundle_chat', 'market' => 'public', 'status' => 'ok'}, {'plugin' => 'spec_bundle_lib', 'market' => 'public', 'status' => 'ok'}]))
+        File.write(File.join(plugins, 'spec_bundle_chat', 'commands.rb'), '# changed', mode: 'a')
+        File.write(File.join(plugins, 'spec_bundle_chat', 'extra.rb'), '# added')
+        expect(rows('verify').first['status']).to(eq('changed: commands.rb, added: extra.rb'))
       end
     end
 
