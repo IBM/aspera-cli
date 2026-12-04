@@ -19,6 +19,8 @@ module Aspera
     module MarketActions
       # Key of option `plugin` with the declared markets
       MARKET_KEY = 'market'
+      # Files of a bundle that document it, by preference
+      DOCUMENTATION_FILES = %w[SKILL.md README.md].freeze
 
       # Validate the folder of a market, then write the generated part of its index, or check that it is up to date
       def action_plugins_market_index(folder:, mode:, **)
@@ -62,7 +64,8 @@ module Aspera
         Result::ObjectList.new(rows, fields: %w[market plugin version title families compatible installed])
       end
 
-      # Manifest of a plugin of a market, read from the market, with its compatibility and the version installed
+      # Manifest of a plugin of a market, read from the market (without installation), with its compatibility, the version installed,
+      # and its documentation: `SKILL.md` of the bundle, else `README.md`
       def action_plugins_market_show(plugin:, **)
         market, name = market_of_plugin(plugin)
         with_source(declared_markets[market]) do |source|
@@ -72,8 +75,26 @@ module Aspera
           manifest, error = BundleRegistry.parse_manifest(source.file(manifest_file).to_s, name.to_sym, origin: "market #{market}: #{manifest_file}")
           Log.log.warn { "#{error}: fields of the index shown" } unless error.nil?
           row = browse_row(market, error.nil? ? manifest : entry)
-          Result::SingleObject.new({'market' => market}.merge(error.nil? ? manifest : entry).merge('compatible' => row[:compatible], 'installed' => row[:installed]))
+          documentation_file, documentation = DOCUMENTATION_FILES.lazy.map { |file| [file, source.file("#{name}/#{file}")] }.find { |_, text| !text.nil? }
+          Result::SingleObject.new({'market' => market}.merge(error.nil? ? manifest : entry).merge(
+            'compatible'         => row[:compatible],
+            'installed'          => row[:installed],
+            'documentation_file' => documentation_file,
+            'documentation'      => documentation
+          ))
         end
+      end
+
+      # Plugins of the declared markets whose name, title, description or keywords contain all the words (case is ignored)
+      def action_plugins_market_search(words:, **)
+        words = words.map { |word| word.to_s.downcase }
+        rows = each_market(nil) do |name, source|
+          source.index.fetch('plugins', []).select do |plugin|
+            text = [plugin['name'], plugin['title'], plugin['description'], *plugin.fetch('keywords', [])].compact.join("\n").downcase
+            words.all? { |word| text.include?(word) }
+          end.map { |plugin| browse_row(name, plugin) }
+        end
+        Result::ObjectList.new(rows, fields: %w[market plugin version title description compatible installed])
       end
 
       # Families of one market, or of all declared markets, with their plugins

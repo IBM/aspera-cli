@@ -75,7 +75,7 @@ module Aspera
         # Description of a registered plugin, for introspection (data only: no code of the plugin is loaded).
         # @param name [Symbol] Name of a registered plugin
         # @return [Hash] `plugin`, `title`, `source` (`builtin` or `local`), `form`, `path`, `security`, `status`, `commands`, then for a bundle:
-        #   `version`, `engine`, `description`, `families`, `agents`, `schemas`, `mounts`, `services`, `extension_points`, `depends`, `gems`, `missing_gems`
+        #   `version`, `engine`, `description`, `families`, `keywords`, `agents`, `schemas`, `mounts`, `services`, `extension_points`, `depends`, `gems`, `missing_gems`
         # @raise [NoSuchElement] If no plugin has this name
         def describe(name)
           plugin = @registry[name]
@@ -96,6 +96,7 @@ module Aspera
             engine:           plugin.engine,
             description:      plugin.description,
             families:         plugin.families,
+            keywords:         plugin.keywords,
             agents:           plugin.extensions.select { |extension| extension.point.eql?(:agent) }.map { |extension| extension.fields['name'] },
             schemas:          plugin.schemas.map(&:key),
             mounts:           plugin.mounts.map(&:target),

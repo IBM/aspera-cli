@@ -80,6 +80,8 @@ $defs:
         uniqueItems: true
         items:
           $ref: "manifest:#/$defs/Name"
+      keywords:
+        $ref: "manifest:#/properties/keywords"
       depends:
         type: array
         uniqueItems: true

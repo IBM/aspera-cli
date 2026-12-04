@@ -110,6 +110,30 @@ module Aspera
       end
     end
 
+    describe 'search' do
+      it 'finds the plugins whose name, title, description or keywords contain all the words, in all markets' do
+        write_market(other_folder, 'other', {'slack' => {'version' => '2.0.0', 'keywords' => %w[chat Messaging]}, 'video' => {'description' => 'Upload videos'}})
+        expect(ascli('config', 'plugins', 'market', 'search', 'messaging', *markets).data.map { |row| [row[:market], row[:plugin]] }).to(eq([%w[other slack]]))
+        expect(ascli('config', 'plugins', 'market', 'search', 'MESSAGES', *markets).data.map { |row| [row[:market], row[:plugin]] }).to(eq([%w[public slack]]))
+        expect(ascli('config', 'plugins', 'market', 'search', 'upload', 'videos', *markets).data.map { |row| row[:plugin] }).to(eq(['video']))
+        expect(ascli('config', 'plugins', 'market', 'search', 'upload', 'slack', *markets).data).to(be_empty)
+      end
+    end
+
+    describe 'show documentation' do
+      it 'gives the SKILL.md of the bundle, else its README.md, else none' do
+        File.write(File.join(public_folder, 'slack', 'SKILL.md'), "# Slack skill\n")
+        File.write(File.join(public_folder, 'slack', 'README.md'), "# Slack readme\n")
+        File.write(File.join(other_folder, 'video', 'README.md'), "# Video readme\n")
+        expect(ascli('config', 'plugins', 'market', 'show', 'public/slack', *markets).data.slice('documentation_file', 'documentation'))
+          .to(eq({'documentation_file' => 'SKILL.md', 'documentation' => "# Slack skill\n"}))
+        expect(ascli('config', 'plugins', 'market', 'show', 'other/video', *markets).data.slice('documentation_file', 'documentation'))
+          .to(eq({'documentation_file' => 'README.md', 'documentation' => "# Video readme\n"}))
+        expect(ascli('config', 'plugins', 'market', 'show', 'other/slack', *markets).data.slice('documentation_file', 'documentation'))
+          .to(eq({'documentation_file' => nil, 'documentation' => nil}))
+      end
+    end
+
     describe 'family list' do
       it 'lists the families of the markets, with their plugins' do
         expect(ascli('config', 'plugins', 'family', 'list', *markets).data).to(eq([
@@ -120,6 +144,25 @@ module Aspera
     end
 
     describe 'on GitHub' do
+      it 'finds a plugin by a word of its keywords, and shows its SKILL.md, read from the repository' do
+        index = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX)))
+        index['plugins'].last['keywords'] = ['instant messaging']
+        manifest = File.read(File.join(public_folder, 'slack', 'plugin.yaml'))
+        files = {'market.yaml' => index.to_yaml, 'slack/plugin.yaml' => manifest, 'slack/SKILL.md' => "# Skill of slack\n"}
+        http_answers do |request|
+          case request.path
+          when '/repos/owner/repo/commits' then [{'sha' => commit}]
+          when %r{\A/repos/owner/repo/contents/(.+)\z}
+            text = files[Regexp.last_match(1)]
+            text.nil? ? http_response({'message' => 'Not Found'}, status: 404) : {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(text)}
+          end
+        end
+        github = '--plugin.market.public.url=https://github.com/owner/repo'
+        expect(ascli('config', 'plugins', 'market', 'search', 'messaging', github).data.map { |row| row[:plugin] }).to(eq(['slack']))
+        data = ascli('config', 'plugins', 'market', 'show', 'public/slack', github).data
+        expect(data.slice('name', 'documentation_file', 'documentation')).to(eq({'name' => 'slack', 'documentation_file' => 'SKILL.md', 'documentation' => "# Skill of slack\n"}))
+      end
+
       it 'browses a private repository of GitHub Enterprise Server, with the token' do
         token = SecureRandom.hex(16)
         index = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX)))

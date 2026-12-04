@@ -42,6 +42,14 @@ properties:
     items:
       $ref: "#/$defs/Name"
     default: []
+  keywords:
+    description: Words that a search of plugins in the markets finds, besides the name, title and description, e.g. what the plugin is for.
+    type: array
+    uniqueItems: true
+    items:
+      type: string
+      minLength: 1
+    default: []
   mcp:
     description: >-
       Section of the instructions of the MCP server for the AI client, about the use of the plugin (e.g. development guides).

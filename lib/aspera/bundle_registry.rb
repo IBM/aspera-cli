@@ -98,6 +98,8 @@ module Aspera
       def description = manifest['description']
       # @return [Array<Symbol>] Families of a bundle
       def families = manifest.fetch('families', []).map(&:to_sym)
+      # @return [Array<String>] Words that a search of plugins in the markets finds
+      def keywords = manifest.fetch('keywords', [])
       # @return [String, nil] Section of the instructions of the MCP server about the bundle
       def mcp = manifest['mcp']
       # @return [Boolean] `true` if the plugin provides a top level command

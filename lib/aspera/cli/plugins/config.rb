@@ -365,8 +365,10 @@ module Aspera
             command :list, description: 'List the declared markets: URL, number of plugins, status'
             command :browse, description: 'List the plugins of a market, or of all declared markets: version, title, families, compatibility, version installed',
               arguments: [{name: :market, description: 'Name of a declared market, or URL or path of a market (security level low)', mandatory: false, default: nil}]
-            command :show, description: 'Show the manifest of a plugin of a market, its compatibility and the version installed',
+            command :show, description: 'Show the manifest of a plugin of a market, its compatibility, the version installed, and its documentation (SKILL.md, else README.md)',
               arguments: [{name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'}]
+            command :search, description: 'Find the plugins of the declared markets whose name, title, description or keywords contain all the words',
+              arguments: [{name: :words, multiple: true}]
             command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
               arguments: [
                 {name: :folder, complete: :folder, access: :write},
