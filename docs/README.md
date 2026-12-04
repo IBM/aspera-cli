@@ -1085,6 +1085,8 @@ For an air-gapped installation, two alternatives are available:
 
 2. Retrieve the [single file executable](#single-file-executable) from the release, if available, and the SDK (not included) as described above.
 
+Plugins of markets: see [Air gap: Pack of plugins](#air-gap-pack-of-plugins).
+
 #### Packaging gem files and dependencies
 
 Releases include gem packs: `gempack.zip` contains the minimal bundle of required gems.
@@ -7304,8 +7306,14 @@ Manifest `plugin.yaml` (schema `lib/aspera/plugin.schema.yaml`: no other field t
 | --- | --- | --- |
 | `name` | (mandatory) | Name of the plugin, same as the folder |
 | `title` | (mandatory) | Name of the product, in the lists and in the instructions of `mcp server` |
-| `mcp` | none | Section added to the instructions of `mcp server` for the AI client, about the use of the plugin (e.g. development guides). `%{<POINT>}` is replaced by the list of the entries of the extension point `<POINT>`: the field `name` of each entry, with the title of its bundle, so the schema of an extension point used this way requires `name` |
-| `depends` | `[]` | Bundles that this one uses. If one is missing or unavailable, this bundle is unavailable |
+| `version` | none | Version of the plugin (`<MAJOR>.<MINOR>.<PATCH>`), for a bundle released apart from the gem (required in a market, see [Plugin markets](#plugin-markets)) |
+| `engine` | none | Requirement on the version of the plugin API of `ascli`, as for a gem, e.g. `~> 1.0` (required in a market). Not met: the bundle is unavailable |
+| `description` | none | One line about the plugin, for the lists and the search of markets |
+| `families` | `[]` | Families of plugins of its market that it belongs to (installed together) |
+| `keywords` | `[]` | Words found by `config plugins market search`, besides the name, title and description |
+| `replaces` | `[]` | Former names of the plugin (renamed, or moved from another market: `<MARKET>/<NAME>`): an installed plugin of such a name is shown as superseded |
+| `mcp` | none | Section added to the instructions of `mcp server` for the AI client, about the use of the plugin (e.g. development guides). `%{<POINT>}` is replaced by the list of the entries of the extension point `<POINT>`: the field `name` of each entry, with the title of its bundle, so the schema of an extension point used this way requires `name`. For a plugin installed from a market, only if the market is `trusted` |
+| `depends` | `[]` | Bundles that this one uses: `<NAME>`, `<MARKET>/<NAME>` (bundle of another market), or `{name: <NAME>, version: <REQUIREMENT>}`. If one is missing, unavailable, or of a version that does not meet the requirement, this bundle is unavailable |
 | `gems` | `[]` | Optional gems required by the code, checked when the code is loaded: the error gives the command that installs them in the gem folder of `ascli` (see [Plugins](#plugins)) |
 | `commands` | `false` | `true`: `commands.rb` defines `Commands`, the top level command `<name>` |
 | `schemas` | `[]` | Schemas added to the registry: `key` (unique), `file`, `owned` (default `false`: schema of a vendor API, not used to check values), `source` (`url`, `version` of a downloaded schema, used by `rake tools:openapi`) |
@@ -7389,6 +7397,156 @@ end
 ascli --plugin.folder=<FOLDER> config plugins show my_app
 ascli --plugin.folder=<FOLDER> my_app item list --url=https://app.example.com/api --username=<USERNAME> --password=<PASSWORD> --page-size=10
 ```
+
+### Plugin markets
+
+A market of plugins gives plugins released apart from the gem: plugins of other services, plugins of an organization.
+It is a Git repository of a GitHub host (github.com, or GitHub Enterprise Server), a folder (e.g. a clone of the repository), or an archive (a pack, for a host without access to the markets), with bundles (see [Writing a plugin bundle](#writing-a-plugin-bundle)) next to an index `market.yaml`.
+Each version of a plugin declares the versions of the plugin API of `ascli` that it supports (field `engine`): the newest compatible version is installed.
+The plugin API changes less often than `ascli`: its minor version increases when something is added, its major version when something is removed or changed.
+
+No market is declared by default: no host is contacted without a declaration.
+
+#### Declaring markets
+
+Markets are declared in option `plugin`, key `market`, by name (lower case letters, digits, `_`), e.g. in the global default preset:
+
+```yaml
+plugin:
+  folder:
+    - DEF
+  market:
+    public:
+      url: https://github.com/<OWNER>/<REPO>
+      trusted: true
+    company:
+      url: https://<HOST>/<OWNER>/<REPO>
+      ref: main
+      path: plugins
+      token: '@env:<VARIABLE>'
+    offline:
+      url: file:///<PATH>/pack.tgz
+      sha256: <SHA256>
+```
+
+One key can be set on the command line, e.g. `--plugin.market.public.url=https://github.com/<OWNER>/<REPO>`.
+
+| Key | Content |
+| --- | --- |
+| `url` | Kind of market: `https://<HOST>/<OWNER>/<REPO>`: repository of github.com (API `https://api.github.com`) or of GitHub Enterprise Server (API `https://<HOST>/api/v3`). `https:` URL that ends with `.tgz` or `.tar.gz`, or path or `file:` URL of a file: archive. Path or `file:` URL of a folder: folder |
+| `ref` | GitHub: branch, tag or commit. Default: the branch `engine-<MAJOR>` of the major version of the plugin API, if the repository has it, else its default branch |
+| `path` | GitHub or folder: folder of the bundles and of `market.yaml` in the repository |
+| `token` | GitHub: token with read access to the contents of the repository (private repository, higher rate limit). Sent only to the API of its host, hidden in logs. Use a reference to a secret (`@vault:`, `@env:`) |
+| `api_url` | GitHub: URL of the API, if not the usual one |
+| `sha256` | Archive: SHA-256 of the archive, checked before it is read |
+| `trusted` | `true`: the sections `mcp` of the manifests of its plugins go to the instructions of `mcp server` (text written in the prompt of the AI). Default: `false` |
+
+Answers of the API of GitHub are kept in the cache of `ascli` with their ETag (a request answered "not modified" does not count in the rate limit, with a token).
+A token refused (HTTP 401) gives where to create a new one, a rate limit reached gives when it resets.
+
+#### Finding plugins
+
+```shell
+ascli config plugins market list
+ascli config plugins market browse
+ascli config plugins market browse <MARKET>
+ascli config plugins market search <WORD>
+ascli config plugins market show <MARKET>/<PLUGIN>
+ascli config plugins family list
+```
+
+- `market list`: the declared markets, their number of plugins, and why a market cannot be read, or is for another plugin API.
+- `market browse`: the plugins of one market, or of all; column `compatible`: a version of the plugin can be loaded by this `ascli`; column `installed`: version installed (or `builtin`, `local`). A market not declared can be browsed by its URL or path, at security level `low` only, without token.
+- `market search <WORDS>`: plugins whose name, title, description or keywords contain all the words.
+- `market show`: the manifest of the plugin, read from the market without installation, and its documentation (`SKILL.md` of the bundle, else `README.md`).
+- A command whose first word is not a plugin, but a plugin of a declared market, gives the command that installs it (from what is known without network: cache of GitHub, local markets).
+
+#### Installing plugins
+
+```shell
+ascli config plugins install <PLUGIN>
+ascli config plugins install <MARKET>/<PLUGIN> <FOLDER>
+ascli config plugins family install <FAMILY>
+ascli config plugins outdated
+ascli config plugins update
+ascli config plugins verify
+ascli config plugins uninstall <PLUGIN>
+```
+
+- `install <PLUGIN> [<FOLDER>]`: the plugin and its dependencies (in the same market, or in the market named by the dependency), in folder `plugins` of the configuration folder by default (a folder not in option `plugin.folder` gives a warning). A plugin in several markets is named `<MARKET>/<PLUGIN>`. A dependency already present in a version that meets the requirement is kept. With option `dry_run`, the plan only.
+- Refused: a plugin not compatible with the plugin API (no version of it), a version withdrawn from the market, the name of a built-in plugin, a plugin of the same name in another plugin folder, a bundle of the same name not installed from a market (it is not changed), or installed from another market.
+- The bundle is copied (no hidden file, no symbolic link) to a temporary folder of the plugin folder, with its receipt `.origin.yaml` (market, URL, ref, commit, version, date, SHA-256 of each file), then put in place: never a half-installed plugin. Two installations in the same folder at the same time: the second one waits.
+- `family install <FAMILY>`: all the plugins of a family of a market, and their dependencies: all or nothing.
+- Gems of the plugins (field `gems`): not installed by `ascli`; the command that installs them in the gem folder of `ascli` is given (see [Plugins](#plugins)).
+- `config plugins list` gives the market of each plugin installed from a market (column `source`), and `config plugins show <NAME>` its market, commit and date of installation.
+- `outdated`: newer versions in the markets (or why they cannot be installed), installed versions withdrawn, plugins superseded by a renamed one. `update [<PLUGIN>]`: the newest compatible versions; restart the processes of `ascli` that last (e.g. `mcp server`): Ruby loads the code of a plugin once. The plugins of markets on the network are also checked periodically, as the version of the gem (option `version_check_days`).
+- `verify`: files changed since the installation.
+- `uninstall <PLUGIN>`: only a plugin installed from a market, not needed by another plugin. What it leaves is listed, not removed: default preset, its options in presets, references to the vault, entries of the cache.
+
+Lock file: the same versions on another host, or in a pack:
+
+```shell
+ascli config plugins export <LOCK_FILE>
+ascli config plugins import <LOCK_FILE>
+```
+
+`export` writes the plugins installed from markets, with their version, commit, and the SHA-256 of their files. `import` installs these versions, and refuses a plugin whose files differ.
+
+#### Security of markets
+
+| Action | Security level |
+| --- | --- |
+| `market list`, `browse`, `search`, `show`, `family list`, `outdated`, `verify`, `export`, on declared markets | All levels |
+| `market browse` of a market given by its URL or path | `low` |
+| `install`, `family install`, `update`, `uninstall`, `import`, `market pack`, `market index` | `low` (code is installed, or files written) |
+| Keys `folder` and `market` of option `plugin`, deprecated option `plugin_folder` | `low` (at levels `medium` and `high`, only the values of the configuration are used) |
+
+- Installing a plugin runs code of a third party with the rights of the user: declare only markets that you trust.
+- A dependency in another market is installed only if the manifest names the market (`<MARKET>/<NAME>`); the name of a built-in plugin is refused.
+- The `SKILL.md` of a plugin linked in the skills of an AI client (e.g. `~/.claude/skills`) is read by that client, not by `ascli`: check it as code.
+
+#### Air gap: Pack of plugins
+
+On a host with access to the markets, write a pack: plugins, families (`family:<FAMILY>`), the versions of a lock file (`lock:<FILE>`), with their dependencies and the `.gem` files of their gems, for the plugin API of the target host (`engine:<VERSION>`, default: this one):
+
+```shell
+ascli config plugins market pack <PACK_PATH> <PLUGIN> family:<FAMILY> engine:<VERSION>
+```
+
+The SHA-256 of the pack is printed. The pack is a market: on the host without network, declare it (`url: file:///<PATH>`, `sha256: <SHA256>`) and use the same commands. The installation gives the command that installs the gems from the pack, without network. See also [Installing in an air-gapped environment](#installing-in-an-air-gapped-environment).
+A container image can install plugins of a pack at build time (`ascli config plugins install ...` in the `Containerfile`).
+
+#### Writing a market
+
+A market is a Git repository (or a folder) with the bundles at its root, or in a folder (key `path` of its declaration), next to `market.yaml`:
+
+```yaml
+name: public                   # used by the bundles of other markets: depends: [public/<NAME>]
+title: Public plugins
+owner: <OWNER>
+engine: '>= 1.0'               # optional: plugin API of the engines that the market supports
+families:
+  - name: collaboration
+    title: Collaboration
+    description: Chat and meetings
+yanked:                        # versions withdrawn: never installed, reported when installed
+  - name: chat
+    version: 1.2.0
+    reason: security issue
+plugins: []                    # generated: config plugins market index
+```
+
+- Each bundle has `version` and `engine` in its manifest, and `families` declared in `market.yaml`.
+- `plugins` is generated from the manifests (the rest of the file, comments included, is kept), and checked by the CI of the market:
+
+  ```shell
+  ascli config plugins market index <FOLDER>
+  ascli config plugins market index <FOLDER> check
+  ```
+
+- Checked: valid manifests, `version` and `engine` present, dependencies in the market (or `<MARKET>/<NAME>`), families declared, no symbolic link in a bundle, no file tracked by Git LFS nor marked `export-ignore` (an archive of GitHub would not give them). Hidden files of a bundle are not installed.
+- Older versions: tags `<NAME>-v<VERSION>` of the repository; the index lists them (`versions`, with their commit), the newest compatible one is installed. A branch `engine-<MAJOR>` keeps the plugins of an older plugin API: it is the default ref of the engines of that major version.
+- The specs of the bundles (folder `spec/`, with the test kit) and the index are checked against `ascli` with `rake test:market[<FOLDER or GIT_URL>]` of its repository.
 
 ### Plugins vs Transfer Agents
 
