@@ -6,6 +6,7 @@
 require_relative 'base'
 require_relative '../info'
 require_relative '../version'
+require_relative '../../market/receipt'
 require_relative '../../oauth/server/pkce'
 require_relative '../security'
 require_relative '../deprecation'
@@ -101,17 +102,27 @@ module Aspera
 
         class << self
           # Instructions shown to the AI client when none are provided by the user:
-          # generic text, list of the plugins (with the title of their bundle), and the section of each bundle that has one (manifest `mcp`)
-          # @param factory [Factory] Plugins and their bundles
+          # generic text, list of the plugins (with the title of their bundle), and the section of each bundle that has one (manifest `mcp`).
+          # The section of a bundle installed from a market (receipt) is used only if the market is trusted: it is text written in the prompt of the AI.
+          # Bundles of the gem, and of plugin folders without receipt (local), are trusted.
+          # @param factory [Factory]       Plugins and their bundles
+          # @param trusted [Array<String>] Names of the markets declared with `trusted: true` (option `plugin`, key `market`)
           # @return [String] Instructions
-          def default_instructions(factory = Factory.instance)
+          def default_instructions(factory = Factory.instance, trusted: [])
             registry = factory.registry
             plugins = factory.plugin_list.reject { |name| name.eql?(:mcp) }.sort.map do |name|
               described(name, registry[name].title || FRAMEWORK_PLUGINS[name])
             end
             sections = registry.names.filter_map do |name|
               next unless registry.unavailable_reason(name).nil?
-              registry[name].mcp&.strip&.gsub(POINT_PLACEHOLDER) { bundles_of_point(registry, Regexp.last_match(1).to_sym) }
+              bundle = registry[name]
+              next if bundle.mcp.nil?
+              market = bundle.bundle? ? Market::Receipt.read(bundle.path)&.fetch('market', nil) : nil
+              unless market.nil? || trusted.include?(market)
+                Log.log.info { "Instructions of plugin #{name} not given to the AI client: market #{market} is not trusted (option plugin.market.#{market}.trusted)" }
+                next
+              end
+              bundle.mcp.strip.gsub(POINT_PLACEHOLDER) { bundles_of_point(registry, Regexp.last_match(1).to_sym) }
             end
             [INSTRUCTIONS_START, "Plugins: #{plugins.join(', ')}.", CREDENTIALS_INSTRUCTIONS, *sections, INSTRUCTIONS_END].join("\n\n")
           end
@@ -195,7 +206,8 @@ module Aspera
           tool = Cli::Mcp::Tool
           config_opts = mcp_options.slice(*CONFIG_KEYS)
           server_opts = mcp_options.slice(*SERVER_KEYS)
-          server_opts[:instructions] ||= self.class.default_instructions
+          markets = (options.get_option(:plugin) || {}).transform_keys(&:to_s).fetch('market', {})
+          server_opts[:instructions] ||= self.class.default_instructions(trusted: markets.select { |_, market| market.transform_keys(&:to_s)['trusted'].eql?(true) }.keys.map(&:to_s))
           server_opts[:description]  ||= "#{Info::GEM_NAME} MCP server (IBM Aspera file transfer and management)"
           configuration = config_opts.empty? ? nil : MCP::Configuration.new(**config_opts)
           MCP::Server.new(

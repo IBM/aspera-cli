@@ -58,6 +58,7 @@ unless defined?(MCP::Server)
   end
 end
 
+require_relative '../../lib/aspera/cli/plugins/factory'
 require_relative '../../lib/aspera/cli/plugins/mcp'
 require_relative '../../lib/aspera/schema/validator'
 require_relative '../../lib/aspera/oauth/server/pkce'
@@ -315,6 +316,22 @@ RSpec.describe(Aspera::Cli::Plugins::Mcp) do
       expect(instructions).to(include("\n\nPlugins: config (local configuration), spec_bundle_cmd (Product spec_bundle_cmd), spec_bundle_single.\n\nCREDENTIALS\n"))
       expect(instructions).to(include("#{described_class::CREDENTIALS_INSTRUCTIONS}\n\nGUIDE\n\nTRANSFERS\nAgents: alpha (Product spec_bundle_agent), beta (Product spec_bundle_agent).\n\nGENERAL GUIDANCE"))
       expect(instructions).to(end_with(described_class::INSTRUCTIONS_END))
+    end
+
+    it 'gives the section of a bundle installed from a market only if the market is trusted, and of a local bundle' do
+      write_bundle(folder, 'spec_bundle_local', manifest: {'mcp' => 'LOCAL GUIDE'})
+      write_bundle(folder, 'spec_bundle_trusted', manifest: {'mcp' => 'TRUSTED GUIDE'})
+      write_bundle(folder, 'spec_bundle_other', manifest: {'mcp' => 'OTHER GUIDE'})
+      Aspera::Market::Receipt.write(File.join(folder, 'spec_bundle_trusted'), {'market' => 'public', 'version' => '1.0.0'})
+      Aspera::Market::Receipt.write(File.join(folder, 'spec_bundle_other'), {'market' => 'other', 'version' => '1.0.0'})
+      factory.add_lookup_folder(folder)
+      factory.add_plugins_from_lookup_folders
+      allow(Aspera::Log.log).to(receive(:info))
+      instructions = described_class.default_instructions(factory, trusted: ['public'])
+      expect(instructions).to(include('LOCAL GUIDE', 'TRUSTED GUIDE'))
+      expect(instructions).not_to(include('OTHER GUIDE'))
+      expect(Aspera::Log.log).to(have_received(:info)) { |&block| expect(block.call).to(eq('Instructions of plugin spec_bundle_other not given to the AI client: market other is not trusted (option plugin.market.other.trusted)')) }
+      expect(described_class.default_instructions(factory)).not_to(include('TRUSTED GUIDE'))
     end
 
     it 'gives the sections of the bundles of the gem: transfers with the agents, guides of Orchestrator and AoC Automation' do
