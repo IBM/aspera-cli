@@ -57,6 +57,10 @@ module Aspera
         raise ParameterError, "market #{url}: #{e.message}"
       end
 
+      # @param declaration [Hash] Declaration of a market
+      # @return [Boolean] `true` for a market on the network (`https:`: GitHub, archive), `false` for a local one (folder, archive file)
+      def remote?(declaration) = declaration.transform_keys(&:to_s)['url'].to_s.start_with?('https:')
+
       private
 
       # @param url [String] URL or path

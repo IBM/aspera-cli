@@ -658,6 +658,7 @@ module Aspera
             allow(runner).to(receive(:init_agents_and_options))
             allow(runner.context.config).to(receive(:add_plugin_lookup_folders))
             allow(runner.context.config).to(receive(:periodic_check_newer_gem_version))
+            allow(runner.context.config).to(receive(:periodic_check_plugin_updates))
             allow(runner.context).to(receive(:options).and_return(instance_double(Cli::Parser, command_or_arg_empty?: false)))
             # Options of the mounts of config and of the service transfer
             allow(Config).to(receive(:declare_options))

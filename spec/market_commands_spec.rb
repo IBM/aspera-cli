@@ -9,6 +9,9 @@
 require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/cli/test_kit'
 require_relative '../lib/aspera/market'
+require_relative '../lib/aspera/market/receipt'
+require_relative '../lib/aspera/cli/runner'
+require 'date'
 require 'base64'
 require 'fileutils'
 require 'tmpdir'
@@ -167,6 +170,52 @@ module Aspera
         http_requests.clear
         expect { ascli('slack', github) }.to(raise_error(Cli::BadArgument, 'plugin slack is not installed, it is in market public: ascli config plugins install public/slack'))
         expect(http_requests).to(be_empty)
+      end
+    end
+
+    describe 'periodic check of updates' do
+      let(:plugins) { Dir.mktmpdir }
+      let(:today) { Date.new(2026, 12, 4) }
+
+      # Run a command with the periodic checks (`ascli` of the test kit disables them)
+      # @return [Array<String>] Warnings logged
+      def run_checked(*args)
+        warnings = []
+        allow(Log.log).to(receive(:warn)) { |message = nil, &block| warnings.push(block.nil? ? message : block.call) }
+        Cli::Runner.new([*args, 'config', 'echo', 'x', "--plugin.folder=#{plugins}", '--version-check-days=1', '--progress-bar=no'], main_folder: home, config_file: nil).run_with_result
+        warnings
+      end
+
+      before do
+        allow(Date).to(receive(:today)) { today }
+        allow_any_instance_of(Cli::Plugins::Config).to(receive(:check_gem_version).and_return({need_update: false}))
+        write_bundle(plugins, 'spec_bundle_checked', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0'})
+        Market::Receipt.write(File.join(plugins, 'spec_bundle_checked'), {'market' => 'public', 'version' => '1.0.0'})
+      end
+
+      after { FileUtils.rm_rf(plugins) }
+
+      it 'warns of a newer version in a market on the network, once in the period' do
+        index = {'name' => 'public', 'title' => 'Public', 'plugins' => [{'name' => 'spec_bundle_checked', 'title' => 'Checked', 'version' => '1.1.0', 'engine' => '~> 1.0'}]}
+        http_answers do |request|
+          case request.path
+          when '/repos/owner/repo/commits' then [{'sha' => commit}]
+          when '/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index.to_yaml)}
+          end
+        end
+        github = '--plugin.market.public.url=https://github.com/owner/repo'
+        expect(run_checked(github)).to(include('Newer versions of plugins: spec_bundle_checked 1.1.0 (installed: 1.0.0): execute: ascli config plugins update'))
+        count = http_requests.length
+        expect(run_checked(github)).not_to(include(start_with('Newer versions of plugins')))
+        expect(http_requests.length).to(eq(count))
+        allow(Date).to(receive(:today)) { today + 1 }
+        expect(run_checked(github)).to(include(start_with('Newer versions of plugins')))
+      end
+
+      it 'does not check the plugins of a local market' do
+        write_market(public_folder, 'public', {'spec_bundle_checked' => {'version' => '2.0.0'}})
+        expect(run_checked("--plugin.market.public.url=#{public_folder}")).not_to(include(start_with('Newer versions of plugins')))
+        expect(Dir.glob('plugin_updates_last_check*', base: File.join(home, 'persist_store'))).to(be_empty)
       end
     end
 

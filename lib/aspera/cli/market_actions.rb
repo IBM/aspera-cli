@@ -205,6 +205,30 @@ module Aspera
         Result::ObjectList.new(rows, fields: %w[market family title plugins])
       end
 
+      # Check periodically (option `version_check_days`, as for the gem) the plugins installed from markets on the network (GitHub, archive on `https:`):
+      # a warning lists those with a newer compatible version. Plugins of local markets (folder, archive file) are not checked. A failure is a warning.
+      # @return [nil]
+      def periodic_check_plugin_updates
+        plugins = installed_from_markets
+        return if plugins.empty?
+        markets = declared_markets.select { |_, declaration| Market.remote?(declaration) }
+        plugins = plugins.select { |plugin| markets.key?(Market::Receipt.read(plugin.path)['market']) }
+        return if plugins.empty? || !check_due?('plugin_updates_last_check')
+        sources = markets.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+        begin
+          newer = plugins.filter_map do |plugin|
+            status = installer_in(File.dirname(plugin.path), sources, markets).outdated(plugin)
+            "#{plugin.name} #{status[:available]} (installed: #{status[:installed]})" if status[:update]
+          end
+          Log.log.warn { "Newer versions of plugins: #{newer.join(', ')}: execute: #{Info::CMD_NAME} config plugins update" } unless newer.empty?
+        rescue Aspera::Error => e
+          Log.log.warn { "Updates of plugins not checked: #{e.message}" }
+        ensure
+          sources.each_value(&:cleanup)
+        end
+        nil
+      end
+
       # Suggestion for the first word of a command that is not a plugin: a plugin of a declared market, read without network
       # (local folders and archives, answers of a GitHub API in the cache); a market that cannot be read so is skipped.
       # @param word [String] First word of the command
