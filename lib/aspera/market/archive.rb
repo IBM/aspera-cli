@@ -39,13 +39,18 @@ module Aspera
 
       # @return [Folder] The market, extracted on first use
       # @raise [Error] If the archive cannot be read, its SHA-256 differs, or an entry is refused
-      def folder
+      def extracted
         @folder ||= Folder.new(extract)
       end
 
       # @return [Hash] Index of the market, valid (see `Folder#index`)
       # @raise [Error] If the archive cannot be read, or its index is missing or invalid
-      def index = folder.index
+      def index = extracted.index
+
+      # @param name [String] File relative to the root of the archive, e.g. `<NAME>/SKILL.md`
+      # @return [String, nil] Content of the file, `nil` if not found
+      # @raise [Error] If the archive cannot be read
+      def file(name) = extracted.file(name)
 
       # Delete the extracted files
       # @return [nil]

@@ -54,7 +54,7 @@ module Aspera
           end
 
           it 'place the options of ascp before the option smtp of config' do
-            expect(Cli::Plugins::Config.option_specs.keys.each_cons(5).to_a).to(include(%i[plugin_folder sdk_url locations_url sdk_folder smtp]))
+            expect(Cli::Plugins::Config.option_specs.keys.each_cons(6).to_a).to(include(%i[plugin plugin_folder sdk_url locations_url sdk_folder smtp]))
           end
         end
 
@@ -139,7 +139,7 @@ module Aspera
           # @param args [Array<String>] Arguments of the command line
           # @return [Array(String, String, Process::Status)] Output, error output and status of `ascli` with the plugin folder
           def run_cli(*args)
-            cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Cli::Info::CMD_NAME), *args, "--plugin-folder=#{folder}", '--version-check-days=0']
+            cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Cli::Info::CMD_NAME), *args, "--plugin.folder=#{folder}", '--version-check-days=0']
             Open3.capture3({'ASCLI_HOME' => home}, *cmd)
           end
 

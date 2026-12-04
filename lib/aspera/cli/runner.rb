@@ -336,7 +336,7 @@ module Aspera
         {e: error, t: "Other(#{error.class.name})", debug: true, exit: ExitCode::ERROR}
       end
 
-      # Location of an unexpected error in the code of a plugin (built-in or from option `plugin_folder`)
+      # Location of an unexpected error in the code of a plugin (built-in or from option `plugin.folder`)
       # @param error [Exception] Error
       # @return [String, nil] First line of the backtrace in a plugin folder, e.g. `<FOLDER>/my_plugin.rb:12:in 'action_list'`, `nil` if none
       def plugin_location(error)

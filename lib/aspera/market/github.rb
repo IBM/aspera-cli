@@ -128,7 +128,7 @@ module Aspera
 
       # @return [Folder] The index and the bundles of the index, extracted from the archive of the commit on first use
       # @raise [Error] If the archive cannot be read, or an entry of a bundle is refused (link)
-      def folder
+      def extracted
         @folder ||= Folder.new(extract)
       end
 

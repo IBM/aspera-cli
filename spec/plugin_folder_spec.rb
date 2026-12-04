@@ -3,7 +3,8 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-# Option `plugin_folder`: list of folders where plugins are looked up, `DEF` is the folder `plugins` of the configuration folder.
+# Option `plugin`, key `folder`: list of folders where plugins are looked up, `DEF` is the folder `plugins` of the configuration folder.
+# Deprecated option `plugin_folder`: converted to `plugin.folder`.
 
 require_relative 'spec_helper'
 require_relative '../lib/aspera/bundle_registry'
@@ -14,6 +15,9 @@ require_relative '../lib/aspera/cli/special_values'
 require_relative '../lib/aspera/log'
 require 'tmpdir'
 require 'fileutils'
+require 'json'
+require 'open3'
+require 'rbconfig'
 
 module Aspera
   module Cli
@@ -40,10 +44,10 @@ module Aspera
           FileUtils.rm_rf(other)
         end
 
-        # @param value [Array<String>] Value of option `plugin_folder`
+        # @param value [Array<String>, String, nil] Value of key `folder` of option `plugin`, `nil`: not set
         # @return [Array<Symbol>] Plugins found
         def plugins_with(value)
-          allow(options).to(receive(:get_option).with(:plugin_folder).and_return(value))
+          allow(options).to(receive(:get_option).with(:plugin).and_return(value.nil? ? nil : {'folder' => value}))
           config.add_plugin_lookup_folders
           factory.add_plugins_from_lookup_folders
           factory.plugin_list
@@ -61,7 +65,7 @@ module Aspera
         it 'warns when the folder plugins of the configuration folder has plugins and is not used' do
           allow(Log.log).to(receive(:warn))
           plugins_with([other])
-          expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(match(/Plugins of .+ are not used: add DEF to option plugin_folder/)) }
+          expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(match(/Plugins of .+ are not used: add DEF to option plugin.folder/)) }
         end
 
         it 'warns when the folder plugins of the configuration folder has only a bundle and is not used' do
@@ -70,7 +74,7 @@ module Aspera
           File.write(File.join(home_plugins, 'bundled', BundleRegistry::MANIFEST), "name: bundled\ntitle: Bundled\ncommands: true\n")
           allow(Log.log).to(receive(:warn))
           plugins_with([other])
-          expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(match(/Plugins of .+ are not used: add DEF to option plugin_folder/)) }
+          expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(match(/Plugins of .+ are not used: add DEF to option plugin.folder/)) }
         end
 
         it 'finds the bundles of the folders' do
@@ -96,6 +100,42 @@ module Aspera
         it 'uses no folder for an empty list' do
           allow(Log.log).to(receive(:warn))
           expect(plugins_with([])).to(be_empty)
+        end
+
+        it 'uses the folder plugins of the configuration folder when option plugin is not set, and a single folder given as a string' do
+          expect(plugins_with(nil)).to(eq(%i[mine]))
+          allow(Log.log).to(receive(:warn))
+          expect(plugins_with(other)).to(eq(%i[mine theirs]))
+        end
+
+        describe 'on the command line' do
+          let(:source_root) { File.expand_path('..', __dir__) }
+
+          # @param args [Array<String>] Options
+          # @return [Array(Hash, String)] Value of option `plugin`, and error output
+          def plugin_option(*args)
+            cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Info::CMD_NAME), *args, '--show-config', '--fields=plugin', '--format=json', '--version-check-days=0']
+            output, error, status = Open3.capture3({'ASCLI_HOME' => home}, *cmd)
+            expect(status.exitstatus).to(eq(0), error)
+            [JSON.parse(output), error]
+          end
+
+          it 'converts the deprecated option plugin_folder to plugin.folder, with a warning' do
+            value, error = plugin_option("--plugin-folder=#{other}", "--plugin-folder=#{home_plugins}")
+            expect(value).to(eq({'folder' => [other, home_plugins]}))
+            expect(error).to(include('Option plugin_folder is deprecated after 4.30.0: use --plugin.folder'))
+          end
+
+          it 'gives priority to option plugin over the deprecated option, whatever the order' do
+            value, = plugin_option("--plugin.folder=#{other}", "--plugin-folder=#{home_plugins}")
+            expect(value).to(eq({'folder' => other}))
+          end
+
+          it 'sets one key of a market with a dot path' do
+            value, error = plugin_option('--plugin.market.public.url=https://github.com/<OWNER>/<REPO>', '--plugin.market.public.ref=main', "--plugin.folder=@json:#{JSON.generate([other])}")
+            expect(value).to(eq({'folder' => [other], 'market' => {'public' => {'url' => 'https://github.com/<OWNER>/<REPO>', 'ref' => 'main'}}}))
+            expect(error).not_to(include('deprecated'))
+          end
         end
       end
     end

@@ -48,10 +48,10 @@ module Aspera
           output, error, status = ascli('config', 'plugins', 'create', 'my_app', @plugins)
           expect(status).to(eq(ExitCode::SUCCESS), error)
           expect(JSON.parse(output)).to(eq("Created #{@plugins}/my_app: plugin.yaml, commands.rb, spec/my_app_spec.rb"))
-          output, error, status = ascli('config', 'plugins', 'show', 'my_app', "--plugin-folder=#{@plugins}")
+          output, error, status = ascli('config', 'plugins', 'show', 'my_app', "--plugin.folder=#{@plugins}")
           expect(status).to(eq(ExitCode::SUCCESS), error)
           expect(JSON.parse(output)).to(include('status' => 'available', 'form' => 'bundle', 'version' => '0.1.0'))
-          output, error, status = ascli('my_app', 'example', "--plugin-folder=#{@plugins}")
+          output, error, status = ascli('my_app', 'example', "--plugin.folder=#{@plugins}")
           expect([JSON.parse(output), status]).to(eq(['You called plugin my_app', ExitCode::SUCCESS]), error)
           report = File.join(@home, 'report.json')
           _, error, status = Open3.capture3(RbConfig.ruby, "-I#{source_root}/lib", Gem.bin_path('rspec-core', 'rspec'),

@@ -144,7 +144,7 @@ module Aspera
       # @return [Result, nil] Result of the command
       # @raise [Cli::Error] Error of the command, e.g. `Cli::BadArgument`
       def ascli(*args)
-        argv = args.map(&:to_s) + plugin_folders.map { |folder| "--plugin-folder=#{folder}" } + %w[--version-check-days=0 --progress-bar=no]
+        argv = args.map(&:to_s) + ["--plugin.folder=@json:#{JSON.generate(plugin_folders)}", '--version-check-days=0', '--progress-bar=no']
         # Options in environment variables are not those of the spec
         env_prefix = "#{Info::CMD_NAME.upcase}_"
         environment = ENV.to_h.select { |name, _| name.start_with?(env_prefix) }

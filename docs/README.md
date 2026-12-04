@@ -3003,8 +3003,8 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
 | Commands that change the configuration: `config preset set`, `delete`, `unset`, `initialize`, `update`, `ask`, `secure`, `config wizard`, `config initdemo`, `config vault create`, `delete`, `import`, `password` | The presets and the vault are the ones of the operator: changed by a client, a secret of the server could be sent to a host of the client |
 | Options `vault` and `vault_password` | Secret stores of `@vault:`: a file store is created and written at the path given, other stores connect to the server given |
-| Option `plugin_folder` | Plugins are Ruby code |
-| Plugins of the folders of option `plugin_folder` (by default, folder `plugins` of the configuration folder) | Ruby code: not loaded at other levels, also if the file was there before |
+| Option `plugin`, keys `folder` and `market` (and deprecated option `plugin_folder`) | Plugins are Ruby code: the folders where they are looked up, and the markets where they are found |
+| Plugins of the folders of option `plugin.folder` (by default, folder `plugins` of the configuration folder) | Ruby code: not loaded at other levels, also if the file was there before |
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
@@ -7024,7 +7024,9 @@ OPTIONS: global
       --ascp-logs.thresholds=HASH               Diagnostic thresholds
 -P, --preset=VALUE                              Load the named option preset from current config file
     --version-check-days=INT                    Period in days to check new version (zero to disable)
-    --plugin-folder=LIST                        Folders where to find additional plugins (DEF: folder plugins of the configuration folder)
+    --plugin=HASH                               Plugins: folders where they are looked up, and markets
+      --plugin.folder=VALUE                     Folders where additional plugins are looked up: a plugin of a folder later in the list has priority over one of the same name of a folder before it, and of the gem
+      --plugin.market=HASH                      Markets of plugins, by name (lower case letters, digits, `_`): Git repositories of a GitHub host, folders, or archives (packs)
     --sdk-url=VALUE                             Ascp: URL to get Aspera Transfer Executables
     --locations-url=LIST                        Ascp: URLs to get download locations of Aspera Transfer Daemon
     --sdk-folder=VALUE                          Ascp: Path to folder with ascp (or product with "product:")
@@ -7140,10 +7142,10 @@ ascli config plugins list
 ╰────────┴─────────┴─────────┴───────────┴────────┴────────╯
 ```
 
-- Column `source` is `builtin` for a plugin of the gem, and `local` for a plugin of a folder of option `plugin_folder`.
+- Column `source` is `builtin` for a plugin of the gem, and `local` for a plugin of a folder of option `plugin.folder`.
 - Column `version` is the version of a bundle released apart from the gem (field `version` of its manifest).
 - Column `status` is `available`, or the reason why the plugin cannot be used (e.g. `missing gem <gem>`).
-- A plugin of a folder of option `plugin_folder` replaces a plugin of the same name of a folder with less priority, or of the gem: the plugin replaced is also listed, with status `replaced by <FOLDER>`.
+- A plugin of a folder of option `plugin.folder` replaces a plugin of the same name of a folder with less priority, or of the gem: the plugin replaced is also listed, with status `replaced by <FOLDER>`.
 - Bundles of a plugin folder without commands (e.g. a dependency of other plugins) are listed too.
 - The path of each plugin is shown with `--fields=DEF,path`. Only the built-in plugins: `--select.source=builtin`.
 
@@ -7159,19 +7161,20 @@ REST APIs of Aspera legacy applications (Aspera Node, Shares, Console, Orchestra
 
 Aspera on Cloud and Faspex 5 rely on OAuth.
 
-Plugins are looked up in the folder of the gem (built-in plugins), and in the folders of option `plugin_folder` (list):
+Plugins are looked up in the folder of the gem (built-in plugins), and in the folders of option `plugin`, key `folder` (list):
 
 - By default (`DEF`): folder `plugins` of the configuration folder (option `home`).
-- Folders given replace the default, which can still be included with the special value `DEF`.
-- Each use of the option appends to the list: `--plugin-folder=DEF --plugin-folder=<FOLDER>`. A plugin of a folder later in the list has priority over one of the same name.
-- `--plugin-folder=@json:[]`: no folder other than the one of the gem.
-- Permissions (not on Windows), as `ssh` checks the files of keys: a folder of option `plugin_folder` that the group or others can write, or that another user than the current one or `root` owns, is not used, with a warning. The same for a plugin in it (its file, or the folder of a bundle and all its content): the plugin is unavailable (status of `config plugins list`). The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
-- Gems of plugins (field `gems` of a manifest): folder `gems/<RUBY_ABI>` of the configuration folder (e.g. `~/.aspera/ascli/gems/3.4.0`, one folder for each version of Ruby, as for native extensions), added to the gem path at start, at security level `low` (as the plugins of option `plugin_folder`), with the same check of permissions. A missing gem gives the command that installs it there, with the Ruby that runs `ascli`, e.g. `/usr/bin/ruby /usr/bin/gem install --install-dir ~/.aspera/ascli/gems/3.4.0 <GEM>`. This works with the portable packages and the container (keep the configuration folder in a volume). With Bundler, only the gems of the `Gemfile` can be loaded.
+- Folders given replace the default, which can still be included with the special value `DEF`: `--plugin.folder=@json:["DEF","<FOLDER>"]`. A plugin of a folder later in the list has priority over one of the same name.
+- A single folder can be given as a string: `--plugin.folder=<FOLDER>`.
+- `--plugin.folder=@json:[]`: no folder other than the one of the gem.
+- Option `plugin_folder` is deprecated: its value is used as key `folder` of option `plugin`, when it is not set (e.g. option `plugin_folder` in a preset, and `--plugin.folder` on the command line: the latter is used).
+- Permissions (not on Windows), as `ssh` checks the files of keys: a folder of option `plugin.folder` that the group or others can write, or that another user than the current one or `root` owns, is not used, with a warning. The same for a plugin in it (its file, or the folder of a bundle and all its content): the plugin is unavailable (status of `config plugins list`). The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
+- Gems of plugins (field `gems` of a manifest): folder `gems/<RUBY_ABI>` of the configuration folder (e.g. `~/.aspera/ascli/gems/3.4.0`, one folder for each version of Ruby, as for native extensions), added to the gem path at start, at security level `low` (as the plugins of option `plugin.folder`), with the same check of permissions. A missing gem gives the command that installs it there, with the Ruby that runs `ascli`, e.g. `/usr/bin/ruby /usr/bin/gem install --install-dir ~/.aspera/ascli/gems/3.4.0 <GEM>`. This works with the portable packages and the container (keep the configuration folder in a volume). With Bundler, only the gems of the `Gemfile` can be loaded.
 
-The folders of option `plugin_folder`:
+The folders of option `plugin.folder` (with the markets: key `market`):
 
 ```shell
-ascli --show-config --fields=plugin_folder
+ascli --show-config --fields=plugin
 ```
 
 You can create the skeleton of a new plugin, a bundle (see [Writing a plugin bundle](#writing-a-plugin-bundle)) with its manifest, its commands and a spec, like this (in folder `plugins` of the configuration folder without folder argument; an existing folder is refused):
@@ -7185,14 +7188,14 @@ Created ./foo: plugin.yaml, commands.rb, spec/foo_spec.rb
 ```
 
 ```shell
-ascli --plugin-folder=. foo example
+ascli --plugin.folder=. foo example
 ```
 
 The spec runs the command `example` of the plugin with the test kit of the gem (`aspera/cli/test_kit`, with RSpec): `rspec foo/spec`.
 
 #### Writing a plugin
 
-A plugin is, in a plugin folder (option `plugin_folder`, by default folder `plugins` of the configuration folder), either a Ruby file (this section), or a folder with a manifest, for a plugin with several files, a transfer agent or schemas (see [Writing a plugin bundle](#writing-a-plugin-bundle)).
+A plugin is, in a plugin folder (option `plugin.folder`, by default folder `plugins` of the configuration folder), either a Ruby file (this section), or a folder with a manifest, for a plugin with several files, a transfer agent or schemas (see [Writing a plugin bundle](#writing-a-plugin-bundle)).
 
 - **Name**: the file name is the plugin name, which is the first command, e.g. file `my_app.rb` for command `my_app`.
   The file defines class `Aspera::Cli::Plugins::<Class>`, the name in CamelCase (`MyApp`), subclass of `Base` (`aspera/cli/plugins/base`).
@@ -7268,7 +7271,7 @@ end
 ```
 
 ```shell
-ascli --plugin-folder=<FOLDER> my_app item list --url=https://app.example.com/api --username=<USERNAME> --password=<PASSWORD> --page-size=10
+ascli --plugin.folder=<FOLDER> my_app item list --url=https://app.example.com/api --username=<USERNAME> --password=<PASSWORD> --page-size=10
 ```
 
 #### Writing a plugin bundle
@@ -7383,8 +7386,8 @@ end
 ```
 
 ```shell
-ascli --plugin-folder=<FOLDER> config plugins show my_app
-ascli --plugin-folder=<FOLDER> my_app item list --url=https://app.example.com/api --username=<USERNAME> --password=<PASSWORD> --page-size=10
+ascli --plugin.folder=<FOLDER> config plugins show my_app
+ascli --plugin.folder=<FOLDER> my_app item list --url=https://app.example.com/api --username=<USERNAME> --password=<PASSWORD> --page-size=10
 ```
 
 ### Plugins vs Transfer Agents

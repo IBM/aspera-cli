@@ -46,7 +46,7 @@ module Aspera
 
       it 'has no conflict in the plugins of the gem, with the options of the engine' do
         Dir.mktmpdir do |home|
-          runner = Runner.new(%w[config echo x --plugin-folder=@json:[] --version-check-days=0], main_folder: home, config_file: nil)
+          runner = Runner.new(%w[config echo x --plugin.folder=@json:[] --version-check-days=0], main_folder: home, config_file: nil)
           runner.run_with_result
           factory = Plugins::Factory.instance
           builtin = factory.plugin_list.select { |name| factory.source_of(factory.registry[name]).eql?(Plugins::Factory::SOURCE_BUILTIN) }
@@ -96,7 +96,7 @@ module Aspera
         def ascli(*args)
           root = File.expand_path('..', __dir__)
           output, error, status = Open3.capture3({'ASCLI_HOME' => @home}, RbConfig.ruby, "-I#{root}/lib", File.join(root, 'bin', Info::CMD_NAME),
-            *args, "--plugin-folder=#{@plugins}", '--version-check-days=0', '--format=json')
+            *args, "--plugin.folder=#{@plugins}", '--version-check-days=0', '--format=json')
           [output, error, status.exitstatus]
         end
 

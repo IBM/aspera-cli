@@ -92,7 +92,7 @@ module Aspera
       # @return [Array(String, String, Integer)] Standard output, error output, exit status of `ascli` with the plugin folder
       def ascli(*args)
         root = File.expand_path('..', __dir__)
-        output, error, status = run(RbConfig.ruby, "-I#{root}/lib", File.join(root, 'bin', Cli::Info::CMD_NAME), *args, "--plugin-folder=#{@plugins}", '--version-check-days=0', '--format=json')
+        output, error, status = run(RbConfig.ruby, "-I#{root}/lib", File.join(root, 'bin', Cli::Info::CMD_NAME), *args, "--plugin.folder=#{@plugins}", '--version-check-days=0', '--format=json')
         [output, error, status.exitstatus]
       end
 

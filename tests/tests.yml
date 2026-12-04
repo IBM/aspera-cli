@@ -1700,7 +1700,7 @@ conf_plugins_run:
   args:
     - my_command
     - example
-    - --plugin-folder=$(TMP)
+    - --plugin.folder=$(TMP)
 conf_genkey_default:
   pre: |
     (TMP / 'my_key').delete rescue nil

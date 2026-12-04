@@ -1,0 +1,138 @@
+# frozen_string_literal: true
+
+# SPDX-FileCopyrightText: IBM Corp.
+# SPDX-License-Identifier: Apache-2.0
+
+# Commands `config plugins market list|browse|show` and `config plugins family list`, on markets declared in option `plugin` (key `market`):
+# folders, and a repository of a fake GitHub API (no network).
+
+require_relative 'bundle_registry_helper'
+require_relative '../lib/aspera/cli/test_kit'
+require_relative '../lib/aspera/market'
+require 'base64'
+require 'fileutils'
+require 'tmpdir'
+require 'yaml'
+
+module Aspera
+  RSpec.describe('config plugins market') do
+    include Cli::TestKit
+    include BundleRegistrySpecHelper
+
+    let(:public_folder) { Dir.mktmpdir }
+    let(:other_folder) { Dir.mktmpdir }
+    let(:commit) { 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678' }
+
+    # No plugin folder: markets are data
+    def plugin_folders = []
+
+    # @param folder   [String] Folder of the market
+    # @param name     [String] Name of the market
+    # @param plugins  [Hash{String => Hash}] Fields of the manifest of each bundle
+    def write_market(folder, name, plugins)
+      File.write(File.join(folder, Market::INDEX), {'name' => name, 'title' => "Market #{name}", 'families' => [{'name' => 'chat', 'title' => 'Chat'}]}.to_yaml)
+      plugins.each do |plugin, fields|
+        write_bundle(folder, plugin, manifest: {'name' => plugin, 'title' => "Product #{plugin}", 'version' => '1.0.0', 'engine' => '~> 1.0', 'commands' => true}.merge(fields).to_yaml)
+      end
+      Market::Folder.new(folder).write_index
+    end
+
+    # @return [Array<String>] Options that declare the markets `public` and `other`
+    def markets = ["--plugin.market.public.url=#{public_folder}", "--plugin.market.other.url=#{other_folder}"]
+
+    before do
+      write_market(public_folder, 'public', {'slack' => {'families' => ['chat'], 'description' => 'Messages'}, 'lib' => {'engine' => '>= 99'}})
+      write_market(other_folder, 'other', {'slack' => {'version' => '2.0.0'}, 'video' => {}})
+    end
+
+    after do
+      FileUtils.rm_rf(public_folder)
+      FileUtils.rm_rf(other_folder)
+    end
+
+    describe 'list' do
+      it 'lists the declared markets, with the number of plugins, and why a market cannot be read' do
+        result = ascli('config', 'plugins', 'market', 'list', *markets, '--plugin.market.broken.url=/nowhere/market.tgz')
+        expect(result.data.map { |row| row.slice(:market, :plugins, :trusted) }).to(eq([
+          {market: 'public', plugins: 2, trusted: false},
+          {market: 'other', plugins: 2, trusted: false},
+          {market: 'broken', plugins: nil, trusted: false}
+        ]))
+        expect(result.data.map { |row| row[:status] }).to(eq(['ok', 'ok', 'archive /nowhere/market.tgz: not found']))
+      end
+
+      it 'lists no market by default' do
+        expect(ascli('config', 'plugins', 'market', 'list').data).to(be_empty)
+      end
+    end
+
+    describe 'browse' do
+      it 'lists the plugins of all markets, with their compatibility' do
+        rows = ascli('config', 'plugins', 'market', 'browse', *markets).data
+        expect(rows.map { |row| [row[:market], row[:plugin], row[:version], row[:compatible]] }).to(eq([
+          ['public', 'lib', '1.0.0', false],
+          ['public', 'slack', '1.0.0', true],
+          ['other', 'slack', '2.0.0', true],
+          ['other', 'video', '1.0.0', true]
+        ]))
+        expect(rows[1].slice(:families, :description, :installed)).to(eq({families: ['chat'], description: 'Messages', installed: nil}))
+      end
+
+      it 'lists the plugins of one market, declared or given by its path, refuses a name not declared' do
+        expect(ascli('config', 'plugins', 'market', 'browse', 'other', *markets).data.map { |row| row[:plugin] }).to(eq(%w[slack video]))
+        expect(ascli('config', 'plugins', 'market', 'browse', other_folder).data.map { |row| row[:market] }.uniq).to(eq([other_folder]))
+        expect { ascli('config', 'plugins', 'market', 'browse', 'nowhere', *markets) }.to(raise_error(Cli::BadArgument, 'No market nowhere, declared: public, other'))
+      end
+
+      it 'skips a market that cannot be read, with a warning, when all are listed' do
+        allow(Log.log).to(receive(:warn))
+        rows = ascli('config', 'plugins', 'market', 'browse', *markets, '--plugin.market.broken.url=/nowhere/market.tgz').data
+        expect(rows.length).to(eq(4))
+        expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(eq('Market broken is not read: archive /nowhere/market.tgz: not found')) }
+      end
+
+      it 'refuses a market given by its path at security level medium' do
+        expect { ascli('config', 'plugins', 'market', 'browse', other_folder, '--security.level=medium') }.to(raise_error(Cli::BadArgument, /disabled by security level medium/))
+      end
+    end
+
+    describe 'show' do
+      it 'shows the manifest of a plugin of a market, by market and name, or by name if a single market has it' do
+        data = ascli('config', 'plugins', 'market', 'show', 'public/slack', *markets).data
+        expect(data).to(include('market' => 'public', 'name' => 'slack', 'version' => '1.0.0', 'commands' => true, 'compatible' => true, 'installed' => nil))
+        expect(ascli('config', 'plugins', 'market', 'show', 'video', *markets).data).to(include('market' => 'other', 'name' => 'video'))
+      end
+
+      it 'refuses a plugin in several markets, or in none' do
+        expect { ascli('config', 'plugins', 'market', 'show', 'slack', *markets) }.to(raise_error(Cli::BadArgument, 'Plugin slack is in several markets: public, other: use <MARKET>/slack'))
+        expect { ascli('config', 'plugins', 'market', 'show', 'nothing', *markets) }.to(raise_error(Cli::BadIdentifier, /nothing: not found/))
+        expect { ascli('config', 'plugins', 'market', 'show', 'public/nothing', *markets) }.to(raise_error(Cli::BadIdentifier, /nothing: not found/))
+      end
+    end
+
+    describe 'family list' do
+      it 'lists the families of the markets, with their plugins' do
+        expect(ascli('config', 'plugins', 'family', 'list', *markets).data).to(eq([
+          {market: 'public', family: 'chat', title: 'Chat', description: nil, plugins: ['slack']},
+          {market: 'other', family: 'chat', title: 'Chat', description: nil, plugins: []}
+        ]))
+      end
+    end
+
+    describe 'on GitHub' do
+      it 'browses a private repository of GitHub Enterprise Server, with the token' do
+        token = SecureRandom.hex(16)
+        index = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX)))
+        http_answers do |request|
+          case request.path
+          when '/api/v3/repos/owner/repo/commits' then [{'sha' => commit}]
+          when '/api/v3/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index.to_yaml)}
+          end
+        end
+        rows = ascli('config', 'plugins', 'market', 'browse', 'ibm', '--plugin.market.ibm.url=https://github.example.com/owner/repo', "--plugin.market.ibm.token=#{token}").data
+        expect(rows.map { |row| row[:plugin] }).to(eq(%w[lib slack]))
+        expect(http_requests.map { |request| request.headers['authorization'] }).to(all(eq("Bearer #{token}")))
+      end
+    end
+  end
+end

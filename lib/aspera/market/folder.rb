@@ -34,6 +34,19 @@ module Aspera
       # @return [String] Path of the index file
       def index_file = File.join(@folder, INDEX)
 
+      # @param name [String] File relative to the folder, e.g. `<NAME>/SKILL.md`
+      # @return [String, nil] Content of the file, `nil` if not found
+      def file(name)
+        path = File.join(@folder, name)
+        File.file?(path) ? File.read(path) : nil
+      end
+
+      # @return [Folder] Itself: the files are local (same interface as the other sources)
+      def extracted = self
+
+      # @return [nil] Nothing to delete (same interface as the other sources)
+      def cleanup = nil
+
       # Index of the market as written in the folder: its plugins are not generated again from the bundles, as for a market on GitHub.
       # @return [Hash] The index, valid
       # @raise [Error] If the folder has no index, or if it is invalid

@@ -265,7 +265,7 @@ module Aspera
         [path, UriReader.file_url(path)].each do |url|
           archive = Market::Archive.new(url, sha256: Digest::SHA256.file(path).hexdigest.upcase)
           expect(archive.index['plugins'].map { |entry| entry['name'] }).to(eq(['chat']))
-          extracted = archive.folder.folder
+          extracted = archive.extracted.folder
           expect(File.read(File.join(extracted, 'chat', 'plugin.yaml'))).to(include('name: chat'))
           archive.cleanup
           expect(File.exist?(extracted)).to(be(false))

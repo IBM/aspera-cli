@@ -80,7 +80,7 @@ Members: `options` (`Parser`), `transfer` (service `transfer` of bundle `xfer`: 
 3. `Plugins::Config` (only a CLI plugin: option declaration and command handlers), then `Mailer` and `SecretFinder`
 
 `Context#validate` checks that all mandatory members are set.
-Then `run_with_result` adds the plugin folders (option `plugin_folder`), includes the modules that their bundles mount on `config` with their options, and creates the service `transfer`: its options are declared after those of `config`, and option `transfer` is read when the agents of the bundles of the plugin folders are known.
+Then `run_with_result` adds the plugin folders (option `plugin.folder`), includes the modules that their bundles mount on `config` with their options, and creates the service `transfer`: its options are declared after those of `config`, and option `transfer` is read when the agents of the bundles of the plugin folders are known.
 
 #### CLI Options
 
@@ -158,7 +158,7 @@ The Faspex 4 plugin was removed (end of support).
 - [`oauth.rb`](../lib/aspera/cli/plugins/oauth.rb) - Module included by plugins using OAuth (it includes `BasicAuth`); its options come from modules `OauthWebOptions` (`client_id`, `client_secret`, `redirect_uri`) and `OauthJwtOptions` (`private_key`, `passphrase`), which a plugin of the web flow only can add with `use_options`
 - [`factory.rb`](../lib/aspera/cli/plugins/factory.rb) - Plugin factory (singleton); discovers plugins by scanning the plugin folders
 
-**External Plugins**: files `<name>.rb`, and bundles `<name>/plugin.yaml` (see "Plugin bundles"), of the folders of option `plugin_folder` and of folder `plugins` of the main folder (added by `Bootstrapper`), registered by `Factory` at security level `low`. The file name is the plugin name, the class is `Plugins::<CamelCase name>`. The file is loaded with `require`: it requires the files of the gem it uses (e.g. `require 'aspera/cli/plugins/base'`), since built-in files use `require_relative` and load only what they need. On an unexpected error (not a `Cli::Error`), `Runner` logs at level `info` the first line of the backtrace in a plugin folder. See "Writing a plugin" in the manual.
+**External Plugins**: files `<name>.rb`, and bundles `<name>/plugin.yaml` (see "Plugin bundles"), of the folders of option `plugin.folder` and of folder `plugins` of the main folder (added by `Bootstrapper`), registered by `Factory` at security level `low`. The file name is the plugin name, the class is `Plugins::<CamelCase name>`. The file is loaded with `require`: it requires the files of the gem it uses (e.g. `require 'aspera/cli/plugins/base'`), since built-in files use `require_relative` and load only what they need. On an unexpected error (not a `Cli::Error`), `Runner` logs at level `info` the first line of the backtrace in a plugin folder. See "Writing a plugin" in the manual.
 
 #### Command DSL
 
@@ -901,7 +901,7 @@ The class of the error depends on who is at fault, not on where the check is (ar
 | Secret reference or store (option `vault`)                                                                    | `Secret::Error`, `Secret::NotFound` (none, or several, found) | `Vault`, 1; `Identifier`, 4                         |
 | Component of the local system missing or unsuitable: SDK, tool, font, encoder, graphical environment, systemd | `EnvironmentError`                                            | `Environment`, 1                                    |
 | Failure of a remote service or command: neither a bug nor of the user                                         | `Error` (`Aspera::Error` itself), `Ssh::Error`                | `Error`, 1; `SSH`, 1                                |
-| Wrong argument from the code of a plugin (`plugin_folder`) to the API of `ascli`, e.g. `Cli::Result`          | `ArgumentError`, `TypeError`                                  | `Other(<class>)`, 1, location in the plugin (debug) |
+| Wrong argument from the code of a plugin (`plugin.folder`) to the API of `ascli`, e.g. `Cli::Result`          | `ArgumentError`, `TypeError`                                  | `Other(<class>)`, 1, location in the plugin (debug) |
 
 Only a bug is reported with its location in the code: `AssertError`, `InternalError`, and an error not raised on purpose by the gem, e.g. `NoMethodError`, or `RuntimeError` of a bare `raise '<message>'`.
 Any other `Aspera::Error` is reported without location, with the label of its class (`Runner#other_error_info`), after the categories added by bundles (`ExitCode.add_error`).
@@ -1137,7 +1137,7 @@ Sources of plugins, first one wins for a given name:
 
 | Source | Security level | Content |
 | --- | --- | --- |
-| Folders of option `plugin_folder` (default: `plugins` of the configuration folder) | `low` | Single files and bundles |
+| Folders of option `plugin.folder` (default: `plugins` of the configuration folder) | `low` | Single files and bundles |
 | `lib/aspera/plugins/` of the gem | all | Built-in bundles |
 | `lib/aspera/cli/plugins/` of the gem | all | `config`, `mcp` (base classes are not plugins) |
 | Other gems: `Gem.find_files('aspera/plugins/*/plugin.yaml')`, only if decided (GATE 0) | `low` | Bundles; never replace a built-in name |
@@ -1241,7 +1241,7 @@ Commands sent by an MCP client (`mcp server`) are untrusted input: they run in t
 A feature that does one of the following is available only at level `low`:
 
 - Executes code or a command: ERB (`notify_template`), JavaScript (`http.proxy.pac`), a command (`ui.command`), a downloaded executable (`sdk_url`), scripts (`faspex5 postprocessing`)
-- Loads code: Ruby plugins (folder `plugins` of the configuration folder, `plugin_folder`), and what selects where they are loaded from (`home`)
+- Loads code: Ruby plugins (folder `plugins` of the configuration folder, `plugin.folder`), and what selects where they are loaded from (`home`)
 - Writes a file chosen by the client: `out.file`, `pid_file`; downloaded files go only in `writable_paths`
 
 How it is enforced, in one place for each kind of feature:

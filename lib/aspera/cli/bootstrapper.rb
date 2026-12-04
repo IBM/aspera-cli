@@ -29,7 +29,7 @@ module Aspera
     # Responsibilities:
     #   - resolve context.main_folder (option :home)
     #   - populate context.persistency, context.presets, context.vault, context.http_config, context.progress_bar
-    #   - register the plugin lookup folder of the gem (other folders: option `plugin_folder`, see `Plugins::Config#add_plugin_lookup_folders`)
+    #   - register the plugin lookup folder of the gem (other folders: option `plugin.folder`, see `Plugins::Config#add_plugin_lookup_folders`)
     #   - register @preset / @vault extended-value handlers
     #   - configure global singletons: Rest::Parameters, OAuth::Factory, SSL, Rest::ErrorAnalyzer
     #     (those of transfers are configured by the service `transfer`)

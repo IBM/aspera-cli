@@ -8,6 +8,7 @@ require_relative '../deprecation'
 require_relative '../error'
 require_relative '../gem_checker'
 require_relative '../http'
+require_relative '../market_actions'
 require_relative '../info'
 require_relative '../option/type'
 require_relative '../parser'
@@ -29,7 +30,6 @@ require_relative '../../environment'
 require_relative '../../gem_folder'
 require_relative '../../hash_ext'
 require_relative '../../log'
-require_relative '../../market/folder'
 require_relative '../../uri_reader'
 require_relative '../../oauth/client/factory'
 require_relative '../../oauth/client/jwt'
@@ -48,6 +48,7 @@ module Aspera
       # Manage the CLI config file
       class Config < Base
         include VaultActions
+        include MarketActions
         include GemChecker
         include PresetActions
         include CompletionActions
@@ -360,12 +361,21 @@ module Aspera
               {name: :name},
               {name: :folder, mandatory: false, complete: :folder, access: :write}
             ]
-          commands_under :market, description: 'Markets of plugins' do
+          commands_under :market, description: 'Markets of plugins (option plugin, key market)' do
+            command :list, description: 'List the declared markets: URL, number of plugins, status'
+            command :browse, description: 'List the plugins of a market, or of all declared markets: version, title, families, compatibility, version installed',
+              arguments: [{name: :market, description: 'Name of a declared market, or URL or path of a market (security level low)', mandatory: false, default: nil}]
+            command :show, description: 'Show the manifest of a plugin of a market, its compatibility and the version installed',
+              arguments: [{name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'}]
             command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
               arguments: [
                 {name: :folder, complete: :folder, access: :write},
                 {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
               ]
+          end
+          commands_under :family, description: 'Families of plugins of the markets' do
+            command :list, description: 'List the families of a market, or of all declared markets, with their plugins',
+              arguments: [{name: :market, mandatory: false, default: nil}]
           end
         end
 
@@ -377,7 +387,9 @@ module Aspera
         # Mounted modules may place theirs before an option of config (`option ..., before:`).
         option :preset,             description: 'Load the named option preset from current config file',             short: 'P', on_set: :load_preset, complete: :preset
         option :version_check_days, description: 'Period in days to check new version (zero to disable)',             allowed: Option::Type::INTEGER, default: DEFAULT_CHECK_NEW_VERSION_DAYS
-        option :plugin_folder,      description: "Folders where to find additional plugins (#{SpecialValues::DEF}: folder plugins of the configuration folder)", allowed: Option::Type::STRING_ARRAY, default: [SpecialValues::DEF], complete: :folder, security: :low
+        option :plugin,             description: 'Plugins: folders where they are looked up, and markets', schema: Schema::Registry::PLUGIN_OPTIONS
+        option :plugin_folder,      description: "Folders where to find additional plugins (#{SpecialValues::DEF}: folder plugins of the configuration folder)", allowed: Option::Type::STRING_ARRAY, complete: :folder, security: :low,
+          on_set: :plugin_folder_converted, deprecation: {last: '4.30.0', message: 'use --plugin.folder'}
         option :smtp,               schema: Schema::Registry::SMTP_OPTIONS
         option :notify_to,          description: 'Email: Recipient for notification of transfers'
         option :notify_template,    description: 'Email: ERB template for notification of transfers', security: :low
@@ -424,20 +436,28 @@ module Aspera
 
         attr_reader :gem_url
 
-        # Add the folders of option `plugin_folder` to the plugin lookup: `DEF` is the folder `plugins` of the configuration folder,
+        # Add the folders of option `plugin.folder` to the plugin lookup: `DEF` is the folder `plugins` of the configuration folder,
         # and the gem folder of the configuration folder to the gem path (see `GemFolder`), at security level `low` only, as these plugins.
         # Called once options are final, before plugins are looked up: the last folder has priority.
         # @return [nil]
         def add_plugin_lookup_folders
           home_plugins = File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME)
-          folders = options.get_option(:plugin_folder)
+          # A single folder may be given as a String
+          folders = Array((options.get_option(:plugin) || {}).transform_keys(&:to_s).fetch(PLUGIN_FOLDER_KEY, [SpecialValues::DEF]))
           # Before 4.30, this folder was always used: plugins there would silently stop working
           unused_home = !folders.include?(SpecialValues::DEF) && Dir.glob(["*#{Environment::RB_EXT}", "*/#{BundleRegistry::MANIFEST}"], base: home_plugins).any?
-          Log.log.warn { "Plugins of #{home_plugins} are not used: add #{SpecialValues::DEF} to option plugin_folder" } if unused_home
+          Log.log.warn { "Plugins of #{home_plugins} are not used: add #{SpecialValues::DEF} to option plugin.folder" } if unused_home
           folders.each { |f| Plugins::Factory.instance.add_lookup_folder(f.eql?(SpecialValues::DEF) ? home_plugins : f, security: :low) }
           # Gems of the plugins: code, as the plugins of these folders
           GemFolder.add(context.main_folder) if Security.instance.allowed?(:low)
           nil
+        end
+
+        # `on_set` callback of the deprecated option `plugin_folder`: its value is the key `folder` of option `plugin`,
+        # with less priority than a value of option `plugin` from any source (a configuration with the former option, and the new one on the command line)
+        # @param value [Array<String>] Folders
+        def plugin_folder_converted(value)
+          options.set_option(:plugin, {PLUGIN_FOLDER_KEY => value}, source: :plugin_preset, warn_deprecation: false, configured: true)
         end
 
         # `on_set` callback of option `preset`
@@ -593,26 +613,6 @@ module Aspera
           Result::Status.new("Created #{bundle_folder}: #{files.keys.join(', ')}")
         end
 
-        # Validate the folder of a market, then write the generated part of its index, or check that it is up to date
-        def action_plugins_market_index(folder:, mode:, **)
-          market = Market::Folder.new(folder)
-          errors = market.errors
-          raise Cli::Error, "Market #{market.folder} is not valid:\n#{errors.map { |error| "- #{error}" }.join("\n")}" unless errors.empty?
-          case mode
-          when :write
-            plugins = market.write_index
-            Result::Status.new("Wrote #{market.index_file}: #{plugins.length} plugin#{'s' unless plugins.length.eql?(1)}")
-          when :check
-            differences = market.outdated
-            unless differences.empty?
-              raise Cli::Error, "Index #{market.index_file} is not up to date:\n#{differences.map { |difference| "- #{difference}" }.join("\n")}\n" \
-                "Update it: #{Info::CMD_NAME} config plugins market index #{market.folder}"
-            end
-            Result::Status.new("Index #{market.index_file} is up to date")
-          else Aspera.error_unexpected_value(mode)
-          end
-        end
-
         def action_initdemo(**)
           cp = presets.config_presets
           if cp.key?(DEMO_PRESET)
@@ -732,6 +732,8 @@ module Aspera
         CONF_GLOBAL_SYM = :config
         # Folder containing custom plugins in user's config folder
         ASPERA_PLUGINS_FOLDERNAME = 'plugins'
+        # Key of option `plugin` with the plugin folders
+        PLUGIN_FOLDER_KEY = 'folder'
         PERSISTENCY_FOLDER = 'persist_store'
         # Persistency identifier of the hosts of login pages that the user accepted for `web_login`
         WEB_LOGIN_HOSTS_ID = 'web_login_hosts'

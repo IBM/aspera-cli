@@ -107,6 +107,12 @@ module Aspera
           expect(service_results.none? { |r| r.start_with?('-') }).to(be(true))
         end
 
+        it 'proposes the commands of the markets of plugins' do
+          expect(run_words('config', 'plugins')).to(include('market', 'family', 'list', 'show', 'create'))
+          expect(run_words('config', 'plugins', 'market')).to(eq(%w[list browse show index]))
+          expect(run_words('config', 'plugins', 'family')).to(eq(%w[list]))
+        end
+
         it 'proposes allowed values for an enum option' do
           results = run_words('--format')
           expect(results).to(eq(%w[text nagios ruby json jsonpp yaml table csv image]))
@@ -217,6 +223,7 @@ module Aspera
           expect(run_candidates('--ts.dir')).to(include("--ts.direction=\tDirection of transfer (on client side)"))
           expect(run_candidates('--out.t')).to(include(start_with("--out.table.\t"), start_with("--out.format=\t")))
           expect(run_candidates('--out.table.')).to(include(start_with("--out.table.pivot=\t")))
+          expect(run_candidates('--plugin.')).to(include(start_with("--plugin.folder=\t"), start_with("--plugin.market=\t")))
         end
 
         it 'proposes the keys of option query from the schema of the command' do

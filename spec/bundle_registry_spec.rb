@@ -393,7 +393,7 @@ module Aspera
         File.chmod(0o644, write_single(plugins, 'spec_bundle_single'))
       end
 
-      # @param security [Symbol, nil] Security level of the plugin folder, `:low` for a folder of option `plugin_folder`
+      # @param security [Symbol, nil] Security level of the plugin folder, `:low` for a folder of option `plugin.folder`
       def scan_plugins(security: :low)
         registry.add_source(plugins, security: security)
         registry.scan

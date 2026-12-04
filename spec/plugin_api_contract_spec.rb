@@ -70,7 +70,7 @@ module Aspera
       # @return [Array(String, String, Integer)] Standard output, error output, exit status
       def ascli(*args)
         cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Info::CMD_NAME), *args,
-          "--plugin-folder=#{plugin_folder}", "--plugin-folder=#{library_folder}", '--version-check-days=0']
+          "--plugin.folder=@json:#{JSON.generate([plugin_folder, library_folder])}", '--version-check-days=0']
         output, error, status = Open3.capture3({'ASCLI_HOME' => home}, *cmd)
         [output, error, status.exitstatus]
       end

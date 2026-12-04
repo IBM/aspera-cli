@@ -194,6 +194,77 @@ components:
           description: >-
             File locked while the command runs (created if needed, not deleted): a second instance cannot lock it.
             Shared by containers that mount the same volume of the same host.
+    PluginOptions:
+      type: object
+      description: >-
+        Plugins: folders where plugins are looked up, and markets where plugins are found.
+        Plugins of a folder, and markets, are used only at security level `low`: they are code.
+      additionalProperties: false
+      properties:
+        folder:
+          type:
+            - array
+            - string
+          x-cli-complete: folder
+          # Code is loaded from these folders: refused at levels medium and high
+          x-security: low
+          description: >-
+            Folders where additional plugins are looked up: a plugin of a folder later in the list has priority over one of the same name of a folder before it, and of the gem.
+            A single folder can be given as a string. `DEF`: folder `plugins` of the configuration folder.
+          items:
+            type: string
+          default:
+            - DEF
+        market:
+          type: object
+          # Code is installed from these markets: refused at levels medium and high
+          x-security: low
+          description: >-
+            Markets of plugins, by name (lower case letters, digits, `_`): Git repositories of a GitHub host, folders, or archives (packs).
+            No market by default.
+          propertyNames:
+            pattern: '^[a-z][a-z0-9_]*$'
+          additionalProperties:
+            $ref: "#/components/schemas/PluginMarket"
+          default: {}
+    PluginMarket:
+      type: object
+      description: >-
+        A market of plugins: its kind comes from `url`.
+        `https://<HOST>/<OWNER>/<REPO>`: repository of github.com, or of GitHub Enterprise Server (API `https://<HOST>/api/v3`).
+        An URL `https:` that ends with `.tgz` or `.tar.gz`, or the path or `file:` URL of a file: archive (pack of plugins).
+        The path or `file:` URL of a folder: folder of a market (e.g. a clone of its repository).
+      additionalProperties: false
+      required:
+        - url
+      properties:
+        url:
+          type: string
+          description: URL of the repository, of the archive, or path of a folder or of an archive.
+        ref:
+          type: string
+          description: 'GitHub: branch, tag or commit. Default: the default branch of the repository.'
+        path:
+          type: string
+          description: 'GitHub or folder: folder of the bundles and of the index `market.yaml`, relative to the repository or to the folder. Default: the root.'
+        token:
+          type: string
+          description: >-
+            GitHub: token with read access to the contents of the repository, for a private repository, or a higher rate limit.
+            Sent only to the API of the host of the repository. Use a reference to a secret, e.g. `@vault:` or `@env:`.
+        api_url:
+          type: string
+          description: 'GitHub: URL of the API. Default: `https://api.github.com` for github.com, else `https://<HOST>/api/v3`.'
+        sha256:
+          type: string
+          pattern: '^[0-9A-Fa-f]{64}$'
+          description: 'Archive: SHA-256 of the archive, checked before it is read.'
+        trusted:
+          type: boolean
+          description: >-
+            `true`: the instructions of its plugins (section `mcp` of their manifest) are given to the AI client by the MCP server.
+            Plugins of the gem and of plugin folders without market are trusted.
+          default: false
     McpServerOptions:
       type: object
       additionalProperties: false

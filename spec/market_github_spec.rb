@@ -169,9 +169,9 @@ module Aspera
           request.url.start_with?('https://codeload.example.com/') ? http_response(archive, headers: {'Content-Type' => 'application/x-gzip'}) : github(request)
         end
         market = described_class.new('https://github.com/owner/repo', token: token)
-        extracted = market.folder.folder
+        extracted = market.extracted.folder
         expect(Dir.glob('**/*', File::FNM_DOTMATCH, base: extracted).reject { |name| name.eql?('.') }.sort).to(eq(%w[chat chat/plugin.yaml market.yaml]))
-        expect(market.folder.index).to(eq(index))
+        expect(market.extracted.index).to(eq(index))
         codeload = http_requests.select { |request| request.url.start_with?('https://codeload.example.com/') }
         expect(codeload.length).to(eq(1))
         expect(codeload.first.headers).not_to(include('authorization'))
@@ -186,7 +186,7 @@ module Aspera
         http_answers do |request|
           request.url.start_with?('https://codeload.example.com/') ? http_response(archive, headers: {'Content-Type' => 'application/x-gzip'}) : github(request)
         end
-        expect { described_class.new('https://github.com/owner/repo').folder }.to(raise_error(Error, 'market https://github.com/owner/repo: entry chat/link: symlink refused'))
+        expect { described_class.new('https://github.com/owner/repo').extracted }.to(raise_error(Error, 'market https://github.com/owner/repo: entry chat/link: symlink refused'))
       end
     end
   end

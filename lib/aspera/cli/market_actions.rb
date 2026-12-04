@@ -1,0 +1,183 @@
+# frozen_string_literal: true
+
+# SPDX-FileCopyrightText: IBM Corp.
+# SPDX-License-Identifier: Apache-2.0
+
+require_relative 'error'
+require_relative 'info'
+require_relative 'result'
+require_relative 'security'
+require_relative '../assert'
+require_relative '../bundle_registry'
+require_relative '../log'
+require_relative '../market/source'
+
+module Aspera
+  module Cli
+    # Mixin for Config plugin: `config plugins market` and `config plugins family` actions, on the markets of option `plugin` (key `market`).
+    # Data only: no code of a market is loaded.
+    module MarketActions
+      # Key of option `plugin` with the declared markets
+      MARKET_KEY = 'market'
+
+      # Validate the folder of a market, then write the generated part of its index, or check that it is up to date
+      def action_plugins_market_index(folder:, mode:, **)
+        market = Market::Folder.new(folder)
+        errors = market.errors
+        raise Cli::Error, "Market #{market.folder} is not valid:\n#{errors.map { |error| "- #{error}" }.join("\n")}" unless errors.empty?
+        case mode
+        when :write
+          plugins = market.write_index
+          Result::Status.new("Wrote #{market.index_file}: #{plugins.length} plugin#{'s' unless plugins.length.eql?(1)}")
+        when :check
+          differences = market.outdated
+          unless differences.empty?
+            raise Cli::Error, "Index #{market.index_file} is not up to date:\n#{differences.map { |difference| "- #{difference}" }.join("\n")}\n" \
+              "Update it: #{Info::CMD_NAME} config plugins market index #{market.folder}"
+          end
+          Result::Status.new("Index #{market.index_file} is up to date")
+        else Aspera.error_unexpected_value(mode)
+        end
+      end
+
+      # Declared markets: URL, number of plugins (the index is read), status (`ok`, or why the index cannot be read)
+      def action_plugins_market_list(**)
+        rows = declared_markets.map do |name, declaration|
+          row = {market: name, url: declaration['url'], ref: declaration['ref'], path: declaration['path'], trusted: declaration.fetch('trusted', false), plugins: nil, status: 'ok'}
+          begin
+            with_source(declaration) { |source| row[:plugins] = source.index.fetch('plugins', []).length }
+          rescue Cli::Error, ParameterError => e
+            row[:status] = e.message
+          end
+          row
+        end
+        Result::ObjectList.new(rows, fields: %w[market url trusted plugins status])
+      end
+
+      # Plugins of one market (declared, or given by its URL at level `low`), or of all declared markets
+      def action_plugins_market_browse(market: nil, **)
+        rows = each_market(market) do |name, source|
+          source.index.fetch('plugins', []).map { |plugin| browse_row(name, plugin) }
+        end
+        Result::ObjectList.new(rows, fields: %w[market plugin version title families compatible installed])
+      end
+
+      # Manifest of a plugin of a market, read from the market, with its compatibility and the version installed
+      def action_plugins_market_show(plugin:, **)
+        market, name = market_of_plugin(plugin)
+        with_source(declared_markets[market]) do |source|
+          entry = source.index.fetch('plugins', []).find { |item| item['name'].eql?(name) }
+          raise BadIdentifier.new("plugin of market #{market}", name) if entry.nil?
+          manifest_file = "#{name}/#{BundleRegistry::MANIFEST}"
+          manifest, error = BundleRegistry.parse_manifest(source.file(manifest_file).to_s, name.to_sym, origin: "market #{market}: #{manifest_file}")
+          Log.log.warn { "#{error}: fields of the index shown" } unless error.nil?
+          row = browse_row(market, error.nil? ? manifest : entry)
+          Result::SingleObject.new({'market' => market}.merge(error.nil? ? manifest : entry).merge('compatible' => row[:compatible], 'installed' => row[:installed]))
+        end
+      end
+
+      # Families of one market, or of all declared markets, with their plugins
+      def action_plugins_family_list(market: nil, **)
+        rows = each_market(market) do |name, source|
+          index = source.index
+          index.fetch('families', []).map do |family|
+            members = index.fetch('plugins', []).select { |plugin| plugin.fetch('families', []).include?(family['name']) }.map { |plugin| plugin['name'] }
+            {market: name, family: family['name'], title: family['title'], description: family['description'], plugins: members}
+          end
+        end
+        Result::ObjectList.new(rows, fields: %w[market family title plugins])
+      end
+
+      private
+
+      # @return [Hash{String => Hash}] Declarations of the markets of option `plugin`, by name
+      def declared_markets
+        markets = (options.get_option(:plugin) || {}).transform_keys(&:to_s)[MARKET_KEY] || {}
+        markets.to_h { |name, declaration| [name.to_s, declaration.transform_keys(&:to_s)] }
+      end
+
+      # @param declaration [Hash] Declaration of a market
+      # @yieldparam source [Market::Folder, Market::Archive, Market::Github] Source of the market, cleaned up after the block
+      # @return [Object] Result of the block
+      # @raise [Cli::Error] If the market cannot be read
+      def with_source(declaration)
+        source = Market.source(declaration, cache: persistency)
+        yield(source)
+      rescue ParameterError, Cli::Error
+        raise
+      rescue Aspera::Error => e
+        raise Cli::Error, e.message
+      ensure
+        source&.cleanup
+      end
+
+      # @param market [String, nil] Name of a declared market, or URL or path of a market (level `low`: not declared), `nil` for all declared markets
+      # @yieldparam name   [String] Name of the market, or its URL
+      # @yieldparam source [Object] Source of the market
+      # @yieldreturn [Array<Hash>] Rows of the market
+      # @return [Array<Hash>] Rows of the markets: for all markets, a market that cannot be read is skipped with a warning
+      def each_market(market)
+        markets = declared_markets
+        unless market.nil?
+          unless markets.key?(market)
+            # A name has no `/`, `:` nor `.`: else a URL or a path, not declared, so without token
+            raise BadArgument, "No market #{market}, declared: #{markets.keys.join(', ')}" unless market.match?(%r{[/:.\\]})
+            Security.instance.check_level(:low, "market given by URL or path: #{market}")
+            return with_source({'url' => market}) { |source| yield(market, source) }
+          end
+          return with_source(markets[market]) { |source| yield(market, source) }
+        end
+        markets.flat_map do |name, declaration|
+          with_source(declaration) { |source| yield(name, source) }
+        rescue Cli::Error, ParameterError => e
+          Log.log.warn { "Market #{name} is not read: #{e.message}" }
+          []
+        end
+      end
+
+      # @param text [String] `<MARKET>/<PLUGIN>`, or `<PLUGIN>`: looked up in the declared markets
+      # @return [Array(String, String)] Name of the market, and of the plugin
+      # @raise [BadArgument] If the market is not declared, or the plugin is in several markets
+      # @raise [BadIdentifier] If no market has the plugin
+      def market_of_plugin(text)
+        markets = declared_markets
+        market, name = text.split(BundleRegistry::MARKET_SEPARATOR, 2)
+        unless name.nil?
+          raise BadArgument, "No market #{market}, declared: #{markets.keys.join(', ')}" unless markets.key?(market)
+          return [market, name]
+        end
+        name = market
+        found = each_market(nil) do |market_name, source|
+          source.index.fetch('plugins', []).any? { |plugin| plugin['name'].eql?(name) } ? [market_name] : []
+        end
+        raise BadIdentifier.new('plugin of the markets', name) if found.empty?
+        raise BadArgument, "Plugin #{name} is in several markets: #{found.join(', ')}: use <MARKET>/#{name}" if found.length > 1
+        [found.first, name]
+      end
+
+      # @param market [String] Name of the market
+      # @param plugin [Hash]   Entry of the index, or manifest
+      # @return [Hash] Row of `browse`: compatibility with the plugin API of this engine (Boolean), version installed (or its source: `builtin`, `local`)
+      def browse_row(market, plugin)
+        factory = Plugins::Factory.instance
+        installed = factory.registry[plugin['name'].to_sym]
+        compatible =
+          begin
+            BundleRegistry.requirement(plugin['engine'].to_s).satisfied_by?(Gem::Version.new(Info::PLUGIN_API_VERSION))
+          rescue Gem::Requirement::BadRequirementError
+            false
+          end
+        {
+          market:      market,
+          plugin:      plugin['name'],
+          version:     plugin['version'],
+          title:       plugin['title'],
+          families:    plugin.fetch('families', []),
+          compatible:  compatible,
+          installed:   installed.nil? ? nil : installed.version || factory.source_of(installed),
+          description: plugin['description']
+        }
+      end
+    end
+  end
+end

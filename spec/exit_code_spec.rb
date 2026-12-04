@@ -122,8 +122,8 @@ module Aspera
         end
 
         it 'refuses an element that is not a String in a list option, as an error of argument' do
-          output, status = run_ascli('config', 'echo', 'hello', '--plugin-folder=@json:[1]')
-          expect([output[/ERRR (.*)$/, 1], status]).to(eq(['Argument: Option plugin_folder: expecting all as String, but have [Integer]', ExitCode::USAGE]))
+          output, status = run_ascli('config', 'echo', 'hello', '--cert-stores=@json:[1]')
+          expect([output[/ERRR (.*)$/, 1], status]).to(eq(['Argument: Option cert_stores: expecting all as String, but have [Integer]', ExitCode::USAGE]))
         end
 
         password = SecureRandom.alphanumeric(12)
