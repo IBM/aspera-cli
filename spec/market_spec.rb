@@ -179,6 +179,14 @@ module Aspera
         end
       end
 
+      it 'refuses a symbolic link in a bundle, accepts hidden files (not installed)', if: !Gem.win_platform? do
+        write_index
+        write_market_bundle('chat')
+        File.write(File.join(folder, 'chat', '.rubocop.yml'), 'x')
+        File.symlink('/etc/hosts', File.join(folder, 'chat', 'hosts'))
+        expect(market.errors).to(eq(['chat/hosts: symbolic link, refused at installation']))
+      end
+
       it 'does not check the Git attributes outside of a Git work tree' do
         write_index
         write_market_bundle('chat')

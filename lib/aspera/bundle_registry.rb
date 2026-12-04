@@ -189,14 +189,25 @@ module Aspera
       # @param validate [Boolean] `true`: validate with the schema (`manifest_errors`)
       # @return [Array(Hash, String)] Manifest (empty if invalid) and why it is invalid (`nil` if valid)
       def read_manifest(file, name, validate: true)
-        manifest = Yaml.safe_load(File.read(file))
-        return [{}, "invalid manifest #{file}: not a mapping"] unless manifest.is_a?(Hash)
+        parse_manifest(File.read(file), name, origin: file, validate: validate)
+      rescue SystemCallError => e
+        [{}, "invalid manifest #{file}: #{e.message}"]
+      end
+
+      # @param text     [String]  Content of a manifest (YAML)
+      # @param name     [Symbol]  Name of the bundle: name of its folder
+      # @param origin   [String]  File or URL of the manifest, for the messages
+      # @param validate [Boolean] `true`: validate with the schema (`manifest_errors`)
+      # @return [Array(Hash, String)] Manifest (empty if invalid) and why it is invalid (`nil` if valid)
+      def parse_manifest(text, name, origin:, validate: true)
+        manifest = Yaml.safe_load(text)
+        return [{}, "invalid manifest #{origin}: not a mapping"] unless manifest.is_a?(Hash)
         errors = validate ? manifest_errors(manifest) : []
         errors.push("name #{manifest['name']} is not the name of the folder #{name}") if errors.empty? && !manifest['name'].eql?(name.to_s)
         return [manifest, nil] if errors.empty?
-        [{}, "invalid manifest #{file}: #{errors.join('; ')}"]
-      rescue Psych::Exception, AssertError, SystemCallError => e
-        [{}, "invalid manifest #{file}: #{e.message}"]
+        [{}, "invalid manifest #{origin}: #{errors.join('; ')}"]
+      rescue Psych::Exception, AssertError => e
+        [{}, "invalid manifest #{origin}: #{e.message}"]
       end
     end
 

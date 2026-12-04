@@ -47,21 +47,23 @@ module Aspera
       end
 
       # Give the entries of an archive, after their checks. Folders are checked, but not given.
-      # @param io          [IO]      Content of the archive
-      # @param format      [Symbol]  Format, see `FORMATS`
-      # @param links       [Boolean] `true`: links are given (the caller checks the target), `false`: refused
-      # @param hidden      [Boolean] `true`: names with a segment starting with a dot are given, `false`: refused
-      # @param max_size    [Integer] Most total size of the files, uncompressed
-      # @param max_entries [Integer] Most number of entries
+      # @param io          [IO]          Content of the archive
+      # @param format      [Symbol]      Format, see `FORMATS`
+      # @param links       [Boolean]     `true`: links are given (the caller checks the target), `false`: refused
+      # @param hidden      [Boolean]     `true`: names with a segment starting with a dot are given, `false`: refused
+      # @param max_size    [Integer]     Most total size of the files, uncompressed
+      # @param max_entries [Integer]     Most number of entries
+      # @param select      [#call, nil]  `(name)`: name of the entry to give (e.g. without a top folder), `nil` to skip it;
+      #   called after the checks of the name and of the limits, before the other checks: a skipped entry is not refused for its type or a hidden name
       # @yieldparam entry [Entry] Entry, not a folder
       # @return [nil]
       # @raise [Error] If an entry is refused, or if a limit is reached
-      def each_entry(io, format:, links:, hidden:, max_size: MAX_SIZE, max_entries: MAX_ENTRIES)
+      def each_entry(io, format:, links:, hidden:, max_size: MAX_SIZE, max_entries: MAX_ENTRIES, select: nil)
         Aspera.assert(block_given?, 'missing block')
         limits = {size: 0, entries: 0, max_size: max_size, max_entries: max_entries}
         check = lambda do |name, kind, link, size, entry_io|
-          entry = checked_entry(name, kind, link, size, entry_io, links: links, hidden: hidden, limits: limits)
-          yield(entry) unless entry.kind.eql?(:directory)
+          entry = checked_entry(name, kind, link, size, entry_io, links: links, hidden: hidden, limits: limits, select: select)
+          yield(entry) unless entry.nil? || entry.kind.eql?(:directory)
         end
         case format
         when :tgz then each_tar_entry(io, &check)
@@ -75,7 +77,7 @@ module Aspera
       # Folders are created with mode `0755`, files with `0644` (umask applied).
       # @param io     [IO]     Content of the archive
       # @param folder [String] Folder, existing
-      # @param kwargs [Hash]   `format`, `hidden`, `max_size`, `max_entries` of `each_entry`
+      # @param kwargs [Hash]   `format`, `hidden`, `max_size`, `max_entries`, `select` of `each_entry`
       # @return [Array<String>] Files written, relative to the folder
       # @raise [Error] If an entry is refused (files written before it are left), or if a limit is reached
       def extract(io, folder:, **kwargs)
@@ -95,22 +97,28 @@ module Aspera
 
       private
 
-      # @return [Entry] The entry, checked
+      # @return [Entry, nil] The entry, checked, `nil` if not selected
       # @raise [Error] If the entry is refused, or if a limit is reached
-      def checked_entry(name, kind, link, size, io, links:, hidden:, limits:)
+      def checked_entry(name, kind, link, size, io, links:, hidden:, limits:, select:)
         raise Error, "entry #{name.inspect}: invalid name" if name.empty? || name.match?(%r{\A/|[\\:\0]})
         segments = name.split('/').reject { |segment| segment.empty? || segment.eql?('.') }
         raise Error, "entry #{name}: parent folder (..)" if segments.include?('..')
-        raise Error, "entry #{name}: hidden name" if !hidden && segments.any? { |segment| segment.start_with?('.') }
-        raise Error, "entry #{name}: #{kind} refused" unless %i[file directory].include?(kind) || (links && %i[symlink hardlink].include?(kind))
         limits[:entries] += 1
         raise Error, "more than #{limits[:max_entries]} entries" if limits[:entries] > limits[:max_entries]
         size = kind.eql?(:file) ? size : 0
         limits[:size] += size
         raise Error, "files larger than #{limits[:max_size]} bytes" if limits[:size] > limits[:max_size]
+        name = segments.join('/')
         # The root folder itself (`./`) has no segment: it is a folder of the archive, not given
         kind = :directory if segments.empty?
-        Entry.new(name: segments.join('/'), kind: kind, link: link, size: size, io: kind.eql?(:file) ? io : nil)
+        unless select.nil? || segments.empty?
+          name = select.call(name)
+          return if name.nil?
+          segments = name.split('/')
+        end
+        raise Error, "entry #{name}: hidden name" if !hidden && segments.any? { |segment| segment.start_with?('.') }
+        raise Error, "entry #{name}: #{kind} refused" unless %i[file directory].include?(kind) || (links && %i[symlink hardlink].include?(kind))
+        Entry.new(name: name, kind: kind, link: link, size: size, io: kind.eql?(:file) ? io : nil)
       end
 
       # @param io [IO] Archive `.tar.gz`

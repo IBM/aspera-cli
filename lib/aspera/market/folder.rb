@@ -49,8 +49,8 @@ module Aspera
       def generate = generated(read_index, manifests)
 
       # Validation of the folder before publication: every bundle (folder with a manifest) has a valid manifest with `version` and `engine`,
-      # no file of a bundle is tracked by Git LFS nor marked `export-ignore` (see `attribute_errors`), and the generated index is valid (see `Market.index_errors`).
-      # Folders without manifest are ignored (e.g. a skill).
+      # no file of a bundle is tracked by Git LFS nor marked `export-ignore` (see `attribute_errors`), no symbolic link in a bundle (refused at installation),
+      # and the generated index is valid (see `Market.index_errors`). Folders without manifest are ignored (e.g. a skill). Hidden files of a bundle are not installed.
       # @return [Array<String>] Errors, empty if valid
       def errors
         begin
@@ -64,6 +64,7 @@ module Aspera
           missing = REQUIRED_FIELDS.reject { |field| manifest.key?(field) }
           missing.empty? ? [] : ["bundle #{name}: no #{missing.join(' nor ')} in the manifest"]
         end
+        errors.concat(link_errors(manifests.keys))
         errors.concat(attribute_errors(manifests.keys))
         return errors unless errors.empty?
         Market.index_errors(generated(index, manifests))
@@ -133,6 +134,17 @@ module Aspera
       # @return [Hash] The index with `plugins` from the valid manifests
       def generated(index, manifests)
         index.merge(PLUGINS => manifests.values.filter_map { |manifest, error| Market.plugin_entry(manifest) if error.nil? })
+      end
+
+      # @param names [Array<String>] Names of the bundles
+      # @return [Array<String>] Symbolic links of the bundles (hidden files are not installed: not checked), by path relative to the folder
+      def link_errors(names)
+        names.flat_map do |name|
+          ['', *Dir.glob('**/*', base: File.join(@folder, name))].filter_map do |child|
+            path = child.empty? ? name : "#{name}/#{child}"
+            "#{path}: symbolic link, refused at installation" if File.symlink?(File.join(@folder, path))
+          end
+        end
       end
 
       # Files and folders of the bundles that a GitHub archive does not give as they are: tracked by Git LFS (the archive has the pointer), or marked `export-ignore` (missing).
