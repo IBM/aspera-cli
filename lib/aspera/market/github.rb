@@ -59,7 +59,8 @@ module Aspera
       # @param cache   [#get, #put, nil] Store of the answers of the API (`PersistencyFolder`); `nil`: no cache
       # @param max_size    [Integer] Most size of the archive, and of its files
       # @param max_entries [Integer] Most number of entries of the archive
-      def initialize(url, ref: nil, path: nil, token: nil, api_url: nil, cache: nil, max_size: Aspera::Archive::MAX_SIZE, max_entries: Aspera::Archive::MAX_ENTRIES)
+      # @param offline     [Boolean] `true`: answers of the cache only, no request (an answer not in the cache: `Error`)
+      def initialize(url, ref: nil, path: nil, token: nil, api_url: nil, cache: nil, max_size: Aspera::Archive::MAX_SIZE, max_entries: Aspera::Archive::MAX_ENTRIES, offline: false)
         uri = parse_url(url)
         segments = uri.path.split('/').reject(&:empty?)
         Aspera.assert(segments.length.eql?(2), type: ParameterError) { "market on GitHub: https://<HOST>/<OWNER>/<REPO> expected (use keys ref and path for a branch and a folder): #{url}" }
@@ -74,6 +75,7 @@ module Aspera
         @token = token
         Secret::Hider.instance.add_secret_values(token) unless token.nil?
         @cache = cache
+        @offline = offline
         @limits = {max_size: max_size, max_entries: max_entries}
         @commit = nil
         @index = nil
@@ -177,6 +179,10 @@ module Aspera
         request = "repos/#{@owner}/#{@repo}/#{subpath}"
         cache_id = IdGenerator.from_list(CACHE_PREFIX, @api_url, Digest::SHA256.hexdigest(JSON.generate([request, query])))
         cached = cache_get(cache_id)
+        if @offline
+          raise Error, "#{label}: not in the cache: #{request}" if cached.nil?
+          return JSON.parse(cached['body'])
+        end
         headers = cached.nil? ? {} : {'If-None-Match' => cached['etag']}
         response = api.call(operation: 'GET', subpath: request, query: query, headers: headers, exception: false, ret: :resp)
         case response.code.to_i
@@ -245,6 +251,7 @@ module Aspera
 
       # @return [String] Folder with the index and the bundles of the index, extracted from the archive of the commit
       def extract
+        raise Error, "#{label}: no archive without network" if @offline
         names = index.fetch('plugins', []).map { |plugin| plugin['name'] }
         @temp = Dir.mktmpdir('market')
         archive = File.join(@temp, 'archive.tgz')

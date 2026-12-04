@@ -90,6 +90,12 @@ module Aspera
 
         # Instructions after the sections of the bundles
         INSTRUCTIONS_END = <<~INST.strip
+          PLUGINS NOT INSTALLED
+          When no plugin of the list covers the tool or service the user needs, search the declared markets of plugins:
+            ["config", "plugins", "market", "search", "<WORD>"]
+          then ["config", "plugins", "market", "show", "<MARKET>/<PLUGIN>"] for what it does. Its installation needs the user:
+          tell the command line to run (ascli config plugins install <MARKET>/<PLUGIN>).
+
           GENERAL GUIDANCE
           For the general rules of use of ascli by an AI (written for a shell: each command line maps to args):
             ["config", "skill"]

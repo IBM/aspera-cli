@@ -431,6 +431,12 @@ module Aspera
         @command_line.pending_arguments.first(values.length).eql?(values)
       end
 
+      # @return [String, nil] Next positional argument, not consumed; `nil` if none
+      def next_argument
+        ensure_parsed
+        @command_line.pending_arguments.first
+      end
+
       # Check for unprocessed options or arguments error messages
       # @param after_error [Boolean] `true` if an error was already reported: positional arguments are then not consumed because of this error, not reported
       # @return [Array<String>] list of error messages for unprocessed tokens

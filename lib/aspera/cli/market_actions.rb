@@ -139,6 +139,24 @@ module Aspera
         Result::ObjectList.new(rows, fields: %w[market family title plugins])
       end
 
+      # Suggestion for the first word of a command that is not a plugin: a plugin of a declared market, read without network
+      # (local folders and archives, answers of a GitHub API in the cache); a market that cannot be read so is skipped.
+      # @param word [String] First word of the command
+      # @return [String, nil] How to install the plugin, `nil` if no market has it
+      def market_suggestion(word)
+        found = declared_markets.filter_map do |name, declaration|
+          source = Market.source(declaration, cache: persistency, offline: true)
+          name if source.index.fetch('plugins', []).any? { |plugin| plugin['name'].eql?(word) }
+        rescue Aspera::Error => e
+          Log.log.debug { "Market #{name} not read without network: #{e.message}" }
+          nil
+        ensure
+          source&.cleanup
+        end
+        return if found.empty?
+        "plugin #{word} is not installed, it is in market#{'s' if found.length > 1} #{found.join(', ')}: #{Info::CMD_NAME} config plugins install #{found.length.eql?(1) ? found.first : '<MARKET>'}/#{word}"
+      end
+
       private
 
       # Make a plan of installation with the markets of option `plugin`, then install it (unless option `dry_run`)

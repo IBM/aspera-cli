@@ -143,6 +143,33 @@ module Aspera
       end
     end
 
+    describe 'plugin not installed' do
+      it 'tells the market of a first word that is a plugin of a declared market, else the usual error' do
+        expect { ascli('video', 'list', *markets) }.to(raise_error(Cli::BadArgument, 'plugin video is not installed, it is in market other: ascli config plugins install other/video'))
+        expect { ascli('slack', 'list', *markets) }.to(raise_error(Cli::BadArgument, 'plugin slack is not installed, it is in markets public, other: ascli config plugins install <MARKET>/slack'))
+        expect { ascli('nothing', *markets) }.to(raise_error(Cli::BadArgument, /unknown value for command: nothing/))
+      end
+
+      it 'reads a market on GitHub only from the cache: no request, the usual error without cache' do
+        github = '--plugin.market.public.url=https://github.com/owner/repo'
+        expect { ascli('slack', github) }.to(raise_error(Cli::BadArgument, /unknown value for command: slack/))
+        expect(http_requests).to(be_empty)
+        index = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX)))
+        http_answers do |request|
+          answer =
+            case request.path
+            when '/repos/owner/repo/commits' then [{'sha' => commit}]
+            when '/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index.to_yaml)}
+            end
+          http_response(answer, headers: {'ETag' => '"1"'})
+        end
+        ascli('config', 'plugins', 'market', 'browse', github)
+        http_requests.clear
+        expect { ascli('slack', github) }.to(raise_error(Cli::BadArgument, 'plugin slack is not installed, it is in market public: ascli config plugins install public/slack'))
+        expect(http_requests).to(be_empty)
+      end
+    end
+
     describe 'on GitHub' do
       it 'finds a plugin by a word of its keywords, and shows its SKILL.md, read from the repository' do
         index = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX)))

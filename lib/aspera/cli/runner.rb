@@ -82,6 +82,7 @@ module Aspera
           if @option_show_config && @context.options.command_or_arg_empty?
             COMMAND_CONFIG
           else
+            suggest_market_plugin
             @context.options.get_next_command(Plugins::Factory.instance.plugin_list.unshift(COMMAND_HELP))
           end
         @context.options.fail_on_missing_mandatory = false if @option_help || @option_show_config
@@ -604,6 +605,17 @@ module Aspera
         )
         # Parse declared options
         @context.options.parse_options!
+      end
+
+      # A first word that is not a plugin (nor the start of one), but a plugin of a declared market: fail with the command to install it.
+      # Without network: only what is known locally (see `MarketActions#market_suggestion`).
+      # @raise [Cli::BadArgument] With the command that installs the plugin
+      def suggest_market_plugin
+        word = @context.options.next_argument
+        return if word.nil?
+        return if (Plugins::Factory.instance.plugin_list + [COMMAND_HELP]).any? { |name| name.to_s.start_with?(word) }
+        suggestion = @context.config.market_suggestion(word)
+        raise Cli::BadArgument, suggestion unless suggestion.nil?
       end
 
       # Get the plugin instance based on name

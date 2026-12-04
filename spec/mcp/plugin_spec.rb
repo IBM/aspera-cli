@@ -314,8 +314,9 @@ RSpec.describe(Aspera::Cli::Plugins::Mcp) do
       instructions = described_class.default_instructions(factory)
       expect(instructions).to(start_with(described_class::INSTRUCTIONS_START))
       expect(instructions).to(include("\n\nPlugins: config (local configuration), spec_bundle_cmd (Product spec_bundle_cmd), spec_bundle_single.\n\nCREDENTIALS\n"))
-      expect(instructions).to(include("#{described_class::CREDENTIALS_INSTRUCTIONS}\n\nGUIDE\n\nTRANSFERS\nAgents: alpha (Product spec_bundle_agent), beta (Product spec_bundle_agent).\n\nGENERAL GUIDANCE"))
+      expect(instructions).to(include("#{described_class::CREDENTIALS_INSTRUCTIONS}\n\nGUIDE\n\nTRANSFERS\nAgents: alpha (Product spec_bundle_agent), beta (Product spec_bundle_agent).\n\nPLUGINS NOT INSTALLED\n"))
       expect(instructions).to(end_with(described_class::INSTRUCTIONS_END))
+      expect(instructions).to(include(%(When no plugin of the list covers the tool or service the user needs, search the declared markets of plugins:\n  ["config", "plugins", "market", "search", "<WORD>"])))
     end
 
     it 'gives the section of a bundle installed from a market only if the market is trusted, and of a local bundle' do

@@ -28,9 +28,11 @@ module Aspera
       # - `file:` URL or path of a folder: `Folder`; of a file: `Archive`.
       # @param declaration [Hash]           `url`, and the keys of its kind (`ref`, `path`, `token`, `api_url`, `sha256`), `trusted`
       # @param cache       [#get, #put, nil] Store of the answers of the GitHub API (`PersistencyFolder`)
-      # @return [Folder, Archive, Github] Source: `index`, `file`, `folder`, `cleanup`
+      # @param offline     [Boolean]        `true`: no network: GitHub from the cache only, an archive with a `https:` URL refused
+      # @return [Folder, Archive, Github] Source: `index`, `file`, `extracted`, `cleanup`
       # @raise [ParameterError] If the URL is not of a known kind, or a key is not for this kind
-      def source(declaration, cache: nil)
+      # @raise [Error] Offline, for an archive with a `https:` URL
+      def source(declaration, cache: nil, offline: false)
         declaration = declaration.transform_keys(&:to_s)
         url = declaration['url']
         Aspera.assert(url.is_a?(String) && !url.empty?, type: ParameterError) { 'market: url is required' }
@@ -44,8 +46,10 @@ module Aspera
         Aspera.assert(unexpected.empty?, type: ParameterError) { "market #{url}: key #{unexpected.join(', ')} is not for a market of type #{kind.name.split('::').last.downcase}" }
         case kind.name
         when Github.name
-          Github.new(url, ref: declaration['ref'], path: declaration['path'], token: declaration['token'], api_url: declaration['api_url'], cache: cache)
-        when Archive.name then Archive.new(url, sha256: declaration['sha256'])
+          Github.new(url, ref: declaration['ref'], path: declaration['path'], token: declaration['token'], api_url: declaration['api_url'], cache: cache, offline: offline)
+        when Archive.name
+          raise Error, "market #{url}: no download without network" if offline && path.nil?
+          Archive.new(url, sha256: declaration['sha256'])
         when Folder.name then Folder.new(declaration.key?('path') ? File.join(path, declaration['path']) : path)
         else Aspera.error_unexpected_value(kind)
         end
