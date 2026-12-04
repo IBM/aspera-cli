@@ -7,6 +7,7 @@ require_relative '../market'
 require_relative 'folder'
 require_relative '../archive'
 require_relative '../assert'
+require_relative '../rest'
 require_relative '../uri_reader'
 require 'digest'
 require 'fileutils'
@@ -18,6 +19,9 @@ module Aspera
     # Given by a URL `https:` (e.g. an internal mirror), `file:`, or a path; with an optional SHA-256, checked before the archive is read.
     # The archive is extracted (see `Aspera::Archive.extract`: no link, no hidden file, limits) to a temporary folder, read as a `Folder`; `cleanup` deletes it.
     class Archive
+      # Most number of redirects of the download of an archive on `https:`
+      DOWNLOAD_REDIRECTS = 3
+
       # @return [String] URL or path of the archive
       attr_reader :url
 
@@ -69,11 +73,18 @@ module Aspera
 
       private
 
-      # @return [String] Local path of the archive: downloaded for `https:` (deleted at the end of the command, see `UriReader.read_as_file`)
-      def local_path = @remote ? UriReader.read_as_file(@url) : @url
+      # @return [String] Local path of the archive: for `https:`, downloaded in the temporary folder (size limited while received); for `file:`, its path
+      def local_path
+        return @url unless @remote
+        return UriReader.file_path(@url) if UriReader.file?(@url)
+        path = File.join(@temp, 'download.tgz')
+        Market.download(Rest::Client.new(base_url: @url, redirect_max: DOWNLOAD_REDIRECTS), nil, path, max_size: @limits[:max_size], what: 'download')
+        path
+      end
 
       # @return [String] Folder of the extracted market
       def extract
+        @temp = Dir.mktmpdir('market')
         path = local_path
         raise Error, "archive #{@url}: not found" unless File.file?(path)
         raise Error, "archive #{@url}: larger than #{@limits[:max_size]} bytes" if File.size(path) > @limits[:max_size]
@@ -81,10 +92,11 @@ module Aspera
           actual = Digest::SHA256.file(path).hexdigest
           raise Error, "archive #{@url}: SHA-256 is #{actual}, expected #{@sha256}" unless actual.eql?(@sha256)
         end
-        @temp = Dir.mktmpdir('market')
-        File.open(path, 'rb') { |io| Aspera::Archive.extract(io, folder: @temp, format: :tgz, hidden: false, **@limits) }
-        @temp
-      rescue Error => e
+        content = File.join(@temp, 'market')
+        Dir.mkdir(content)
+        File.open(path, 'rb') { |io| Aspera::Archive.extract(io, folder: content, format: :tgz, hidden: false, **@limits) }
+        content
+      rescue Error, Rest::CallError => e
         cleanup
         raise Error, e.message.start_with?("archive #{@url}") ? e.message : "archive #{@url}: #{e.message}"
       end

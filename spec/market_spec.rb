@@ -286,12 +286,17 @@ module Aspera
         end
       end
 
-      it 'reads a pack given by a https URL, downloaded' do
-        path = pack
-        allow(UriReader).to(receive(:read_as_file).with('https://mirror.example.com/pack.tgz').and_return(path))
-        archive = Market::Archive.new('https://mirror.example.com/pack.tgz')
-        expect(archive.index['name']).to(eq('spec_market'))
-        archive.cleanup
+      describe 'on https' do
+        include Cli::TestKit
+
+        it 'reads a pack given by a https URL, downloaded, whatever the name given by the server, its size limited while received' do
+          content = File.binread(pack)
+          http_answers { |request| http_response(content, headers: {'Content-Type' => 'application/x-gzip', 'Content-Disposition' => 'attachment; filename=other.tgz'}) if request.path.eql?('/pack.tgz') }
+          archive = Market::Archive.new('https://mirror.example.com/pack.tgz')
+          expect(archive.index['name']).to(eq('spec_market'))
+          archive.cleanup
+          expect { Market::Archive.new('https://mirror.example.com/pack.tgz', max_size: 100).index }.to(raise_error(Error, /download: larger than 100 bytes\z/))
+        end
       end
 
       it 'refuses a pack whose SHA-256 differs, a URL of another scheme, a missing pack' do

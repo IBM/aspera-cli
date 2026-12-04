@@ -284,8 +284,7 @@ module Aspera
         @temp.push(temp)
         archive = File.join(temp, 'archive.tgz')
         # Redirect to `codeload`: the token is not forwarded to another host (see `Rest::Client`)
-        api(redirect_max: ARCHIVE_REDIRECTS).call(operation: 'GET', subpath: "repos/#{@owner}/#{@repo}/tarball/#{at}", save_to: archive)
-        raise Error, "#{label}: archive larger than #{@limits[:max_size]} bytes" if File.size(archive) > @limits[:max_size]
+        Market.download(api(redirect_max: ARCHIVE_REDIRECTS), "repos/#{@owner}/#{@repo}/tarball/#{at}", archive, max_size: @limits[:max_size], what: 'archive')
         content = File.join(temp, 'market')
         Dir.mkdir(content)
         prefix = @path.empty? ? [] : @path.split('/')

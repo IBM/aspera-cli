@@ -189,7 +189,7 @@ module Aspera
           "#{top}/docs/link@" => '/etc/passwd'
         )
         http_answers do |request|
-          request.url.start_with?('https://codeload.example.com/') ? http_response(archive, headers: {'Content-Type' => 'application/x-gzip'}) : github(request)
+          request.url.start_with?('https://codeload.example.com/') ? http_response(archive, headers: {'Content-Type' => 'application/x-gzip', 'Content-Disposition' => 'attachment; filename=owner-repo-a1b2c3d.tar.gz'}) : github(request)
         end
         market = described_class.new('https://github.com/owner/repo', token: token)
         extracted = market.extracted.folder
@@ -209,7 +209,7 @@ module Aspera
         http_answers do |request|
           case request.path
           when "/repos/owner/repo/tarball/#{old_commit}" then http_response(nil, status: 302, headers: {'Location' => 'https://codeload.example.com/old.tgz'})
-          when '/old.tgz' then http_response(archive, headers: {'Content-Type' => 'application/x-gzip'})
+          when '/old.tgz' then http_response(archive, headers: {'Content-Type' => 'application/x-gzip', 'Content-Disposition' => 'attachment; filename=owner-repo-a1b2c3d.tar.gz'})
           end
         end
         market = described_class.new('https://github.com/owner/repo')
@@ -224,7 +224,7 @@ module Aspera
         top = "owner-repo-#{commit[0, 7]}"
         archive = tarball("#{top}/market.yaml" => index.to_yaml, "#{top}/chat/plugin.yaml" => manifest.to_yaml, "#{top}/chat/link@" => '/etc/passwd')
         http_answers do |request|
-          request.url.start_with?('https://codeload.example.com/') ? http_response(archive, headers: {'Content-Type' => 'application/x-gzip'}) : github(request)
+          request.url.start_with?('https://codeload.example.com/') ? http_response(archive, headers: {'Content-Type' => 'application/x-gzip', 'Content-Disposition' => 'attachment; filename=owner-repo-a1b2c3d.tar.gz'}) : github(request)
         end
         expect { described_class.new('https://github.com/owner/repo').extracted }.to(raise_error(Error, 'market https://github.com/owner/repo: entry chat/link: symlink refused'))
       end

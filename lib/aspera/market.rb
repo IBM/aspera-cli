@@ -19,7 +19,43 @@ module Aspera
     # Fields of the manifest required for a bundle of a market
     REQUIRED_FIELDS = %w[version engine].freeze
 
+    # Destination of a download (`save_to` of `Rest::Client`): an open file, written up to a size.
+    # An open file, not a path: with a path, `Rest::Client` takes the name of header `Content-Disposition` (e.g. the archives of GitHub).
+    class LimitedWriter
+      # @param file     [IO]      Open file
+      # @param max_size [Integer] Most number of bytes
+      # @param what     [String]  For the message, e.g. the URL
+      def initialize(file, max_size, what)
+        @file = file
+        @max_size = max_size
+        @what = what
+        @size = 0
+      end
+
+      # @param data [String] Bytes received
+      # @return [Integer] Number of bytes written
+      # @raise [Error] If the total is larger than the limit (the download stops)
+      def write(data)
+        @size += data.bytesize
+        raise Error, "#{@what}: larger than #{@max_size} bytes" if @size > @max_size
+        @file.write(data)
+      end
+    end
+
     class << self
+      # Download to a file, its size limited while it is received
+      # @param client   [Rest::Client] Client of the URL, with its settings (redirects, token)
+      # @param subpath  [String, nil]  Path of the request
+      # @param file     [String]       File written
+      # @param max_size [Integer]      Most number of bytes
+      # @param what     [String]       For the message
+      # @return [nil]
+      # @raise [Error] If the download is larger than the limit
+      def download(client, subpath, file, max_size:, what:)
+        File.open(file, 'wb') { |io| client.call(operation: 'GET', subpath: subpath, save_to: LimitedWriter.new(io, max_size, what)) }
+        nil
+      end
+
       # @param manifest [Hash] Valid manifest of a bundle
       # @return [Hash] Entry of the bundle in `plugins` of the index: the fields of `PLUGIN_FIELDS` that the manifest has
       def plugin_entry(manifest) = PLUGIN_FIELDS.select { |field| manifest.key?(field) }.to_h { |field| [field, manifest[field]] }

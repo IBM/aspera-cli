@@ -361,7 +361,7 @@ module Aspera
         when '/repos/owner/repo/commits' then [{'sha' => commit}]
         when '/repos/owner/repo/contents/market.yaml' then {'type' => 'file', 'encoding' => 'base64', 'content' => Base64.encode64(index)}
         when "/repos/owner/repo/tarball/#{commit}" then http_response(nil, status: 302, headers: {'Location' => 'https://codeload.example.com/archive.tgz'})
-        when '/archive.tgz' then http_response(io.string, headers: {'Content-Type' => 'application/x-gzip'})
+        when '/archive.tgz' then http_response(io.string, headers: {'Content-Type' => 'application/x-gzip', 'Content-Disposition' => 'attachment; filename=owner-repo-a1b2c3d.tar.gz'})
         end
       end
       github = Market::Github.new('https://github.com/owner/repo')
