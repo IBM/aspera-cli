@@ -41,6 +41,7 @@ Command names, argument fields and options differ between plugins and versions: 
 3. Filter parameters of a list command: `--query=help`.
 4. Options of a plugin, with allowed values: `ascli config options <plugin>`.
 5. Manual: `ascli config documentation toc` lists the sections (level, title, anchor), `ascli config documentation local <anchor>` displays one section.
+   The list is long (about 500 sections): list the main sections first, ``ascli config documentation toc --out.query="[?level<=`2`]"``, or search titles, `ascli config documentation toc --out.query="[?contains(title,'Proxy')]"` (case-sensitive).
 
 ## Workflow development
 
