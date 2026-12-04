@@ -72,6 +72,22 @@ module Aspera
       expect(error).to(include("Folder #{File.realpath(plugins)} is not in option plugin.folder: its plugins are not used").or(include("Folder #{plugins} is not in option plugin.folder")))
     end
 
+    it 'installs a family, all or nothing' do
+      File.write(File.join(market, 'market.yaml'), {'name' => 'public', 'title' => 'Public', 'families' => [{'name' => 'teamwork', 'title' => 'Collaboration'}]}.to_yaml)
+      write_bundle(market, 'spec_bundle_chat', manifest: {'version' => '1.2.0', 'engine' => '~> 1.0', 'depends' => ['spec_bundle_lib'], 'families' => ['teamwork']})
+      write_bundle(market, 'spec_bundle_future', manifest: {'version' => '1.0.0', 'engine' => '>= 99', 'families' => ['teamwork']})
+      Market::Folder.new(market).write_index
+      _, error, status = ascli('config', 'plugins', 'family', 'install', 'teamwork', plugins)
+      expect(status).not_to(eq(0))
+      expect(error).to(include('plugin spec_bundle_future 1.0.0 requires plugin API >= 99'))
+      expect(Dir.children(plugins)).to(be_empty)
+      FileUtils.rm_rf(File.join(market, 'spec_bundle_future'))
+      Market::Folder.new(market).write_index
+      output, error, status = ascli('config', 'plugins', 'family', 'install', 'public/teamwork', plugins)
+      expect(status).to(eq(0), error)
+      expect(JSON.parse(output).map { |row| row['name'] }).to(eq(%w[spec_bundle_lib spec_bundle_chat]))
+    end
+
     it 'refuses the name of a plugin of the gem' do
       write_bundle(market, 'node', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0'})
       Market::Folder.new(market).write_index

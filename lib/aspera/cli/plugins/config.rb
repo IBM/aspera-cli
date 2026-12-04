@@ -383,6 +383,11 @@ module Aspera
           commands_under :family, description: 'Families of plugins of the markets' do
             command :list, description: 'List the families of a market, or of all declared markets, with their plugins',
               arguments: [{name: :market, mandatory: false, default: nil}]
+            command :install, description: 'Install the plugins of a family and their dependencies: all or nothing (option dry_run: only show them)', security: :low,
+              arguments: [
+                {name: :family, description: '<MARKET>/<FAMILY>, or <FAMILY> if a single market declares it'},
+                {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
+              ]
           end
         end
 

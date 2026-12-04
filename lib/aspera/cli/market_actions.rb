@@ -101,27 +101,12 @@ module Aspera
 
       # Install a plugin of a market and its dependencies in a plugin folder (with option `dry_run`: only the plan)
       def action_plugins_install(plugin:, folder: nil, **)
-        folder = File.expand_path(folder || home_plugins_folder)
-        Log.log.warn { "Folder #{folder} is not in option plugin.folder: its plugins are not used" } unless plugin_folders.any? { |configured| File.expand_path(configured).eql?(folder) }
-        declarations = declared_markets
-        raise BadArgument, 'No market declared: option plugin, key market' if declarations.empty?
-        sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
-        begin
-          factory = Plugins::Factory.instance
-          reserved = (factory.registry.names.map { |name| factory.registry[name] } + factory.registry.replaced).select { |item| factory.builtin?(item) }.map(&:name).uniq
-          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: factory.registry, reserved: reserved)
-          steps = installer.plan(plugin)
-          steps = installer.install(steps) unless options.get_option(:dry_run)
-          missing = installer.missing_gems(steps)
-          Log.log.warn { "Plugins need gems: #{missing.join(', ')}: execute: #{GemFolder.install_command(missing)}" } unless missing.empty?
-          Result::ObjectList.new(steps.map(&:to_h), fields: %w[name market version action folder])
-        rescue ParameterError, Cli::Error
-          raise
-        rescue Aspera::Error => e
-          raise Cli::Error, e.message
-        ensure
-          sources.each_value(&:cleanup)
-        end
+        install_plan(folder) { |installer| installer.plan(plugin) }
+      end
+
+      # Install the plugins of a family and their dependencies: all or nothing (with option `dry_run`: only the plan)
+      def action_plugins_family_install(family:, folder: nil, **)
+        install_plan(folder) { |installer| installer.family_plan(family) }
       end
 
       # Families of one market, or of all declared markets, with their plugins
@@ -137,6 +122,35 @@ module Aspera
       end
 
       private
+
+      # Make a plan of installation with the markets of option `plugin`, then install it (unless option `dry_run`)
+      # @param folder [String, nil] Plugin folder, `nil`: folder `plugins` of the configuration folder
+      # @yieldparam installer [Market::Installer] Installer
+      # @yieldreturn [Array<Market::Installer::Step>] Plan
+      # @return [Result::ObjectList] Plugins of the plan, with their action
+      def install_plan(folder)
+        folder = File.expand_path(folder || home_plugins_folder)
+        Log.log.warn { "Folder #{folder} is not in option plugin.folder: its plugins are not used" } unless plugin_folders.any? { |configured| File.expand_path(configured).eql?(folder) }
+        declarations = declared_markets
+        raise BadArgument, 'No market declared: option plugin, key market' if declarations.empty?
+        sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+        begin
+          factory = Plugins::Factory.instance
+          reserved = (factory.registry.names.map { |name| factory.registry[name] } + factory.registry.replaced).select { |item| factory.builtin?(item) }.map(&:name).uniq
+          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: factory.registry, reserved: reserved)
+          steps = yield(installer)
+          steps = installer.install(steps) unless options.get_option(:dry_run)
+          missing = installer.missing_gems(steps)
+          Log.log.warn { "Plugins need gems: #{missing.join(', ')}: execute: #{GemFolder.install_command(missing)}" } unless missing.empty?
+          Result::ObjectList.new(steps.map(&:to_h), fields: %w[name market version action folder])
+        rescue ParameterError, Cli::Error
+          raise
+        rescue Aspera::Error => e
+          raise Cli::Error, e.message
+        ensure
+          sources.each_value(&:cleanup)
+        end
+      end
 
       # @return [Hash{String => Hash}] Declarations of the markets of option `plugin`, by name
       def declared_markets

@@ -59,6 +59,29 @@ module Aspera
         steps
       end
 
+      # All or nothing: the plan of every member is made before any installation, a member that cannot be installed (e.g. not compatible) fails the plan.
+      # @param family [String] `<MARKET>/<FAMILY>`, or `<FAMILY>` if a single market declares it
+      # @return [Array<Step>] The plugins of the family (that declare it in their manifest) and their dependencies, dependencies first
+      # @raise [Error] If the family is not found, has no plugin, or a plugin cannot be installed
+      def family_plan(family)
+        label, name = family.split(BundleRegistry::MARKET_SEPARATOR, 2)
+        if name.nil?
+          name = label
+          found = @markets.keys.select { |market| index(market).fetch('families', []).any? { |item| item['name'].eql?(name) } }
+          raise Error, "no market has family #{name}" if found.empty?
+          raise Error, "family #{name} is in several markets: #{found.join(', ')}: use <MARKET>/#{name}" if found.length > 1
+          market = found.first
+        else
+          market = market_named(label)
+          raise Error, "market #{market} has no family #{name}" unless index(market).fetch('families', []).any? { |item| item['name'].eql?(name) }
+        end
+        members = index(market).fetch('plugins', []).select { |plugin| plugin.fetch('families', []).include?(name) }.map { |plugin| plugin['name'] }
+        raise Error, "family #{name} of market #{market} has no plugin" if members.empty?
+        steps = []
+        members.each { |member| resolve(market, member, nil, steps, []) }
+        steps
+      end
+
       # Install the plugins of a plan, the plugin folder locked: the action of each plugin is checked again once the lock is held
       # (e.g. installed by another installation in the meantime: kept)
       # @param steps [Array<Step>] Plan

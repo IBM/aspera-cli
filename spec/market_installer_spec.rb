@@ -145,6 +145,37 @@ module Aspera
       end
     end
 
+    describe '#family_plan' do
+      before do
+        File.write(File.join(public_folder, Market::INDEX), {'name' => 'public', 'title' => 'Market public', 'families' => [{'name' => 'teamwork', 'title' => 'Collaboration'}, {'name' => 'empty', 'title' => 'Empty'}]}.to_yaml)
+        write_bundle(public_folder, 'video', manifest: {'name' => 'video', 'title' => 'Video', 'version' => '2.0.0', 'engine' => '~> 1.0', 'families' => ['teamwork']}.to_yaml)
+        manifest_file = File.join(public_folder, 'chat', 'plugin.yaml')
+        File.write(manifest_file, YAML.safe_load(File.read(manifest_file)).merge('families' => ['teamwork']).to_yaml)
+        Market::Folder.new(public_folder).write_index
+      end
+
+      it 'installs the plugins of a family and their dependencies' do
+        steps = installer.install(installer.family_plan('teamwork'))
+        expect(summary(steps)).to(eq([['lib', 'public', '1.0.0', :install], ['chat', 'public', '1.2.0', :install], ['video', 'public', '2.0.0', :install]]))
+        expect(Dir.children(target).sort).to(eq(%w[.install.lock chat lib video]))
+        expect(summary(installer.family_plan('public/teamwork')).map(&:last)).to(eq(%i[keep keep keep]))
+      end
+
+      it 'installs nothing if a plugin of the family cannot be installed' do
+        manifest_file = File.join(public_folder, 'future', 'plugin.yaml')
+        File.write(manifest_file, YAML.safe_load(File.read(manifest_file)).merge('families' => ['teamwork']).to_yaml)
+        Market::Folder.new(public_folder).write_index
+        expect { installer.family_plan('teamwork') }.to(raise_error(Error, /\Aplugin future 1.0.0 requires plugin API >= 99/))
+        expect(File.exist?(target) && Dir.children(target)).to(be_empty)
+      end
+
+      it 'refuses a family not declared, or without plugin' do
+        expect { installer.family_plan('nothing') }.to(raise_error(Error, 'no market has family nothing'))
+        expect { installer.family_plan('other/teamwork') }.to(raise_error(Error, 'market other has no family teamwork'))
+        expect { installer.family_plan('empty') }.to(raise_error(Error, 'family empty of market public has no plugin'))
+      end
+    end
+
     it 'installs from a market in an archive' do
       pack = File.join(other_folder, 'pack.tgz')
       File.open(pack, 'wb') do |file|

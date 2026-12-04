@@ -108,9 +108,9 @@ module Aspera
         end
 
         it 'proposes the commands of the markets of plugins' do
-          expect(run_words('config', 'plugins')).to(include('market', 'family', 'list', 'show', 'create'))
+          expect(run_words('config', 'plugins')).to(include('market', 'family', 'list', 'show', 'create', 'install'))
           expect(run_words('config', 'plugins', 'market')).to(eq(%w[list browse show search index]))
-          expect(run_words('config', 'plugins', 'family')).to(eq(%w[list]))
+          expect(run_words('config', 'plugins', 'family')).to(eq(%w[list install]))
         end
 
         it 'proposes allowed values for an enum option' do
