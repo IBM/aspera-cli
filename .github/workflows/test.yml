@@ -84,6 +84,27 @@ jobs:
         run: |
           bundle exec rspec spec/ --tag "~live" --tag "~powershell"
 
+  # Compatibility of the public market of plugins with this engine: index and specs of its bundles (rake test:market).
+  # Repository variable PUBLIC_MARKET_URL: Git URL of the market; not set: skipped. The IBM market (github.ibm.com) is tested locally before a release.
+  market:
+    name: Public market of plugins
+    if: ${{ vars.PUBLIC_MARKET_URL != '' }}
+    runs-on: ubuntu-latest
+    env:
+      BUNDLE_WITHOUT: optional:special
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: Index and specs of the bundles of the market
+        run: bundle exec rake "test:market[${{ vars.PUBLIC_MARKET_URL }}]"
+
   test:
     if: ${{ !inputs.unit_only }}
     runs-on: ubuntu-latest

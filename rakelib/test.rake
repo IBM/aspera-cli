@@ -4,6 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../lib/aspera/environment'
+require_relative '../lib/aspera/cli/info'
+require 'tmpdir'
 require_relative '../lib/aspera/rest'
 require_relative '../lib/aspera/log'
 require_relative '../lib/aspera/hash_ext'
@@ -494,6 +496,22 @@ namespace :test do
     raise "No bundle with a folder spec in #{args[:folder]}" if specs.empty?
     # Without the options of the specs of the gem (.rspec): as the author of a bundle runs them
     sh(RbConfig.ruby, "-I#{LIB}", Gem.bin_path('rspec-core', 'rspec'), '--options', File::NULL, *specs)
+  end
+
+  desc 'Compatibility of a market of plugins with this engine: index checked (config plugins market index check), then the specs of its bundles; <MARKET>: folder (clone), or Git URL (cloned)'
+  task :market, [:market, :ref] do |_, args|
+    raise 'Usage: rake test:market[<FOLDER or GIT_URL>,<REF>]' if args[:market].nil?
+    Dir.mktmpdir('market') do |temp|
+      folder = args[:market]
+      if folder.match?(%r{\A[a-z]+://})
+        folder = File.join(temp, 'market')
+        # Tags: versions of the index
+        sh('git', 'clone', '--quiet', *(args[:ref].nil? ? [] : ['--branch', args[:ref]]), args[:market], folder)
+      end
+      sh(RbConfig.ruby, "-I#{LIB}", (TOP / 'bin' / Aspera::Cli::Info::CMD_NAME).to_s, 'config', 'plugins', 'market', 'index', File.expand_path(folder), 'check',
+        '--plugin.folder=@json:[]', '--version-check-days=0')
+      Rake::Task['test:plugins'].invoke(folder) unless Pathname.new(folder).glob('*/spec').empty?
+    end
   end
 
   desc 'Stop processes left by tests: background ones (tmp/states/*.pid) and listeners on the ports used by tests'
