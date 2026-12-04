@@ -15,7 +15,7 @@ module Aspera
     # Index of a market, in the folder of its bundles
     INDEX = 'market.yaml'
     # Fields of the manifest of a bundle given by its entry of `plugins` of the index, in this order
-    PLUGIN_FIELDS = %w[name title version engine description families keywords depends gems].freeze
+    PLUGIN_FIELDS = %w[name title version engine description families keywords depends gems replaces].freeze
     # Fields of the manifest required for a bundle of a market
     REQUIRED_FIELDS = %w[version engine].freeze
 

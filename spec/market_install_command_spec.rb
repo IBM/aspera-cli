@@ -327,6 +327,22 @@ module Aspera
       end
     end
 
+    it 'tells that a plugin installed from a market is superseded by a renamed plugin, and how to remove it when the new one is installed' do
+      _, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_chat', plugins)
+      expect(status).to(eq(0), error)
+      write_bundle(market, 'spec_bundle_talk', manifest: {'version' => '2.0.0', 'engine' => '~> 1.0', 'replaces' => ['spec_bundle_chat'], 'depends' => ['spec_bundle_lib']})
+      Market::Folder.new(market).write_index
+      hint = 'superseded by public/spec_bundle_talk: install it, then uninstall it: ascli config plugins uninstall spec_bundle_chat'
+      output, error, status = ascli('config', 'plugins', 'list', '--fields=plugin,status')
+      expect(status).to(eq(0), error)
+      expect(JSON.parse(output).find { |row| row['plugin'].eql?('spec_bundle_chat') }['status']).to(eq("available; #{hint}"))
+      output, = ascli('config', 'plugins', 'outdated')
+      expect(JSON.parse(output).find { |row| row['plugin'].eql?('spec_bundle_chat') }['status']).to(eq("up to date; #{hint}"))
+      _, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_talk', plugins)
+      expect(status).to(eq(0), error)
+      expect(error).to(include('Plugin spec_bundle_talk replaces plugin spec_bundle_chat: uninstall it: ascli config plugins uninstall spec_bundle_chat'))
+    end
+
     it 'shows a market for another plugin API as incompatible, and installs none of its plugins' do
       index_file = File.join(market, 'market.yaml')
       File.write(index_file, YAML.safe_load(File.read(index_file)).merge('engine' => '>= 99').to_yaml)

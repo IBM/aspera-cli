@@ -128,6 +128,11 @@ $defs:
                   minLength: 1
       gems:
         $ref: "manifest:#/properties/gems"
+      replaces:
+        type: array
+        uniqueItems: true
+        items:
+          $ref: "manifest:#/$defs/DependencyName"
       versions:
         description: >-
           Other versions of the plugin, older, from the tags `<NAME>-v<VERSION>` of the repository, newest first: the fields of the manifest at the commit of the tag

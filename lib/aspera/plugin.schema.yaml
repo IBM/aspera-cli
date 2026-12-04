@@ -63,6 +63,15 @@ properties:
     items:
       $ref: "#/$defs/Dependency"
     default: []
+  replaces:
+    description: >-
+      Former names of the plugin (renamed, or moved from another market: `<MARKET>/<NAME>`): an installed plugin of such a name is shown as superseded,
+      and the installation of this one tells how to remove it.
+    type: array
+    uniqueItems: true
+    items:
+      $ref: "#/$defs/DependencyName"
+    default: []
   gems:
     description: 'Optional gems required by the code of the bundle: checked when the code is loaded, not when listed.'
     type: array

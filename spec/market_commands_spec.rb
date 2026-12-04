@@ -174,6 +174,27 @@ module Aspera
       end
     end
 
+    describe 'plugin that became built-in' do
+      let(:plugins) { Dir.mktmpdir }
+
+      def plugin_folders = [plugins]
+
+      after { FileUtils.rm_rf(plugins) }
+
+      it 'tells that a local plugin is superseded by a built-in one, and how to remove it' do
+        write_bundle(plugins, 'spec_bundle_old')
+        write_bundle(plugins, 'spec_bundle_new', manifest: {'replaces' => ['other/spec_bundle_old']})
+        factory = Cli::Plugins::Factory.instance
+        allow(factory).to(receive(:builtin?).and_call_original)
+        allow(factory).to(receive(:builtin?).with(have_attributes(name: :spec_bundle_new)).and_return(true))
+        rows = ascli('config', 'plugins', 'list').data
+        expect(rows.find { |row| row[:plugin].eql?(:spec_bundle_old) }[:status])
+          .to(eq("available; superseded by built-in plugin spec_bundle_new: remove #{File.join(plugins, 'spec_bundle_old')}"))
+      ensure
+        remove_spec_constants
+      end
+    end
+
     describe 'periodic check of updates' do
       let(:plugins) { Dir.mktmpdir }
       let(:today) { Date.new(2026, 12, 4) }

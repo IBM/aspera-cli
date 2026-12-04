@@ -599,6 +599,8 @@ module Aspera
         def action_plugins_list(**)
           factory = Plugins::Factory.instance
           replaced = factory.replaced_plugins.group_by(&:name)
+          # Plugins renamed or moved: from the markets known without network, and the built-in plugins
+          superseded = superseded_plugins(offline: true)
           result = factory.listed_plugins.flat_map do |name|
             plugin = factory.registry[name]
             status = factory.status(name)
@@ -613,6 +615,7 @@ module Aspera
                   nil
                 end
               end
+            status = "#{status}; #{superseded[name]}" if superseded.key?(name)
             row = {
               plugin:  name,
               version: plugin.version,

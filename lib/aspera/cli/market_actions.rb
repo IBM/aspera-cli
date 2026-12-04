@@ -152,8 +152,12 @@ module Aspera
 
       # Plugins installed from markets, against their market: newer version (compatible or why not), installed version withdrawn
       def action_plugins_outdated(**)
+        superseded = superseded_plugins(offline: false)
         with_markets(required: false) do |sources, declarations|
-          rows = installed_from_markets.map { |plugin| installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin) }
+          rows = installed_from_markets.map do |plugin|
+            row = installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin)
+            superseded.key?(plugin.name) ? row.merge(status: "#{row[:status]}; #{superseded[plugin.name]}") : row
+          end
           Result::ObjectList.new(rows, fields: %w[plugin market installed available status])
         end
       end
@@ -260,6 +264,50 @@ module Aspera
         nil
       end
 
+      # Plugins renamed or moved (field `replaces` of a manifest): a plugin installed from a market whose name a plugin of the markets replaces
+      # (`<NAME>` in the same market, or `<MARKET>/<NAME>`), a local or installed plugin whose name a built-in plugin replaces
+      # @param offline [Boolean] `true`: the markets are read without network (see `market_suggestion`)
+      # @return [Hash{Symbol => String}] Why each plugin is superseded, with how to remove it, by name
+      def superseded_plugins(offline:)
+        factory = Plugins::Factory.instance
+        registry = factory.registry
+        plugins = registry.names.map { |name| registry[name] }
+        builtins, others = plugins.partition { |plugin| factory.builtin?(plugin) }
+        result = {}
+        others.each do |plugin|
+          by = builtins.find { |builtin| builtin.replaces.any? { |former| former.split(BundleRegistry::MARKET_SEPARATOR).last.eql?(plugin.name.to_s) } }
+          result[plugin.name] = "superseded by built-in plugin #{by.name}: #{removal_hint(plugin)}" unless by.nil?
+        end
+        installed = others.filter_map do |plugin|
+          receipt = plugin.bundle? ? Market::Receipt.read(plugin.path) : nil
+          [plugin, receipt['market']] unless receipt.nil?
+        end
+        return result if installed.empty?
+        indexes = declared_markets.filter_map do |name, declaration|
+          source = Market.source(declaration, cache: persistency, offline: offline)
+          [name, source.index]
+        rescue Aspera::Error => e
+          Log.log.debug { "Market #{name} not read: #{e.message}" }
+          nil
+        ensure
+          source&.cleanup
+        end.to_h
+        indexes.each do |market, index|
+          index.fetch('plugins', []).each do |entry|
+            entry.fetch('replaces', []).each do |former|
+              *label, old = former.split(BundleRegistry::MARKET_SEPARATOR)
+              # Market of the former plugin: the same, or the one named (declaration, or name of its index)
+              owners = label.empty? ? [market] : indexes.select { |key, other| key.eql?(label.first) || other['name'].eql?(label.first) }.keys
+              installed.each do |plugin, plugin_market|
+                next unless plugin.name.to_s.eql?(old) && owners.include?(plugin_market) && !(plugin_market.eql?(market) && entry['name'].eql?(old))
+                result[plugin.name] ||= "superseded by #{market}/#{entry['name']}: install it, then #{removal_hint(plugin)}"
+              end
+            end
+          end
+        end
+        result
+      end
+
       # Suggestion for the first word of a command that is not a plugin: a plugin of a declared market, read without network
       # (local folders and archives, answers of a GitHub API in the cache); a market that cannot be read so is skipped.
       # @param word [String] First word of the command
@@ -292,6 +340,14 @@ module Aspera
           installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: Plugins::Factory.instance.registry, reserved: reserved_plugins)
           steps = yield(installer)
           steps = installer.install(steps) unless options.get_option(:dry_run)
+          # A plugin installed that replaces another one (renamed, moved): how to remove the former
+          steps.reject { |step| step.action.eql?(:keep) }.each do |step|
+            installer.candidate(step.market, step.name, step.version).fetch('replaces', []).each do |former|
+              old = Plugins::Factory.instance.registry[former.split(BundleRegistry::MARKET_SEPARATOR).last.to_sym]
+              next if old.nil? || Plugins::Factory.instance.builtin?(old) || old.name.to_s.eql?(step.name)
+              Log.log.warn { "Plugin #{step.name} replaces plugin #{old.name}: #{removal_hint(old)}" }
+            end
+          end
           missing = installer.missing_gems(steps)
           unless missing.empty?
             # Gems in a pack (air gap): installed from its `.gem` files, without network
@@ -383,6 +439,13 @@ module Aspera
           end
         end
         left.concat(persistency.current_items("#{plugin.name}_").keys.sort.map { |id| "cache entry #{id}" })
+      end
+
+      # @param plugin [BundleRegistry::Plugin] Plugin of a plugin folder
+      # @return [String] How to remove it: `config plugins uninstall` if installed from a market, else its path
+      def removal_hint(plugin)
+        return "uninstall it: #{Info::CMD_NAME} config plugins uninstall #{plugin.name}" if plugin.bundle? && !Market::Receipt.read(plugin.path).nil?
+        "remove #{plugin.path}"
       end
 
       # @param file [String] Lock file

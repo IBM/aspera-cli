@@ -118,6 +118,8 @@ module Aspera
 
       # @return [Array<String>] Gems required by the code
       def gems = manifest.fetch('gems', [])
+      # @return [Array<String>] Former names of the plugin: `<NAME>` or `<MARKET>/<NAME>`
+      def replaces = manifest.fetch('replaces', [])
       # @return [Hash{Symbol => String}] Schema file of an entry, relative to the folder of the bundle, by name of the extension points it declares
       def extension_points = manifest.fetch('extension_points', []).to_h { |point| [point['name'].to_sym, point['schema']] }
 
