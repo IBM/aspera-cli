@@ -199,7 +199,18 @@ module Aspera
           steps = yield(installer)
           steps = installer.install(steps) unless options.get_option(:dry_run)
           missing = installer.missing_gems(steps)
-          Log.log.warn { "Plugins need gems: #{missing.join(', ')}: execute: #{GemFolder.install_command(missing)}" } unless missing.empty?
+          unless missing.empty?
+            # Gems in a pack (air gap): installed from its `.gem` files, without network
+            packs = steps.map(&:market).uniq.filter_map { |market| sources[market] }.grep(Market::Archive)
+              .map { |pack| [pack, Dir.glob("#{Market::Pack::GEMS}/*.gem", base: pack.extracted.folder).sort] }.reject { |_, files| files.empty? }
+            if packs.empty?
+              Log.log.warn { "Plugins need gems: #{missing.join(', ')}: execute: #{GemFolder.install_command(missing)}" }
+            else
+              packs.each do |pack, files|
+                Log.log.warn { "Plugins need gems: #{missing.join(', ')}: in the pack: extract them: tar -xzf #{pack.url} #{Market::Pack::GEMS}, then execute: #{GemFolder.install_command(files, local: true)}" }
+              end
+            end
+          end
           Result::ObjectList.new(steps.map(&:to_h), fields: %w[name market version action folder])
         end
       end

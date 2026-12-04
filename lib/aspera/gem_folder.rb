@@ -43,14 +43,19 @@ module Aspera
         nil
       end
 
-      # @param gems [Array<String>] Names of gems
+      # @param gems  [Array<String>] Names of gems, or paths of `.gem` files
+      # @param local [Boolean]       `true`: from the `.gem` files given, without network (`--local`)
       # @return [String] Command that installs the gems in the gem folder with the running Ruby, `gem install` if no gem folder (e.g. with Bundler)
-      def install_command(gems)
-        return "gem install #{gems.join(' ')}" if @folder.nil?
+      def install_command(gems, local: false)
+        flags = local ? ['--local'] : []
+        return ['gem', 'install', *flags, *gems].map { |arg| quote(arg) }.join(' ') if @folder.nil?
+        [*gem_program, 'install', *flags, '--install-dir', @folder, *gems].map { |arg| quote(arg) }.join(' ')
+      end
+
+      # @return [Array<String>] The script `gem` of RubyGems of the running Ruby, run by it: also on Windows (no `gem.cmd`), without the `PATH`; else `gem`
+      def gem_program
         gem_script = File.join(RbConfig::CONFIG['bindir'], 'gem')
-        # The script of RubyGems of the running Ruby, run by it: also on Windows (no `gem.cmd`), without the `PATH`
-        program = File.exist?(gem_script) ? [RbConfig.ruby, gem_script] : ['gem']
-        [*program, 'install', '--install-dir', @folder, *gems].map { |arg| quote(arg) }.join(' ')
+        File.exist?(gem_script) ? [RbConfig.ruby, gem_script] : ['gem']
       end
 
       private

@@ -7,10 +7,14 @@ require_relative '../market'
 require_relative 'installer'
 require_relative '../assert'
 require_relative '../bundle_registry'
+require_relative '../environment'
+require_relative '../gem_folder'
 require 'digest'
 require 'fileutils'
 require 'rubygems/package'
+require 'rbconfig'
 require 'securerandom'
+require 'tmpdir'
 require 'yaml'
 require 'zlib'
 
@@ -20,9 +24,15 @@ module Aspera
     # with at its root: the index (`market.yaml`) limited to the packed plugins, their bundles (no hidden file, no link), and `SHA256SUMS`
     # (format of `sha256sum`: `sha256sum -c SHA256SUMS` checks the extracted files).
     # The plugins of a pack may come from several markets: a dependency on another market (`<MARKET>/<NAME>`) becomes `<NAME>`, as it is in the pack.
+    # The gems of the plugins (field `gems`), with their dependencies, are in folder `gems/` (`.gem` files), as the gem pack of the releases:
+    # downloaded with the command `gem` of the running Ruby (sources of RubyGems from its configuration); a gem with native code is for the platform of this host.
     module Pack
       # Checksums of the files of the pack
       SUMS = 'SHA256SUMS'
+      # Folder of the `.gem` files in the pack
+      GEMS = 'gems'
+      # Variables of Bundler: the command `gem` runs outside of the bundle of this process
+      BUNDLER_VARIABLES = %w[RUBYOPT BUNDLE_GEMFILE BUNDLE_BIN_PATH BUNDLER_SETUP BUNDLER_VERSION].freeze
 
       class << self
         # @param file      [String]                  Path of the pack, written atomically
@@ -42,6 +52,9 @@ module Aspera
             unqualified(installer.entry(step.market, step.name))
           end.sort_by { |plugin| plugin['name'] }
           files[INDEX] = index(steps.map(&:market).uniq.map { |market| installer.index(market) }, plugins).to_yaml
+          Dir.mktmpdir('pack_gems') do |folder|
+            fetch_gems(plugins.flat_map { |plugin| plugin.fetch('gems', []) }.uniq, folder).each { |gem_file| files["#{GEMS}/#{File.basename(gem_file)}"] = File.binread(gem_file) }
+          end
           files[SUMS] = files.sort.map { |path, content| "#{Digest::SHA256.hexdigest(content)}  #{path}\n" }.join
           temp = "#{file}.#{SecureRandom.hex(4)}.tmp"
           begin
@@ -57,6 +70,20 @@ module Aspera
             FileUtils.rm_f(temp)
           end
           Digest::SHA256.file(file).hexdigest
+        end
+
+        # Download gems and their dependencies: installed in a temporary folder by the command `gem` of the running Ruby, which keeps the `.gem` files in its folder `cache`
+        # @param names  [Array<String>] Names of gems
+        # @param folder [String]        Temporary folder
+        # @return [Array<String>] Paths of the `.gem` files, sorted
+        # @raise [Error] If the command fails
+        def fetch_gems(names, folder)
+          return [] if names.empty?
+          _, error, status = Environment.secure_execute(*GemFolder.gem_program, 'install', *names, '--no-document', '--install-dir', folder,
+            mode: :capture, exception: false, env: BUNDLER_VARIABLES.to_h { |variable| [variable, nil] })
+          # Warnings of Ruby (e.g. constants of two versions of a default gem) are not the reason
+          raise Error, "gems #{names.join(', ')} not downloaded: #{error.lines.grep_v(/: warning: /).join.strip}" unless status.success?
+          Dir.glob('*.gem', base: File.join(folder, 'cache')).sort.map { |file| File.join(folder, 'cache', file) }
         end
 
         private

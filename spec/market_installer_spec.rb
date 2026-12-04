@@ -180,6 +180,9 @@ module Aspera
     describe "pack (#{Market::Pack})" do
       let(:pack) { File.join(other_folder, 'pack.tgz') }
 
+      # Gems of the plugins: not downloaded (no network)
+      before { allow(Market::Pack).to(receive(:fetch_gems).and_return([])) }
+
       # @return [Market::Installer] Installer for another host (pack): no folder, no registry
       def packer(engine = Cli::Info::PLUGIN_API_VERSION) = Market::Installer.new(markets: markets, folder: nil, registry: nil, reserved: %i[node], engine: engine)
 
