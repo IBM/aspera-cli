@@ -160,7 +160,8 @@ module Aspera
           # download to temp file
           # auto-delete on exit
           temp_file = TempFileManager.instance.new_file_path_global(suffix: File.basename(url))
-          Aspera::Rest::Client.new(base_url: url, redirect_max: 3).call(operation: 'GET', save_to: temp_file)
+          # An open file: with a path, the name of header `Content-Disposition` would be used, not this one
+          File.open(temp_file, 'wb') { |io| Aspera::Rest::Client.new(base_url: url, redirect_max: 3).call(operation: 'GET', save_to: io) }
           return temp_file
         end
       end

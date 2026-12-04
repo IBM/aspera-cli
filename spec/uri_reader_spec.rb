@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../lib/aspera/uri_reader'
+require_relative '../lib/aspera/cli/test_kit'
 require 'bundler/setup'
 
 RSpec.describe(Aspera::UriReader) do
@@ -27,6 +28,18 @@ RSpec.describe(Aspera::UriReader) do
   it 'resolves path from short file uri via read_as_file' do
     path = Aspera::UriReader.read_as_file("file:#{__FILE__}")
     expect(path).to(eq(__FILE__))
+  end
+
+  describe 'read_as_file of a https URL' do
+    include Aspera::Cli::TestKit
+
+    it 'downloads to the file returned, whatever the name of header Content-Disposition' do
+      http_answers { |request| http_response('content', headers: {'Content-Type' => 'application/octet-stream', 'Content-Disposition' => 'attachment; filename=other.bin'}) if request.path.eql?('/file.bin') }
+      path = Aspera::UriReader.read_as_file('https://files.example.com/file.bin')
+      expect(File.read(path)).to(eq('content'))
+    ensure
+      FileUtils.rm_f(path) unless path.nil?
+    end
   end
 
   it 'decodes data scheme' do
