@@ -133,7 +133,7 @@ module Aspera
           (plugins.map { |plugin| installer.plan(plugin) } + families.map { |family| installer.family_plan(family) }).flatten.each do |step|
             steps.push(step) unless steps.any? { |other| other.name.eql?(step.name) && other.market.eql?(step.market) }
           end
-          sha256 = Market::Pack.write(file, steps: steps, installer: installer, markets: sources)
+          sha256 = Market::Pack.write(file, steps: steps, installer: installer)
           Result::SingleObject.new({'file' => file, 'sha256' => sha256, 'engine' => engine, 'plugins' => steps.map { |step| "#{step.market}/#{step.name} #{step.version}" }})
         end
       end

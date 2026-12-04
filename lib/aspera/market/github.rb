@@ -79,7 +79,8 @@ module Aspera
         @limits = {max_size: max_size, max_entries: max_entries}
         @commit = nil
         @index = nil
-        @temp = nil
+        # Temporary folders of the archives extracted
+        @temp = []
         @folder = nil
       end
 
@@ -134,11 +135,17 @@ module Aspera
         @folder ||= Folder.new(extract)
       end
 
+      # @param name   [String] Name of a bundle
+      # @param commit [String] Commit of a version (see `versions` of the index)
+      # @return [String] Folder of the bundle at this commit, from the archive of the commit
+      # @raise [Error] If the archive cannot be read
+      def bundle_at(name, commit) = File.join(download(commit, [name], with_index: false), name)
+
       # Delete the extracted files
       # @return [nil]
       def cleanup
-        FileUtils.rm_rf(@temp) unless @temp.nil?
-        @temp = nil
+        @temp.each { |temp| FileUtils.rm_rf(temp) }
+        @temp.clear
         @folder = nil
       end
 
@@ -250,15 +257,21 @@ module Aspera
       end
 
       # @return [String] Folder with the index and the bundles of the index, extracted from the archive of the commit
-      def extract
+      def extract = download(commit, index.fetch('plugins', []).map { |plugin| plugin['name'] }, with_index: true)
+
+      # @param at         [String]        Commit
+      # @param names      [Array<String>] Bundles to extract
+      # @param with_index [Boolean]       `true`: also the index
+      # @return [String] Folder of the extracted files, in a temporary folder (deleted by `cleanup`)
+      def download(at, names, with_index:)
         raise Error, "#{label}: no archive without network" if @offline
-        names = index.fetch('plugins', []).map { |plugin| plugin['name'] }
-        @temp = Dir.mktmpdir('market')
-        archive = File.join(@temp, 'archive.tgz')
+        temp = Dir.mktmpdir('market')
+        @temp.push(temp)
+        archive = File.join(temp, 'archive.tgz')
         # Redirect to `codeload`: the token is not forwarded to another host (see `Rest::Client`)
-        api(redirect_max: ARCHIVE_REDIRECTS).call(operation: 'GET', subpath: "repos/#{@owner}/#{@repo}/tarball/#{commit}", save_to: archive)
+        api(redirect_max: ARCHIVE_REDIRECTS).call(operation: 'GET', subpath: "repos/#{@owner}/#{@repo}/tarball/#{at}", save_to: archive)
         raise Error, "#{label}: archive larger than #{@limits[:max_size]} bytes" if File.size(archive) > @limits[:max_size]
-        content = File.join(@temp, 'market')
+        content = File.join(temp, 'market')
         Dir.mkdir(content)
         prefix = @path.empty? ? [] : @path.split('/')
         File.open(archive, 'rb') do |io|
@@ -268,14 +281,13 @@ module Aspera
             next unless segments.first(prefix.length).eql?(prefix)
             segments = segments.drop(prefix.length)
             next if segments.any? { |segment| segment.start_with?('.') }
-            next Market::INDEX if segments.eql?([Market::INDEX])
+            next Market::INDEX if with_index && segments.eql?([Market::INDEX])
             segments.join('/') if segments.length > 1 && names.include?(segments.first)
           end
           Aspera::Archive.extract(io, folder: content, format: :tgz, hidden: false, select: select, **@limits)
         end
         content
       rescue Error, Rest::CallError => e
-        cleanup
         raise Error, e.message.start_with?(label) ? e.message : "#{label}: #{e.message}"
       end
     end

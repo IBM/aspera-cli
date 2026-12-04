@@ -52,6 +52,13 @@ module Aspera
       # @raise [Error] If the archive cannot be read
       def file(name) = extracted.file(name)
 
+      # @param name   [String] Name of a bundle
+      # @param commit [String] Commit of a version
+      # @raise [Error] Always: a pack has one version of each plugin, without `versions`
+      def bundle_at(name, commit)
+        raise Error, "archive #{@url}: one version of #{name}, not the one of commit #{commit}"
+      end
+
       # Delete the extracted files
       # @return [nil]
       def cleanup

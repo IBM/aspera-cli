@@ -5,6 +5,7 @@
 
 require_relative '../market'
 require_relative 'github'
+require_relative 'folder'
 require_relative 'receipt'
 require_relative '../assert'
 require_relative '../bundle_registry'
@@ -30,10 +31,13 @@ module Aspera
       # @!attribute version [String, nil] Version
       # @!attribute action  [Symbol] `:install`, `:replace` (another version installed from the same market), `:keep`
       # @!attribute folder  [String] Plugin folder of the plugin
-      Step = Data.define(:name, :market, :version, :action, :folder)
+      # @!attribute commit  [String, nil] Commit of the version, for a version of `versions` of the index; `nil`: version of the entry of the index
+      Step = Data.define(:name, :market, :version, :action, :folder, :commit)
 
       # Lock file of a plugin folder during an installation
       LOCK_FILE = '.install.lock'
+      # Key of the other versions of a plugin in its entry of the index
+      VERSIONS = Folder::VERSIONS
 
       class << self
         # Hold the lock of a plugin folder during the block: another installation, or removal, in the same folder waits
@@ -86,6 +90,35 @@ module Aspera
         found
       end
 
+      # @param market [String] Name of a declared market
+      # @param name   [String] Name of a plugin
+      # @return [Array<Hash>] Versions of the plugin in the market, newest first: entry of the index without `versions`,
+      #   and each of its `versions` (fields of the entry, those of the version: `version`, `engine`, `commit`, `depends`, `gems`)
+      def candidates(market, name)
+        found = entry(market, name)
+        current = found.except(VERSIONS)
+        [current, *found.fetch(VERSIONS, []).map { |version| current.except('depends', 'gems').merge(version) }].sort_by { |item| Gem::Version.new(item['version']) }.reverse
+      end
+
+      # @param market  [String] Name of a declared market
+      # @param name    [String] Name of a plugin
+      # @param version [String] Version
+      # @return [Hash] This version of the plugin, see `candidates`
+      # @raise [Error] If the market has not this version
+      def candidate(market, name, version)
+        found = candidates(market, name).find { |item| item['version'].eql?(version) }
+        raise Error, "market #{market} has no version #{version} of plugin #{name}" if found.nil?
+        found
+      end
+
+      # @param step [Step] Plugin of a plan, not kept
+      # @return [String] Folder of the bundle of this version in its market (a commit is extracted)
+      def bundle_folder(step)
+        source = @markets.fetch(step.market)
+        return File.join(source.extracted.folder, step.name) if step.commit.nil?
+        source.bundle_at(step.name, step.commit)
+      end
+
       # @param plugin [String] `<MARKET>/<PLUGIN>`, or `<PLUGIN>` if a single market has it
       # @return [Array<Step>] The plugin and its dependencies, dependencies first
       # @raise [Error] If the plugin, or a dependency, cannot be installed
@@ -129,7 +162,7 @@ module Aspera
         lock do
           steps.map do |step|
             next step if step.action.eql?(:keep)
-            step = step.with(action: action(step.market, step.name, entry(step.market, step.name)))
+            step = step.with(action: action(step.market, step.name, candidate(step.market, step.name, step.version)))
             install_bundle(step) unless step.action.eql?(:keep)
             step
           end
@@ -145,17 +178,22 @@ module Aspera
         market = receipt['market']
         result = {plugin: plugin.name.to_s, market: market, installed: receipt['version'], available: nil, update: false}
         return result.merge(status: "market #{market} is not declared") unless @markets.key?(market)
-        found = index(market).fetch('plugins', []).find { |item| item['name'].eql?(plugin.name.to_s) }
-        return result.merge(status: "no longer in market #{market}") if found.nil?
-        result[:available] = found['version']
+        name = plugin.name.to_s
+        return result.merge(status: "no longer in market #{market}") unless index(market).fetch('plugins', []).any? { |item| item['name'].eql?(name) }
+        versions = candidates(market, name)
+        installed = Gem::Version.new(receipt['version'] || '0')
+        newest = versions.first
+        best = versions.find { |item| short_refusal(market, name, item).nil? }
+        result[:available] = newest['version']
         statuses = []
-        withdrawn = receipt['version'].nil? ? nil : Market.yanked(index(market), plugin.name.to_s, receipt['version'])
+        withdrawn = receipt['version'].nil? ? nil : Market.yanked(index(market), name, receipt['version'])
         statuses.push("installed version withdrawn: #{withdrawn}") unless withdrawn.nil?
-        if Gem::Version.new(found['version']) > Gem::Version.new(receipt['version'] || '0')
-          reason = Market.yanked(index(market), plugin.name.to_s, found['version'])
-          reason = "requires plugin API #{found['engine']}, engine provides #{@engine}" if reason.nil? && !satisfied?(found['engine'], @engine)
-          result[:update] = reason.nil?
-          statuses.push(reason.nil? ? 'newer version' : "newer version not installable: #{reason}")
+        if !best.nil? && Gem::Version.new(best['version']) > installed
+          result[:update] = true
+          result[:available] = best['version']
+          statuses.push(best.equal?(newest) ? 'newer version' : "newer version (#{newest['version']} not installable: #{short_refusal(market, name, newest)})")
+        elsif Gem::Version.new(newest['version']) > installed
+          statuses.push("newer version not installable: #{short_refusal(market, name, newest)}")
         end
         result.merge(status: statuses.empty? ? 'up to date' : statuses.join('; '))
       end
@@ -163,7 +201,7 @@ module Aspera
       # @param steps [Array<Step>] Plan
       # @return [Array<String>] Gems of the plugins of the plan that are not installed
       def missing_gems(steps)
-        steps.reject { |step| step.action.eql?(:keep) }.flat_map { |step| entry(step.market, step.name).fetch('gems', []) }.uniq
+        steps.reject { |step| step.action.eql?(:keep) }.flat_map { |step| candidate(step.market, step.name, step.version).fetch('gems', []) }.uniq
           .select { |gem| Gem::Specification.find_all_by_name(gem).empty? }
       end
 
@@ -200,12 +238,7 @@ module Aspera
       def resolve(market, name, requirement, steps, chain)
         return if steps.any? { |step| step.name.eql?(name) }
         raise Error, "dependency cycle: #{(chain + [name]).join(' → ')}" if chain.include?(name)
-        found = entry(market, name)
-        raise Error, "#{chain.last} requires #{name} #{requirement}, market #{market} has #{found['version']}" unless requirement.nil? || satisfied?(requirement, found['version'])
-        withdrawn = Market.yanked(index(market), name, found['version'])
-        raise Error, "plugin #{name} #{found['version']} is withdrawn from market #{market}: #{withdrawn}" unless withdrawn.nil?
-        engine = @engine
-        raise Error, "plugin #{name} #{found['version']} requires plugin API #{found['engine']}, engine provides #{engine}" unless satisfied?(found['engine'], engine)
+        found = choose(market, name, requirement, chain.last)
         action = action(market, name, found)
         found.fetch('depends', []).each do |dependency|
           dependency = {'name' => dependency} if dependency.is_a?(String)
@@ -215,7 +248,45 @@ module Aspera
           next steps.push(kept) unless kept.nil?
           resolve(label.empty? ? market : market_named(label.first), dependency_name, dependency['version'], steps, chain + [name])
         end
-        steps.push(Step.new(name: name, market: market, version: found['version'], action: action, folder: @folder))
+        steps.push(Step.new(name: name, market: market, version: found['version'], action: action, folder: @folder, commit: found['commit']))
+      end
+
+      # @param market      [String]      Name of the declared market
+      # @param name        [String]      Name of the plugin
+      # @param requirement [String, nil] Version required by the plugin that depends on it
+      # @param dependent   [String, nil] Plugin that depends on it
+      # @return [Hash] The newest version that meets the requirement, is not withdrawn, and is compatible with the engine (see `candidates`)
+      # @raise [Error] If no version can be installed: why each one cannot
+      def choose(market, name, requirement, dependent)
+        versions = candidates(market, name)
+        refusals = versions.map { |item| refusal(market, name, item, requirement, dependent) }
+        index = refusals.index(&:nil?)
+        return versions[index] unless index.nil?
+        raise Error, refusals.first if versions.length.eql?(1)
+        raise Error, "no version of plugin #{name} of market #{market} can be installed: #{refusals.join('; ')}"
+      end
+
+      # @param market      [String]      Name of the declared market
+      # @param name        [String]      Name of the plugin
+      # @param item        [Hash]        A version of the plugin, see `candidates`
+      # @param requirement [String, nil] Version required by the plugin that depends on it
+      # @param dependent   [String, nil] Plugin that depends on it
+      # @return [String, nil] Why this version cannot be installed, `nil` if it can
+      def refusal(market, name, item, requirement, dependent)
+        return "#{dependent} requires #{name} #{requirement}, market #{market} has #{item['version']}" unless requirement.nil? || satisfied?(requirement, item['version'])
+        reason = short_refusal(market, name, item)
+        return if reason.nil?
+        Market.yanked(index(market), name, item['version']).nil? ? "plugin #{name} #{item['version']} #{reason}" : "plugin #{name} #{item['version']} is withdrawn from market #{market}: #{reason}"
+      end
+
+      # @param market [String] Name of the declared market
+      # @param name   [String] Name of the plugin
+      # @param item   [Hash]   A version of the plugin, see `candidates`
+      # @return [String, nil] Why this version cannot be installed, without requirement of a dependent: the reason of its withdrawal, or the plugin API; `nil` if it can
+      def short_refusal(market, name, item)
+        withdrawn = Market.yanked(index(market), name, item['version'])
+        return withdrawn unless withdrawn.nil?
+        "requires plugin API #{item['engine']}, engine provides #{@engine}" unless satisfied?(item['engine'], @engine)
       end
 
       # @param name        [String]      Name of a dependency
@@ -227,7 +298,7 @@ module Aspera
         return if plugin.nil?
         return unless requirement.nil? || (!plugin.version.nil? && satisfied?(requirement, plugin.version))
         receipt = plugin.bundle? ? Receipt.read(plugin.path) : nil
-        Step.new(name: name, market: receipt&.fetch('market', nil), version: plugin.version, action: :keep, folder: File.dirname(plugin.path))
+        Step.new(name: name, market: receipt&.fetch('market', nil), version: plugin.version, action: :keep, folder: File.dirname(plugin.path), commit: nil)
       end
 
       # @param market [String] Name of the declared market
@@ -264,7 +335,7 @@ module Aspera
       # @param step [Step] Plugin to install or replace
       def install_bundle(step)
         source = @markets.fetch(step.market)
-        bundle = File.join(source.extracted.folder, step.name)
+        bundle = bundle_folder(step)
         raise Error, "market #{step.market}: no folder #{step.name}" unless File.directory?(bundle)
         temp = File.join(@folder, ".#{step.name}.installing-#{SecureRandom.hex(4)}")
         copy_bundle(bundle, temp)
@@ -310,7 +381,7 @@ module Aspera
           'market'    => step.market,
           'url'       => declaration['url'],
           'ref'       => declaration['ref'],
-          'commit'    => source.is_a?(Github) ? source.commit : nil,
+          'commit'    => step.commit || (source.is_a?(Github) ? source.commit : nil),
           'version'   => step.version,
           'installed' => Time.now.utc.iso8601,
           'files'     => Receipt.checksums(bundle)

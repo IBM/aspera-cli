@@ -122,3 +122,43 @@ $defs:
                   minLength: 1
       gems:
         $ref: "manifest:#/properties/gems"
+      versions:
+        description: >-
+          Other versions of the plugin, older, from the tags `<NAME>-v<VERSION>` of the repository, newest first: the fields of the manifest at the commit of the tag
+          that differ between versions. The installation takes the newest version compatible with the engine (and with the requirement of a dependency).
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required:
+            - version
+            - engine
+            - commit
+          properties:
+            version:
+              $ref: "manifest:#/properties/version"
+            engine:
+              $ref: "manifest:#/properties/engine"
+            commit:
+              description: Commit of the tag.
+              type: string
+              pattern: '^[0-9a-f]{40}$'
+            depends:
+              type: array
+              uniqueItems: true
+              items:
+                oneOf:
+                  - $ref: "manifest:#/$defs/DependencyName"
+                  - type: object
+                    additionalProperties: false
+                    required:
+                      - name
+                      - version
+                    properties:
+                      name:
+                        $ref: "manifest:#/$defs/DependencyName"
+                      version:
+                        type: string
+                        minLength: 1
+            gems:
+              $ref: "manifest:#/properties/gems"

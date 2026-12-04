@@ -189,7 +189,7 @@ module Aspera
       it 'packs plugins of several markets with their dependencies, a market itself, from which they are installed' do
         planner = packer
         steps = planner.plan('other/video')
-        sha256 = Market::Pack.write(pack, steps: steps, installer: planner, markets: markets)
+        sha256 = Market::Pack.write(pack, steps: steps, installer: planner)
         expect(sha256).to(eq(Digest::SHA256.file(pack).hexdigest))
         archive = Market::Archive.new(pack, sha256: sha256)
         index = archive.index
@@ -212,6 +212,91 @@ module Aspera
         installer.install(installer.plan('public/lib'))
         expect(summary(packer.plan('public/chat')).map(&:last)).to(eq(%i[install install]))
         expect { packer('0.9').plan('public/chat') }.to(raise_error(Error, 'plugin chat 1.2.0 requires plugin API ~> 1.0, engine provides 0.9'))
+      end
+    end
+
+    describe 'versions from the tags of a Git repository' do
+      # Git of the spec: without the configuration of the user or of the system (e.g. hooks), with an author
+      git_env = {
+        'GIT_CONFIG_GLOBAL'   => File::NULL,
+        'GIT_CONFIG_NOSYSTEM' => '1',
+        'GIT_AUTHOR_NAME'     => 'Specs',
+        'GIT_AUTHOR_EMAIL'    => 'specs@example.com',
+        'GIT_COMMITTER_NAME'  => 'Specs',
+        'GIT_COMMITTER_EMAIL' => 'specs@example.com'
+      }
+
+      around do |example|
+        saved = ENV.to_h.slice(*git_env.keys)
+        ENV.update(git_env)
+        example.run
+      ensure
+        git_env.each_key { |key| saved.key?(key) ? ENV[key] = saved[key] : ENV.delete(key) }
+      end
+
+      # @param args [Array<String>] Arguments of `git`, in the folder of the market
+      def git(*args) = expect(system('git', '-C', public_folder, *args, out: File::NULL, err: File::NULL)).to(be(true), "git #{args.join(' ')}")
+
+      # @param fields [Hash] Fields changed in the manifest of bundle chat
+      def change_chat(fields)
+        file = File.join(public_folder, 'chat', 'plugin.yaml')
+        File.write(file, YAML.safe_load(File.read(file)).merge(fields).to_yaml)
+        File.write(File.join(public_folder, 'chat', 'commands.rb'), "# version #{fields['version']}\n")
+      end
+
+      before do
+        skip('git not found') unless system('git', 'init', '-q', public_folder, out: File::NULL, err: File::NULL)
+        change_chat('version' => '1.0.0')
+        git('add', '.')
+        git('commit', '-q', '-m', 'chat 1.0.0')
+        git('tag', '-a', 'chat-v1.0.0', '-m', 'chat 1.0.0')
+        change_chat('version' => '2.0.0', 'engine' => '>= 99', 'depends' => [])
+        git('commit', '-q', '-a', '-m', 'chat 2.0.0')
+        git('tag', 'chat-v2.0.0')
+        Market::Folder.new(public_folder).write_index
+      end
+
+      it 'lists the other versions in the index, with their commit, and refuses a tag whose manifest has another version' do
+        entry = Market::Folder.new(public_folder).index['plugins'].find { |plugin| plugin['name'].eql?('chat') }
+        expect(entry.slice('version', 'engine', 'depends')).to(eq({'version' => '2.0.0', 'engine' => '>= 99', 'depends' => []}))
+        expect(entry['versions'].map { |version| version.slice('version', 'engine', 'depends') }).to(eq([{'version' => '1.0.0', 'engine' => '~> 1.0', 'depends' => ['lib']}]))
+        expect(entry['versions'].first['commit']).to(match(/\A\h{40}\z/))
+        git('tag', 'chat-v1.5.0', 'chat-v1.0.0')
+        expect(Market::Folder.new(public_folder).errors).to(eq(['tag chat-v1.5.0: version 1.0.0 in the manifest']))
+      end
+
+      it 'installs the newest compatible version, from its commit, and tells that a newer one is not installable' do
+        steps = installer.install(installer.plan('public/chat'))
+        expect(summary(steps)).to(eq([['lib', 'public', '1.0.0', :install], ['chat', 'public', '1.0.0', :install]]))
+        expect(File.read(File.join(target, 'chat', 'commands.rb'))).to(eq("# version 1.0.0\n"))
+        receipt = Market::Receipt.read(File.join(target, 'chat'))
+        expect(receipt.slice('version', 'commit')).to(eq({'version' => '1.0.0', 'commit' => steps.last.commit}))
+        registry.scan
+        expect(installer.outdated(registry[:chat]).slice(:installed, :available, :update, :status))
+          .to(eq({installed: '1.0.0', available: '2.0.0', update: false, status: "newer version not installable: requires plugin API >= 99, engine provides #{Cli::Info::PLUGIN_API_VERSION}"}))
+        expect(installer.outdated(registry[:lib])[:status]).to(eq('up to date'))
+      end
+
+      it 'refuses when no version can be installed, with the reason of each' do
+        write_yanked = YAML.safe_load(File.read(File.join(public_folder, Market::INDEX))).merge('yanked' => [{'name' => 'chat', 'version' => '1.0.0', 'reason' => 'broken'}])
+        File.write(File.join(public_folder, Market::INDEX), write_yanked.to_yaml)
+        expect { installer.plan('public/chat') }.to(raise_error(Error, 'no version of plugin chat of market public can be installed: ' \
+          "plugin chat 2.0.0 requires plugin API >= 99, engine provides #{Cli::Info::PLUGIN_API_VERSION}; plugin chat 1.0.0 is withdrawn from market public: broken"))
+      end
+
+      it 'packs the newest version compatible with the plugin API of the target' do
+        allow(Market::Pack).to(receive(:fetch_gems).and_return([]))
+        pack = File.join(other_folder, 'pack.tgz')
+        [[Cli::Info::PLUGIN_API_VERSION, '1.0.0'], ['99.0', '2.0.0']].each do |engine, version|
+          planner = described_class.new(markets: markets, folder: nil, registry: nil, reserved: [], engine: engine)
+          Market::Pack.write(pack, steps: planner.plan('public/chat'), installer: planner)
+          archive = Market::Archive.new(pack)
+          chat = archive.index['plugins'].find { |plugin| plugin['name'].eql?('chat') }
+          expect([chat['version'], chat.key?('versions'), chat.key?('commit')]).to(eq([version, false, false]))
+          expect(File.read(File.join(archive.extracted.folder, 'chat', 'commands.rb'))).to(eq("# version #{version}\n"))
+          archive.cleanup
+          markets.each_value(&:cleanup)
+        end
       end
     end
 

@@ -38,18 +38,18 @@ module Aspera
         # @param file      [String]                  Path of the pack, written atomically
         # @param steps     [Array<Installer::Step>]  Plugins to pack, with their dependencies (plan of an `Installer` without folder)
         # @param installer [Installer]               Installer that made the plan: entries of the indexes
-        # @param markets   [Hash{String => Object}]  Sources of the markets, by name of declaration
         # @return [String] SHA-256 of the pack (hexadecimal)
         # @raise [Error] If two plugins have the same name, or the index of the pack is not valid
-        def write(file, steps:, installer:, markets:)
+        def write(file, steps:, installer:)
           duplicates = steps.map(&:name).tally.select { |_, count| count > 1 }.keys
           raise Error, "plugins of the same name in several markets: #{duplicates.join(', ')}" unless duplicates.empty?
           files = {}
           plugins = steps.map do |step|
-            bundle = File.join(markets.fetch(step.market).extracted.folder, step.name)
+            bundle = installer.bundle_folder(step)
             raise Error, "market #{step.market}: no folder #{step.name}" unless File.directory?(bundle)
             bundle_files(bundle).each { |path| files["#{step.name}/#{path}"] = File.binread(File.join(bundle, path)) }
-            unqualified(installer.entry(step.market, step.name))
+            # The version packed: the pack has one version of each plugin
+            unqualified(installer.candidate(step.market, step.name, step.version).except('commit'))
           end.sort_by { |plugin| plugin['name'] }
           files[INDEX] = index(steps.map(&:market).uniq.map { |market| installer.index(market) }, plugins).to_yaml
           Dir.mktmpdir('pack_gems') do |folder|
