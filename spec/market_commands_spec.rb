@@ -235,6 +235,12 @@ module Aspera
         expect(run_checked(github)).to(include(start_with('Newer versions of plugins')))
       end
 
+      it 'gives a warning, not an error, when the market cannot be reached' do
+        allow(Rest).to(receive(:start_http_session).and_raise(SocketError, 'host not resolved'))
+        warnings = run_checked('--plugin.market.public.url=https://github.com/owner/repo')
+        expect(warnings).to(include(start_with('Updates of plugins not checked: ')))
+      end
+
       it 'does not check the plugins of a local market' do
         write_market(public_folder, 'public', {'spec_bundle_checked' => {'version' => '2.0.0'}})
         expect(run_checked("--plugin.market.public.url=#{public_folder}")).not_to(include(start_with('Newer versions of plugins')))

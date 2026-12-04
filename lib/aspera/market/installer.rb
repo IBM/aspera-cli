@@ -253,14 +253,14 @@ module Aspera
       # @param steps       [Array<Step>]   Plan, completed
       # @param chain       [Array<String>] Plugins that depend on it, to detect a cycle
       def resolve(market, name, requirement, steps, chain)
-        return if steps.any? { |step| step.name.eql?(name) }
+        return if planned?(name, requirement, steps, chain.last)
         raise Error, "dependency cycle: #{(chain + [name]).join(' → ')}" if chain.include?(name)
         found = choose(market, name, requirement, chain.last)
         action = action(market, name, found)
         found.fetch('depends', []).each do |dependency|
           dependency = {'name' => dependency} if dependency.is_a?(String)
           *label, dependency_name = dependency['name'].split(BundleRegistry::MARKET_SEPARATOR)
-          next if steps.any? { |step| step.name.eql?(dependency_name) }
+          next if planned?(dependency_name, dependency['version'], steps, name)
           kept = kept(dependency_name, dependency['version'])
           next steps.push(kept) unless kept.nil?
           resolve(label.empty? ? market : market_named(label.first), dependency_name, dependency['version'], steps, chain + [name])
@@ -312,14 +312,29 @@ module Aspera
         "requires plugin API #{item['engine']}, engine provides #{@engine}" unless satisfied?(item['engine'], @engine)
       end
 
+      # @param name        [String]      Name of a plugin
+      # @param requirement [String, nil] Version required by a plugin that depends on it
+      # @param steps       [Array<Step>] Plan
+      # @param dependent   [String, nil] Plugin that depends on it
+      # @return [Boolean] `true` if the plugin is already in the plan (in a version that meets the requirement)
+      # @raise [Error] If the version in the plan does not meet the requirement
+      def planned?(name, requirement, steps, dependent)
+        step = steps.find { |item| item.name.eql?(name) }
+        return false if step.nil?
+        return true if requirement.nil? || (!step.version.nil? && satisfied?(requirement, step.version))
+        raise Error, "#{dependent} requires #{name} #{requirement}, the plan has #{step.version || 'a version without number'}"
+      end
+
       # @param name        [String]      Name of a dependency
       # @param requirement [String, nil] Version required
-      # @return [Step, nil] The dependency kept: registered (any plugin folder, or the gem) in a version that meets the requirement; `nil` if not
+      # @return [Step, nil] The dependency kept: registered (any plugin folder, or the gem) in a version that meets the requirement, and the version of
+      #   the lock file if it is pinned; `nil` if not
       def kept(name, requirement)
         return if @registry.nil?
         plugin = @registry[name.to_sym]
         return if plugin.nil?
         return unless requirement.nil? || (!plugin.version.nil? && satisfied?(requirement, plugin.version))
+        return unless @pins[name].nil? || @pins[name][:version].eql?(plugin.version)
         receipt = plugin.bundle? ? Receipt.read(plugin.path) : nil
         Step.new(name: name, market: receipt&.fetch('market', nil), version: plugin.version, action: :keep, folder: File.dirname(plugin.path), commit: nil)
       end
@@ -370,7 +385,13 @@ module Aspera
         if step.action.eql?(:replace)
           old = File.join(@folder, ".#{step.name}.old-#{SecureRandom.hex(4)}")
           File.rename(target, old)
-          File.rename(temp, target)
+          begin
+            File.rename(temp, target)
+          rescue SystemCallError
+            # The former version back in place
+            File.rename(old, target)
+            raise
+          end
           FileUtils.rm_rf(old)
         else
           File.rename(temp, target)
@@ -384,6 +405,7 @@ module Aspera
       # @param from [String] Folder of the bundle in the market
       # @param to   [String] New folder
       def copy_bundle(from, to)
+        raise Error, "#{from}: symbolic link, not installed" if File.symlink?(from)
         Dir.mkdir(to, 0o755)
         Dir.glob('**/*', File::FNM_DOTMATCH, base: from).sort.each do |path|
           next if path.split('/').any? { |segment| segment.start_with?('.') }
@@ -391,6 +413,8 @@ module Aspera
           raise Error, "#{source}: symbolic link, not installed" if File.symlink?(source)
           if File.directory?(source)
             Dir.mkdir(File.join(to, path), 0o755)
+          elsif !File.file?(source)
+            raise Error, "#{source}: not a regular file, not installed"
           else
             File.open(File.join(to, path), File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o644) { |file| File.open(source, 'rb') { |input| IO.copy_stream(input, file) } }
           end

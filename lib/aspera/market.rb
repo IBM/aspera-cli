@@ -31,11 +31,8 @@ module Aspera
       def index_errors(index)
         errors = Schema::Validator.instance.errors(index, Schema::Registry::MARKET)
         return errors unless errors.empty?
-        begin
-          BundleRegistry.requirement(index['engine']) if index.key?('engine')
-        rescue Gem::Requirement::BadRequirementError => e
-          errors.push("engine: #{e.message}")
-        end
+        errors.concat(requirement_errors(index))
+        return errors unless errors.empty?
         families = index.fetch('families', []).map { |family| family['name'] }
         plugins = index.fetch('plugins', []).map { |plugin| plugin['name'] }
         errors.concat(twice(families).map { |name| "family #{name} is declared twice" })
@@ -63,13 +60,33 @@ module Aspera
       # @param index   [Hash]   Index of a market
       # @param name    [String] Name of a plugin
       # @param version [String] Version
-      # @return [String, nil] Why this version is withdrawn (`yanked` of the index), `withdrawn` if no reason is given; `nil` if it is not
+      # @return [String, nil] Why this version is withdrawn (`yanked` of the index; versions compared as versions: `1.0` is `1.0.0`),
+      #   `withdrawn` if no reason is given; `nil` if it is not
       def yanked(index, name, version)
-        found = index.fetch('yanked', []).find { |item| item['name'].eql?(name) && item['version'].eql?(version) }
+        found = index.fetch('yanked', []).find { |item| item['name'].eql?(name) && (Gem::Version.new(item['version']) <=> Gem::Version.new(version)).zero? }
         found&.fetch('reason', 'withdrawn')
       end
 
       private
+
+      # @param index [Hash] Index, valid for the schema
+      # @return [Array<String>] Requirements that RubyGems cannot read: `engine` of the market, of the plugins and of their versions, `version` of their dependencies
+      def requirement_errors(index)
+        requirements = {'engine' => index['engine']}
+        index.fetch('plugins', []).each do |plugin|
+          [plugin, *plugin.fetch('versions', [])].each do |item|
+            label = "plugin #{plugin['name']} #{item['version']}"
+            requirements["#{label}: engine"] = item['engine']
+            item.fetch('depends', []).grep(Hash).each { |dependency| requirements["#{label}: depends: #{dependency['name']}"] = dependency['version'] }
+          end
+        end
+        requirements.compact.filter_map do |field, text|
+          BundleRegistry.requirement(text)
+          nil
+        rescue Gem::Requirement::BadRequirementError => e
+          "#{field}: #{e.message}"
+        end
+      end
 
       # @param names [Array<String>] Names
       # @return [Array<String>] Names found more than once

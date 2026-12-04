@@ -69,6 +69,20 @@ module Aspera
         expect(described_class.index_errors(index).join).to(include('/plugins/0/path'))
       end
 
+      it 'refuses a requirement that RubyGems cannot read: of a plugin, of a version, of a dependency' do
+        index['plugins'] = [plugin('chat', engine: 'abc', versions: [{'version' => '0.9.0', 'engine' => '~> 1.0', 'commit' => 'a' * 40, 'depends' => [{'name' => 'lib', 'version' => 'xyz'}]}])]
+        expect(described_class.index_errors(index)).to(eq([
+          'plugin chat 1.0.0: engine: Illformed requirement ["abc"]',
+          'plugin chat 0.9.0: depends: lib: Illformed requirement ["xyz"]'
+        ]))
+      end
+
+      it 'compares the versions withdrawn as versions' do
+        index['yanked'] = [{'name' => 'chat', 'version' => '1.0.0.0', 'reason' => 'broken'}]
+        expect(described_class.yanked(index, 'chat', '1.0.0')).to(eq('broken'))
+        expect(described_class.yanked(index, 'chat', '1.0.1')).to(be_nil)
+      end
+
       it 'refuses a family not declared, a dependency not in the market, a plugin or a family twice' do
         index['families'].push({'name' => 'chat', 'title' => 'Again'})
         index['plugins'] = [plugin('chat', families: ['video'], depends: ['lib', 'spec_market/login']), plugin('chat')]

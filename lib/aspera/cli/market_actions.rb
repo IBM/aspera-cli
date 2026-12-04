@@ -188,7 +188,7 @@ module Aspera
       def action_plugins_verify(**)
         rows = installed_from_markets.map do |plugin|
           changes = Market::Installer.changes(plugin)
-          {plugin: plugin.name.to_s, market: Market::Receipt.read(plugin.path)['market'], status: changes.empty? ? 'ok' : changes.join(', ')}
+          {plugin: plugin.name.to_s, market: (Market::Receipt.read(plugin.path) || {})['market'], status: changes.empty? ? 'ok' : changes.join(', ')}
         end
         Result::ObjectList.new(rows, fields: %w[plugin market status])
       end
@@ -247,17 +247,19 @@ module Aspera
         plugins = installed_from_markets
         return if plugins.empty?
         markets = declared_markets.select { |_, declaration| Market.remote?(declaration) }
-        plugins = plugins.select { |plugin| markets.key?(Market::Receipt.read(plugin.path)['market']) }
+        plugins = plugins.select { |plugin| markets.key?((Market::Receipt.read(plugin.path) || {})['market']) }
         return if plugins.empty? || !check_due?('plugin_updates_last_check')
-        sources = markets.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+        sources = {}
         begin
+          sources = markets.transform_values { |declaration| Market.source(declaration, cache: persistency) }
           newer = plugins.filter_map do |plugin|
             status = installer_in(File.dirname(plugin.path), sources, markets).outdated(plugin)
             "#{plugin.name} #{status[:available]} (installed: #{status[:installed]})" if status[:update]
           end
           Log.log.warn { "Newer versions of plugins: #{newer.join(', ')}: execute: #{Info::CMD_NAME} config plugins update" } unless newer.empty?
-        rescue Aspera::Error => e
-          Log.log.warn { "Updates of plugins not checked: #{e.message}" }
+        rescue StandardError => e
+          # Before any command (e.g. without network): never its failure
+          Log.log.warn { "Updates of plugins not checked: #{e.class}: #{e.message}" }
         ensure
           sources.each_value(&:cleanup)
         end

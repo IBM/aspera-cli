@@ -86,7 +86,9 @@ module Aspera
           path = File.join(folder, entry.name)
           begin
             FileUtils.mkdir_p(File.dirname(path), mode: 0o755)
-            File.open(path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o644) { |file| IO.copy_stream(entry.io, file) }
+            # Not more than the size declared (checked against the limits): an entry that gives more or less is refused
+            copied = File.open(path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o644) { |file| IO.copy_stream(entry.io, file, entry.size + 1) }
+            raise Error, "entry #{entry.name}: #{copied} bytes, #{entry.size} declared" unless copied.eql?(entry.size)
           rescue Errno::EEXIST, Errno::EISDIR, Errno::ENOTDIR
             raise Error, "entry #{entry.name} is given twice, or as a file and a folder"
           end
@@ -161,9 +163,11 @@ module Aspera
         while position < data.bytesize
           length = data.byteslice(position, 20)[/\A\d+/].to_i
           raise Error, 'invalid archive: invalid pax header' unless length.positive?
-          record = data.byteslice(position, length).force_encoding(Encoding::UTF_8)
-          key, value = record.sub(/\A\d+ /, '').delete_suffix("\n").split('=', 2)
-          records[key] = value
+          record = data.byteslice(position, length).b
+          key, value = record.sub(/\A\d+ /n, '').delete_suffix("\n").split('=', 2)
+          value = value&.force_encoding(Encoding::UTF_8)
+          raise Error, 'invalid archive: invalid pax header' if value.nil? || !value.valid_encoding?
+          records[key.force_encoding(Encoding::UTF_8)] = value
           position += length
         end
         records

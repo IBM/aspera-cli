@@ -164,6 +164,19 @@ module Aspera
       end
     end
 
+    describe 'cache' do
+      it 'keeps a valid answer when the same request is later answered 404 (e.g. a token refused): without network, the answer kept' do
+        http_answers do |request|
+          answer = github(request)
+          answer.respond_to?(:status) ? answer : http_response(answer, headers: {'ETag' => '"1"'})
+        end
+        described_class.new('https://github.com/owner/repo', cache: cache).index
+        http_answers { |_request| http_response({'message' => 'Not Found'}, status: 404) }
+        expect { described_class.new('https://github.com/owner/repo', cache: cache).index }.to(raise_error(Error, /not found/))
+        expect(described_class.new('https://github.com/owner/repo', cache: cache, offline: true).index).to(eq(index))
+      end
+    end
+
     describe '#folder' do
       it 'extracts the index and the bundles of the index from the archive of the commit; the token is not sent to another host' do
         top = "owner-repo-#{commit[0, 7]}"
@@ -188,6 +201,23 @@ module Aspera
         expect(http_requests.find { |request| request.path.end_with?("/tarball/#{commit}") }.headers['authorization']).to(eq("Bearer #{token}"))
         market.cleanup
         expect(File.exist?(extracted)).to(be(false))
+      end
+
+      it 'extracts a bundle at the commit of an older version, from the archive of that commit' do
+        old_commit = 'b' * 40
+        archive = tarball("owner-repo-bbbbbbb/chat/plugin.yaml" => manifest.merge('version' => '0.9.0').to_yaml, 'owner-repo-bbbbbbb/chat/commands.rb' => '# 0.9.0')
+        http_answers do |request|
+          case request.path
+          when "/repos/owner/repo/tarball/#{old_commit}" then http_response(nil, status: 302, headers: {'Location' => 'https://codeload.example.com/old.tgz'})
+          when '/old.tgz' then http_response(archive, headers: {'Content-Type' => 'application/x-gzip'})
+          end
+        end
+        market = described_class.new('https://github.com/owner/repo')
+        bundle = market.bundle_at('chat', old_commit)
+        expect(File.read(File.join(bundle, 'commands.rb'))).to(eq('# 0.9.0'))
+        expect(Dir.children(File.dirname(bundle))).to(eq(['chat']))
+        market.cleanup
+        expect(File.exist?(bundle)).to(be(false))
       end
 
       it 'refuses a link in a bundle' do

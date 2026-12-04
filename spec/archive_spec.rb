@@ -110,6 +110,11 @@ module Aspera
         expect { entries_of(tgz({name: 'PaxHeader/x', typeflag: 'x', content: pax('path' => '../x')}, {name: 'x'})) }.to(raise_error(Error, 'entry ../x: parent folder (..)'))
       end
 
+      it 'refuses a pax extended header that is malformed' do
+        expect { entries_of(tgz({name: 'PaxHeader/x', typeflag: 'x', content: "11 no key\n"}, {name: 'x'})) }.to(raise_error(Error, 'invalid archive: invalid pax header'))
+        expect { entries_of(tgz({name: 'PaxHeader/x', typeflag: 'x', content: "12 path=\xFF\xFE\n".b}, {name: 'x'})) }.to(raise_error(Error, 'invalid archive: invalid pax header'))
+      end
+
       it 'refuses an archive that is not one' do
         expect { entries_of(StringIO.new('not an archive')) }.to(raise_error(Error, /\Ainvalid archive: /))
       end

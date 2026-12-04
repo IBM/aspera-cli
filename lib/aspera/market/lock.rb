@@ -25,7 +25,7 @@ module Aspera
         def of(plugins)
           {
             'engine'  => Cli::Info::PLUGIN_API_VERSION,
-            'plugins' => plugins.map { |plugin| {'name' => plugin.name.to_s}.merge(Receipt.read(plugin.path).slice(*FIELDS)) }.sort_by { |plugin| plugin['name'] }
+            'plugins' => plugins.map { |plugin| {'name' => plugin.name.to_s}.merge((Receipt.read(plugin.path) || {}).slice(*FIELDS)) }.sort_by { |plugin| plugin['name'] }
           }
         end
 

@@ -212,8 +212,8 @@ module Aspera
           raise Error, "#{label}: answer 304 without cache: #{request}" if cached.nil?
           JSON.parse(cached['body'])
         when 404
-          # Kept: without network, the same answer (e.g. no branch of the engine: the same ref)
-          @cache&.put(cache_id, JSON.generate({'etag' => '', 'body' => 'null'}))
+          # Kept: without network, the same answer (e.g. no branch of the engine: the same ref); not over a valid answer (e.g. a token refused: GitHub answers 404)
+          @cache&.put(cache_id, JSON.generate({'etag' => '', 'body' => 'null'})) if cached.nil?
           nil
         when 401
           raise Error, "#{label}: token refused by #{@api_url} (HTTP 401): create a new token at #{@web}/settings/tokens, " \

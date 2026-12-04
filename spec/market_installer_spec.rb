@@ -120,6 +120,28 @@ module Aspera
       expect(Dir.children(target).sort).to(eq(%w[.install.lock chat]))
     end
 
+    it 'installs the version pinned by a lock file, also for a dependency already installed in another version' do
+        installer.install(installer.plan('public/lib'))
+        registry.scan
+        write_market(public_folder, 'public', {'lib' => {'commands' => false, 'version' => '2.0.0'}, 'chat' => {'depends' => ['lib'], 'version' => '1.2.0'}})
+        pinned = installer
+        pinned.pin('lib', '2.0.0')
+        expect(summary(pinned.plan('public/chat'))).to(eq([['lib', 'public', '2.0.0', :replace], ['chat', 'public', '1.2.0', :install]]))
+      end
+
+    it 'refuses a plan whose version of a dependency does not meet the requirement of another plugin' do
+      write_market(other_folder, 'other', {'video' => {'depends' => ['public/lib', 'public/chat']}})
+      write_market(public_folder, 'public', {'lib' => {'commands' => false}, 'chat' => {'depends' => [{'name' => 'lib', 'version' => '>= 2'}]}})
+      expect { installer.plan('other/video') }.to(raise_error(Error, /requires lib >= 2/))
+    end
+
+    it 'refuses a bundle of a folder market that is a symbolic link', if: !Gem.win_platform? do
+      real = File.join(other_folder, 'real_lib')
+      FileUtils.mv(File.join(public_folder, 'lib'), real)
+      File.symlink(real, File.join(public_folder, 'lib'))
+      expect { installer.install(installer.plan('public/lib')) }.to(raise_error(Error, %r{/lib: symbolic link, not installed}))
+    end
+
     it 'refuses a plugin of the same name in another plugin folder' do
       other_plugins = Dir.mktmpdir
       write_bundle(other_plugins, 'chat')
