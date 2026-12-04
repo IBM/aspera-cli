@@ -72,8 +72,8 @@ module Aspera
       end
 
       it 'refuses a parent folder, an absolute path, a name with a backslash, a colon or NUL' do
-        expect { entries_of(tgz({name: 'bundle/../../etc/passwd', content: 'x'})) }.to(raise_error(Error, 'entry bundle/../../etc/passwd: parent folder (..)'))
-        expect { entries_of(tgz({name: '/etc/passwd', content: 'x'})) }.to(raise_error(Error, 'entry "/etc/passwd": invalid name'))
+        expect { entries_of(tgz({name: 'bundle/../../etc/hosts', content: 'x'})) }.to(raise_error(Error, 'entry bundle/../../etc/hosts: parent folder (..)'))
+        expect { entries_of(tgz({name: '/etc/hosts', content: 'x'})) }.to(raise_error(Error, 'entry "/etc/hosts": invalid name'))
         expect { entries_of(tgz({name: 'bundle\\..\\x', content: 'x'})) }.to(raise_error(Error, /invalid name/))
         expect { entries_of(tgz({name: 'C:x', content: 'x'})) }.to(raise_error(Error, /invalid name/))
       end
