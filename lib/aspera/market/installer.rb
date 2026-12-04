@@ -35,6 +35,18 @@ module Aspera
       # Lock file of a plugin folder during an installation
       LOCK_FILE = '.install.lock'
 
+      class << self
+        # Hold the lock of a plugin folder during the block: another installation, or removal, in the same folder waits
+        # @param folder [String] Plugin folder, existing
+        # @return [Object] Result of the block
+        def lock(folder)
+          File.open(File.join(folder, LOCK_FILE), File::RDWR | File::CREAT, 0o644) do |file|
+            file.flock(File::LOCK_EX)
+            yield
+          end
+        end
+      end
+
       # @param markets      [Hash{String => Object}] Sources of the declared markets (`Market.source`), by name of declaration
       # @param folder       [String]                 Plugin folder where plugins are installed
       # @param registry     [BundleRegistry]         Registered plugins: of the plugin folders and of the gem
@@ -207,12 +219,7 @@ module Aspera
       def same_folder?(one, other) = File.expand_path(one).eql?(File.expand_path(other)) || (File.exist?(one) && File.exist?(other) && File.identical?(one, other))
 
       # Hold the lock of the plugin folder during the block: another installation in the same folder waits
-      def lock
-        File.open(File.join(@folder, LOCK_FILE), File::RDWR | File::CREAT, 0o644) do |file|
-          file.flock(File::LOCK_EX)
-          yield
-        end
-      end
+      def lock(&) = self.class.lock(@folder, &)
 
       # Copy the bundle from its market to a temporary folder of the plugin folder, write its receipt, then rename it into place
       # @param step [Step] Plugin to install or replace

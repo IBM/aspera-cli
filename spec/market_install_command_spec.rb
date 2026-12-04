@@ -8,6 +8,7 @@
 
 require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/cli/info'
+require_relative '../lib/aspera/cli/version'
 require_relative '../lib/aspera/market/folder'
 require 'fileutils'
 require 'json'
@@ -86,6 +87,63 @@ module Aspera
       output, error, status = ascli('config', 'plugins', 'family', 'install', 'public/teamwork', plugins)
       expect(status).to(eq(0), error)
       expect(JSON.parse(output).map { |row| row['name'] }).to(eq(%w[spec_bundle_lib spec_bundle_chat]))
+    end
+
+    describe 'uninstall' do
+      before do
+        File.write(File.join(market, 'spec_bundle_chat', 'commands.rb'), <<~RUBY)
+          module Aspera
+            module Plugins
+              module SpecBundleChat
+                class Commands < Aspera::Cli::Plugins::Base
+                  option :chat_token, description: 'Token of the chat'
+                end
+              end
+            end
+          end
+        RUBY
+        Market::Folder.new(market).write_index
+        _, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_chat', plugins)
+        expect(status).to(eq(0), error)
+      end
+
+      it 'refuses a plugin needed by another one, a plugin not installed from a market, an unknown plugin' do
+        _, error, status = ascli('config', 'plugins', 'uninstall', 'spec_bundle_lib')
+        expect([status, error]).to(match([1, /Plugin spec_bundle_lib is needed by: spec_bundle_chat: not removed/]))
+        write_bundle(plugins, 'spec_bundle_mine')
+        _, error, status = ascli('config', 'plugins', 'uninstall', 'spec_bundle_mine')
+        expect([status, error]).to(match([1, /Plugin spec_bundle_mine is not installed from a market \(no receipt in .*\): not removed/]))
+        expect(File.exist?(File.join(plugins, 'spec_bundle_mine', 'plugin.yaml'))).to(be(true))
+        _, error, status = ascli('config', 'plugins', 'uninstall', 'spec_bundle_nothing')
+        expect([status, error]).to(match([4, /spec_bundle_nothing: not found/]))
+      end
+
+      it 'removes a plugin, and lists what it leaves: default preset, options in presets, vault entries, cache' do
+        File.write(File.join(home, 'config.yaml'), {
+          'config'           => {'version' => Cli::VERSION},
+          'default'          => {'spec_bundle_chat' => 'chat_default'},
+          'chat_default'     => {'url' => 'https://chat.example.com', 'chat_token' => '@vault:chat.password'},
+          'shared'           => {'chat_token' => '@vault:shared.password', 'url' => 'https://other.example.com'},
+          'unrelated'        => {'url' => 'https://other.example.com'}
+        }.to_yaml)
+        FileUtils.mkdir_p(File.join(home, 'persist_store'))
+        File.write(File.join(home, 'persist_store', 'spec_bundle_chat_session.txt'), '{}')
+        output, error, status = ascli('config', 'plugins', 'uninstall', 'spec_bundle_chat')
+        expect(status).to(eq(0), error)
+        result = JSON.parse(output)
+        expect(result.slice('removed', 'market', 'version')).to(eq({'removed' => File.join(plugins, 'spec_bundle_chat'), 'market' => 'public', 'version' => '1.2.0'}))
+        expect(result['left']).to(eq([
+          'default preset chat_default',
+          'reference to the vault: preset chat_default, option chat_token',
+          'options chat_token in preset shared',
+          'reference to the vault: preset shared, option chat_token',
+          'cache entry spec_bundle_chat_session'
+        ]))
+        expect(File.exist?(File.join(plugins, 'spec_bundle_chat'))).to(be(false))
+        expect(File.exist?(File.join(home, 'persist_store', 'spec_bundle_chat_session.txt'))).to(be(true))
+        output, = ascli('config', 'plugins', 'uninstall', 'spec_bundle_lib')
+        expect(JSON.parse(output)['left']).to(eq([]))
+      end
     end
 
     it 'refuses the name of a plugin of the gem' do

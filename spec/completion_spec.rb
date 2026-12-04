@@ -108,7 +108,7 @@ module Aspera
         end
 
         it 'proposes the commands of the markets of plugins' do
-          expect(run_words('config', 'plugins')).to(include('market', 'family', 'list', 'show', 'create', 'install'))
+          expect(run_words('config', 'plugins')).to(include('market', 'family', 'list', 'show', 'create', 'install', 'uninstall'))
           expect(run_words('config', 'plugins', 'market')).to(eq(%w[list browse show search index]))
           expect(run_words('config', 'plugins', 'family')).to(eq(%w[list install]))
         end

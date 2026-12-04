@@ -375,6 +375,8 @@ module Aspera
                 {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
               ]
           end
+          command :uninstall, description: 'Remove a plugin installed from a market, if no plugin needs it; lists what it leaves (presets, vault entries, cache)', security: :low,
+            arguments: [{name: :plugin}]
           command :install, description: 'Install a plugin of a market, and its dependencies (option dry_run: only show them)', security: :low,
             arguments: [
               {name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'},

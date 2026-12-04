@@ -5,6 +5,7 @@
 
 require_relative 'error'
 require_relative 'info'
+require_relative 'preset_manager'
 require_relative 'result'
 require_relative 'security'
 require_relative '../assert'
@@ -13,6 +14,7 @@ require_relative '../log'
 require_relative '../gem_folder'
 require_relative '../market/installer'
 require_relative '../market/source'
+require 'fileutils'
 
 module Aspera
   module Cli
@@ -109,6 +111,22 @@ module Aspera
         install_plan(folder) { |installer| installer.family_plan(family) }
       end
 
+      # Remove a plugin installed from a market (bundle with a receipt), not needed by another plugin.
+      # What it leaves is listed, not removed: its default preset, its options in presets, the references to the vault in them, its entries in the cache.
+      def action_plugins_uninstall(plugin:, **)
+        name = plugin.to_sym
+        registry = Plugins::Factory.instance.registry
+        found = registry[name]
+        raise BadIdentifier.new('plugin', plugin) if found.nil?
+        receipt = found.bundle? ? Market::Receipt.read(found.path) : nil
+        raise Cli::Error, "Plugin #{name} is not installed from a market (no receipt in #{found.path}): not removed" if receipt.nil?
+        dependents = registry.names.select { |other| !other.eql?(name) && registry[other].depends.include?(name) }
+        raise Cli::Error, "Plugin #{name} is needed by: #{dependents.join(', ')}: not removed" unless dependents.empty?
+        left = leftovers(found)
+        Market::Installer.lock(File.dirname(found.path)) { FileUtils.rm_rf(found.path) }
+        Result::SingleObject.new({'removed' => found.path, 'market' => receipt['market'], 'version' => receipt['version'], 'left' => left})
+      end
+
       # Families of one market, or of all declared markets, with their plugins
       def action_plugins_family_list(market: nil, **)
         rows = each_market(market) do |name, source|
@@ -150,6 +168,41 @@ module Aspera
         ensure
           sources.each_value(&:cleanup)
         end
+      end
+
+      # @param plugin [BundleRegistry::Plugin] Registered plugin
+      # @return [Array<String>] What the plugin leaves when it is removed: default preset, its options in presets (options declared by its files),
+      #   references to the vault in them, entries of the cache (persistency) whose identifier starts with its name
+      def leftovers(plugin)
+        left = []
+        default = begin
+          presets.plugin_default_name(plugin.name)
+        rescue Cli::Error
+          nil
+        end
+        left.push("default preset #{default}") unless default.nil?
+        option_names = []
+        if plugin.commands?
+          begin
+            option_names = Plugins::Factory.instance.plugin_class(plugin.name).option_specs.values
+              .select { |option| !option.origin.nil? && Plugins::Factory.instance.registry.plugin_of_file(option.origin)&.name.eql?(plugin.name) }
+              .map { |option| option.name.to_s }
+          rescue Cli::Error => e
+            left.push("options in presets not listed: #{e.message}")
+          end
+        end
+        presets.config_presets.each do |preset, values|
+          next if [PresetManager::Key::CONFIG, PresetManager::Key::DEFAULTS].include?(preset) || !values.is_a?(Hash)
+          keys = preset.eql?(default) ? values.keys.map(&:to_s) : values.keys.map(&:to_s) & option_names
+          next if keys.empty?
+          left.push("options #{keys.join(', ')} in preset #{preset}") unless preset.eql?(default)
+          keys.each do |key|
+            value = values[key]
+            # The reference is masked in the output when the option is a secret: preset and option only
+            left.push("reference to the vault: preset #{preset}, option #{key}") if value.is_a?(String) && value.start_with?('@vault:')
+          end
+        end
+        left.concat(persistency.current_items("#{plugin.name}_").keys.sort.map { |id| "cache entry #{id}" })
       end
 
       # @return [Hash{String => Hash}] Declarations of the markets of option `plugin`, by name
