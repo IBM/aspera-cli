@@ -40,6 +40,21 @@ module Aspera
         raise Error, "#{@what}: larger than #{@max_size} bytes" if @size > @max_size
         @file.write(data)
       end
+
+      # Position, seek and truncate: a request retried by `Rest::Client` writes again from the start, not after the bytes of the failed attempt
+      # @return [Integer] Position in the file
+      def pos = @file.pos
+
+      # @param position [Integer] New position: the bytes after it are not counted
+      # @return [Integer] `0`
+      def seek(position)
+        @size = position
+        @file.seek(position)
+      end
+
+      # @param length [Integer] New length of the file
+      # @return [Integer] `0`
+      def truncate(length) = @file.truncate(length)
     end
 
     class << self
@@ -99,6 +114,8 @@ module Aspera
       # @return [String, nil] Why this version is withdrawn (`yanked` of the index; versions compared as versions: `1.0` is `1.0.0`),
       #   `withdrawn` if no reason is given; `nil` if it is not
       def yanked(index, name, version)
+        # A version that is not one (e.g. a receipt changed by hand) is never withdrawn
+        return unless Gem::Version.correct?(version)
         found = index.fetch('yanked', []).find { |item| item['name'].eql?(name) && (Gem::Version.new(item['version']) <=> Gem::Version.new(version)).zero? }
         found&.fetch('reason', 'withdrawn')
       end

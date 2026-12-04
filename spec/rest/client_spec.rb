@@ -306,6 +306,29 @@ RSpec.describe(Aspera::Rest) do
         end)
       end
 
+      it 'writes a stream given as save_to again from its position when the request is retried, not after the bytes of the failed attempt' do
+        url = start_server('/bin' => lambda do |_req, res|
+          res['Content-Type'] = 'application/octet-stream'
+          res.body = 'content'
+        end)
+        @params.retry_on_timeout = true
+        @params.retry_on_error = false
+        failed = false
+        # The first request fails after its body is written (e.g. timeout at the end of the body)
+        allow_any_instance_of(Net::HTTP).to(receive(:request).and_wrap_original do |original, *args, &block|
+          result = original.call(*args, &block)
+          unless failed
+            failed = true
+            raise Net::ReadTimeout
+          end
+          result
+        end)
+        io = StringIO.new(+'prefix-')
+        io.seek(0, IO::SEEK_END)
+        Aspera::Rest::Client.new(base_url: url).read('bin', save_to: io)
+        expect(io.string).to(eq('prefix-content'))
+      end
+
       it 'retries connection timeout if retry_on_timeout' do
         @params.retry_on_timeout = true
         fail_once(Net::OpenTimeout)

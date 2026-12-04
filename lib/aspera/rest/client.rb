@@ -187,6 +187,14 @@ module Aspera
         req_headers, req_query = prepare_call(headers, query)
         # A raw body stream is sent again from the same position on retry
         stream_start = body.pos if content_type.nil? && body.respond_to?(:read) && body.respond_to?(:seek)
+        # A stream given as `save_to` is written again from the same position on retry (e.g. a network error in the middle of the body): not appended.
+        # Not for a stream without position (e.g. a pipe)
+        save_start =
+          begin
+            save_to.pos if %i[write pos seek truncate].all? { |method| save_to.respond_to?(method) }
+          rescue IOError, SystemCallError
+            nil
+          end
         result_http = nil
         result_data = nil
         # number of tries on error (first call included)
@@ -197,6 +205,10 @@ module Aspera
         begin
           Log.log.debug("send request (redirects=#{@redirect_max})")
           body.seek(stream_start) unless stream_start.nil?
+          unless save_start.nil?
+            save_to.truncate(save_start)
+            save_to.seek(save_start)
+          end
           req = build_request(operation, subpath, req_query, content_type, body, req_headers)
           result_mime = nil
           file_saved = false
