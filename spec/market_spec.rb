@@ -8,6 +8,7 @@
 
 require_relative 'bundle_registry_helper'
 require_relative '../lib/aspera/market/folder'
+require_relative '../lib/aspera/cli/test_kit'
 require 'tmpdir'
 require 'fileutils'
 require 'yaml'
@@ -129,6 +130,51 @@ module Aspera
         ]))
       end
 
+      describe '#write_index' do
+        let(:hand_written) { "# Market of the specs\nname: spec_market # inline\ntitle: Market of the specs\n" }
+
+        it 'writes the plugins at the end of the file, keeps the hand-written text, replaces the plugins written before' do
+          write_index(hand_written)
+          write_market_bundle('chat', manifest: {'title' => "A long title: #{'x' * 100}"})
+          market.write_index
+          text = File.read(market.index_file)
+          expect(text).to(start_with("#{hand_written}\n#{Market::Folder::GENERATED_COMMENT}\nplugins:\n- name: chat\n"))
+          expect(market.index['plugins'].map { |entry| entry['title'] }).to(eq(["A long title: #{'x' * 100}"]))
+          write_market_bundle('lib')
+          market.write_index
+          expect(File.read(market.index_file).scan(Market::Folder::GENERATED_COMMENT).length).to(eq(1))
+          expect(market.index['plugins'].map { |entry| entry['name'] }).to(eq(%w[chat lib]))
+          expect(market.outdated).to(be_empty)
+        end
+
+        it 'keeps the keys after the plugins, with their comments' do
+          write_index("name: spec_market\nplugins:\n- name: old\n  version: 1.0.0\n\n# Families\nfamilies:\n- name: chat\n  title: Chat\ntitle: Market\n")
+          write_market_bundle('chat')
+          market.write_index
+          expect(File.read(market.index_file)).to(start_with("name: spec_market\n\n# Families\nfamilies:\n- name: chat\n  title: Chat\ntitle: Market\n\n#{Market::Folder::GENERATED_COMMENT}\n"))
+          expect(market.index['plugins'].map { |entry| entry['name'] }).to(eq(['chat']))
+        end
+      end
+
+      describe '#outdated' do
+        it 'gives the plugins not listed, listed without bundle, changed, and the order' do
+          write_index(index.merge('plugins' => [plugin('lib'), plugin('chat', description: 'Bundle chat'), plugin('old')]))
+          write_market_bundle('chat', manifest: {'version' => '1.1.0'})
+          write_market_bundle('lib')
+          write_market_bundle('video')
+          expect(market.outdated).to(eq([
+            'plugin chat: version changed',
+            'plugin lib: description changed',
+            'plugin video is not listed',
+            'plugin old is listed without bundle'
+          ]))
+          write_index(index.merge('plugins' => [plugin('lib', description: 'Bundle lib'), plugin('chat', description: 'Bundle chat')]))
+          FileUtils.rm_rf(File.join(folder, 'video'))
+          write_market_bundle('chat')
+          expect(market.outdated).to(eq(['plugins are not in the generated order']))
+        end
+      end
+
       it 'does not check the Git attributes outside of a Git work tree' do
         write_index
         write_market_bundle('chat')
@@ -175,6 +221,38 @@ module Aspera
           File.write(File.join(folder, '.gitattributes'), "*.png binary\n*.rb text eol=lf\n")
           expect(market.errors).to(be_empty)
         end
+      end
+    end
+
+    describe 'config plugins market index' do
+      include Cli::TestKit
+
+      # No plugin folder: the market is data
+      def plugin_folders = []
+
+      before do
+        write_index
+        write_market_bundle('chat', manifest: {'families' => ['chat']})
+      end
+
+      it 'writes the plugins of the index, then checks that it is up to date' do
+        expect(ascli('config', 'plugins', 'market', 'index', folder).data).to(eq("Wrote #{market.index_file}: 1 plugin"))
+        expect(market.index['plugins'].map { |entry| entry['name'] }).to(eq(['chat']))
+        expect(ascli('config', 'plugins', 'market', 'index', folder, 'check').data).to(eq("Index #{market.index_file} is up to date"))
+      end
+
+      it 'fails the check of an outdated index, with the differences and the command to update it' do
+        ascli('config', 'plugins', 'market', 'index', folder)
+        write_market_bundle('lib')
+        expect { ascli('config', 'plugins', 'market', 'index', folder, 'check') }
+          .to(raise_error(Cli::Error, /\AIndex .* is not up to date:\n- plugin lib is not listed\nUpdate it: ascli config plugins market index #{Regexp.escape(folder)}\z/))
+      end
+
+      it 'fails for a market that is not valid, without writing the index' do
+        write_market_bundle('lib', without: ['version'])
+        expect { ascli('config', 'plugins', 'market', 'index', folder) }
+          .to(raise_error(Cli::Error, /\AMarket .* is not valid:\n- bundle lib: no version in the manifest\z/))
+        expect(File.read(market.index_file)).not_to(include('plugins'))
       end
     end
   end

@@ -18,6 +18,10 @@ module Aspera
     class Folder
       # Git attributes that make a GitHub archive differ from the files: `filter` (Git LFS: the archive has the pointer), `export-ignore` (missing)
       GIT_ATTRIBUTES = %w[filter export-ignore].freeze
+      # Line before the generated part of the index file (see `write_index`)
+      GENERATED_COMMENT = '# Generated from the manifests of the bundles (command: config plugins market index): do not edit below'
+      # Key of the generated part of the index
+      PLUGINS = 'plugins'
 
       # @return [String] Absolute path of the folder of the market
       attr_reader :folder
@@ -65,6 +69,45 @@ module Aspera
         Market.index_errors(generated(index, manifests))
       end
 
+      # Write the generated part of the index file (`plugins`), at its end. The text of the hand-written part is kept (comments, order of the keys).
+      # The folder is valid (see `errors`).
+      # @return [Array<Hash>] Plugins written
+      # @raise [Error] If the folder has no index, or if it is not a mapping
+      def write_index
+        plugins = generate[PLUGINS]
+        lines = File.read(index_file).lines
+        start = lines.index { |line| line.match?(/\A#{PLUGINS}:/o) }
+        unless start.nil?
+          # The generated part ends at the next key of the top level, without the comments and blank lines just before it
+          stop = (start + 1...lines.length).find { |line| lines[line].match?(/\A[^\s#-]/) } || lines.length
+          stop -= 1 while stop > start + 1 && lines[stop - 1].match?(/\A(#.*)?\s*\z/)
+          start -= 1 if start.positive? && lines[start - 1].chomp.eql?(GENERATED_COMMENT)
+          lines.slice!(start...stop)
+        end
+        generated = YAML.dump({PLUGINS => plugins}, line_width: -1).delete_prefix("---\n")
+        File.write(index_file, "#{lines.join.rstrip}\n\n#{GENERATED_COMMENT}\n#{generated}")
+        plugins
+      end
+
+      # @return [Array<String>] Differences between the plugins of the index file and those generated from the bundles: plugin not listed, listed without bundle,
+      #   fields that differ, order; empty if the index is up to date
+      # @raise [Error] If the folder has no index, or if it is not a mapping
+      def outdated
+        written = read_index.fetch(PLUGINS, nil)
+        written = [] unless written.is_a?(Array)
+        generated = generate[PLUGINS]
+        return [] if written.eql?(generated)
+        written_by_name = written.grep(Hash).to_h { |entry| [entry['name'], entry] }
+        differences = generated.filter_map do |entry|
+          old = written_by_name.delete(entry['name'])
+          next "plugin #{entry['name']} is not listed" if old.nil?
+          fields = (entry.keys | old.keys).reject { |field| entry[field].eql?(old[field]) }
+          "plugin #{entry['name']}: #{fields.join(', ')} changed" unless fields.empty?
+        end
+        differences.concat(written_by_name.keys.map { |name| "plugin #{name} is listed without bundle" })
+        differences.empty? ? ['plugins are not in the generated order'] : differences
+      end
+
       private
 
       # @return [Hash] Content of the index file
@@ -89,7 +132,7 @@ module Aspera
       # @param manifests [Hash] Manifests of the bundles, see `manifests`
       # @return [Hash] The index with `plugins` from the valid manifests
       def generated(index, manifests)
-        index.merge('plugins' => manifests.values.filter_map { |manifest, error| Market.plugin_entry(manifest) if error.nil? })
+        index.merge(PLUGINS => manifests.values.filter_map { |manifest, error| Market.plugin_entry(manifest) if error.nil? })
       end
 
       # Files and folders of the bundles that a GitHub archive does not give as they are: tracked by Git LFS (the archive has the pointer), or marked `export-ignore` (missing).

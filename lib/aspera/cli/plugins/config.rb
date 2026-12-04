@@ -29,6 +29,7 @@ require_relative '../../environment'
 require_relative '../../gem_folder'
 require_relative '../../hash_ext'
 require_relative '../../log'
+require_relative '../../market/folder'
 require_relative '../../uri_reader'
 require_relative '../../oauth/client/factory'
 require_relative '../../oauth/client/jwt'
@@ -359,6 +360,13 @@ module Aspera
               {name: :name},
               {name: :folder, mandatory: false, complete: :folder, access: :write}
             ]
+          commands_under :market, description: 'Markets of plugins' do
+            command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
+              arguments: [
+                {name: :folder, complete: :folder, access: :write},
+                {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
+              ]
+          end
         end
 
         # Commands of the modules that bundles mount on config (manifest `mounts`), here: bundle `xfer` adds `ascp`, `agents`, `transfer`, and `sync` (before `gem`),
@@ -583,6 +591,26 @@ module Aspera
             File.write(file, content, perm: 0o644)
           end
           Result::Status.new("Created #{bundle_folder}: #{files.keys.join(', ')}")
+        end
+
+        # Validate the folder of a market, then write the generated part of its index, or check that it is up to date
+        def action_plugins_market_index(folder:, mode:, **)
+          market = Market::Folder.new(folder)
+          errors = market.errors
+          raise Cli::Error, "Market #{market.folder} is not valid:\n#{errors.map { |error| "- #{error}" }.join("\n")}" unless errors.empty?
+          case mode
+          when :write
+            plugins = market.write_index
+            Result::Status.new("Wrote #{market.index_file}: #{plugins.length} plugin#{'s' unless plugins.length.eql?(1)}")
+          when :check
+            differences = market.outdated
+            unless differences.empty?
+              raise Cli::Error, "Index #{market.index_file} is not up to date:\n#{differences.map { |difference| "- #{difference}" }.join("\n")}\n" \
+                "Update it: #{Info::CMD_NAME} config plugins market index #{market.folder}"
+            end
+            Result::Status.new("Index #{market.index_file} is up to date")
+          else Aspera.error_unexpected_value(mode)
+          end
         end
 
         def action_initdemo(**)
