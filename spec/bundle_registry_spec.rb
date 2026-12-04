@@ -405,6 +405,7 @@ module Aspera
       end
 
       it 'does not use a folder that the group or others can write, with the command to fix it' do
+        skip('no POSIX permissions on Windows: not checked') if Environment.instance.os.eql?(Environment::OS_WINDOWS)
         [0o775, 0o777].each do |mode|
           File.chmod(mode, plugins)
           registry = described_class.send(:new, builtin: false)
@@ -416,6 +417,7 @@ module Aspera
       end
 
       it 'makes a plugin unavailable when the group or others can write one of its files, with the command to fix it' do
+        skip('no POSIX permissions on Windows: not checked') if Environment.instance.os.eql?(Environment::OS_WINDOWS)
         bundle = File.join(plugins, 'spec_bundle_safe')
         File.chmod(0o666, File.join(bundle, 'commands.rb'))
         File.chmod(0o664, File.join(plugins, 'spec_bundle_single.rb'))
@@ -426,6 +428,7 @@ module Aspera
       end
 
       it 'refuses a file of another user, accepts one of root' do
+        skip('no POSIX permissions on Windows: not checked') if Environment.instance.os.eql?(Environment::OS_WINDOWS)
         manifest = File.join(plugins, 'spec_bundle_safe', described_class::MANIFEST)
         allow(File).to(receive(:stat).and_call_original)
         allow(File).to(receive(:stat).with(manifest).and_return(instance_double(File::Stat, uid: Process.uid + 1, mode: 0o100644)))
