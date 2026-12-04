@@ -353,7 +353,7 @@ module Aspera
 
         # plugins sub-commands
         commands_under :plugins do
-          command :list, description: 'List all plugins, with their version, source (builtin or local) and status'
+          command :list, description: 'List all plugins, with their version, source (builtin, local or market), market and status'
           command :show, description: 'Show the details of a plugin: source, version, form, capabilities, dependencies, gems, security level',
             arguments: [{name: :name}]
           command :create, description: 'Create the skeleton of a new plugin bundle: manifest, commands, spec', security: :low,
@@ -622,6 +622,7 @@ module Aspera
               plugin:  name,
               version: plugin.version,
               source:  factory.source_of(plugin),
+              market:  factory.market_of(plugin),
               status:  status,
               detect:  loaded.nil? ? nil : TerminalFormatter.tick(loaded.respond_to?(:detect)),
               wizard:  loaded.nil? ? nil : TerminalFormatter.tick(loaded.method_defined?(:wizard)),
@@ -629,10 +630,13 @@ module Aspera
             }
             # Plugins of the same name in folders with less priority (e.g. built-in): listed, never loaded
             [row] + replaced.fetch(name, []).map do |other|
-              {plugin: name, version: other.version, source: factory.source_of(other), status: "replaced by #{File.dirname(plugin.path)}", detect: nil, wizard: nil, path: other.path}
+              {
+                plugin: name, version: other.version, source: factory.source_of(other), market: factory.market_of(other), status: "replaced by #{File.dirname(plugin.path)}",
+                detect: nil, wizard: nil, path: other.path
+              }
             end
           end
-          Result::ObjectList.new(result, fields: %w[plugin version source status detect wizard])
+          Result::ObjectList.new(result, fields: %w[plugin version source market status detect wizard])
         end
 
         def action_plugins_show(name:, **)

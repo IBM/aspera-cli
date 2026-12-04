@@ -7152,22 +7152,24 @@ ascli config plugins list
 ```
 
 ```text
-╭────────┬─────────┬─────────┬───────────┬────────┬────────╮
-│ plugin │ version │ source  │ status    │ detect │ wizard │
-╞════════╪═════════╪═════════╪═══════════╪════════╪════════╡
-│ node   │ <null>  │ builtin │ available │ ✓      │ ✓      │
-│ shares │ <null>  │ builtin │ available │ ✓      │ ✓      │
-│ my_app │ 1.0.0   │ local   │ available │        │        │
+╭────────┬─────────┬─────────┬────────┬───────────┬────────┬────────╮
+│ plugin │ version │ source  │ market │ status    │ detect │ wizard │
+╞════════╪═════════╪═════════╪════════╪═══════════╪════════╪════════╡
+│ node   │ <null>  │ builtin │ <null> │ available │ ✓      │ ✓      │
+│ shares │ <null>  │ builtin │ <null> │ available │ ✓      │ ✓      │
+│ slack  │ 1.0.0   │ market  │ public │ available │        │        │
+│ my_app │ 1.0.0   │ local   │ <null> │ available │        │        │
 ...
-╰────────┴─────────┴─────────┴───────────┴────────┴────────╯
+╰────────┴─────────┴─────────┴────────┴───────────┴────────┴────────╯
 ```
 
-- Column `source` is `builtin` for a plugin of the gem, and `local` for a plugin of a folder of option `plugin.folder`.
+- Column `source` tells how the plugin is managed: `builtin` for a plugin of the gem, `market` for a plugin installed from a market (see [Plugin markets](#plugin-markets): `update`, `verify` and `uninstall` apply to it only), and `local` for another plugin of a folder of option `plugin.folder` (e.g. a clone of a market, updated with `git`).
+- Column `market` is the market of the plugin: for a plugin installed from a market, the name of the market declared in option `plugin.market` when it was installed; for a local plugin, the `name` in the index `market.yaml` of its plugin folder, if the folder is a clone of a market (the name the market gives itself, normally the one it is declared with); empty for a plugin of the gem.
 - Column `version` is the version of a bundle released apart from the gem (field `version` of its manifest).
 - Column `status` is `available`, or the reason why the plugin cannot be used (e.g. `missing gem <gem>`).
 - A plugin of a folder of option `plugin.folder` replaces a plugin of the same name of a folder with less priority, or of the gem: the plugin replaced is also listed, with status `replaced by <FOLDER>`.
 - Bundles of a plugin folder without commands (e.g. a dependency of other plugins) are listed too.
-- The path of each plugin is shown with `--fields=DEF,path`. Only the built-in plugins: `--select.source=builtin`.
+- The path of each plugin is shown with `--fields=DEF,path`. Only the built-in plugins: `--select.source=builtin`; the plugins of a market: `--select.market=<MARKET>`.
 
 Details of one plugin (source, version, form, capabilities, dependencies, gems, security level):
 
@@ -7497,7 +7499,7 @@ ascli config plugins uninstall <PLUGIN>
 - The bundle is copied (no hidden file, no symbolic link) to a temporary folder of the plugin folder, with its receipt `.origin.yaml` (market, URL, ref, commit, version, date, SHA-256 of each file), then put in place: never a half-installed plugin. Two installations in the same folder at the same time: the second one waits.
 - `family install <FAMILY>`: all the plugins of a family of a market, and their dependencies: all or nothing.
 - Gems of the plugins (field `gems`): not installed by `ascli`; the command that installs them in the gem folder of `ascli` is given (see [Plugins](#plugins)).
-- `config plugins list` gives the market of each plugin installed from a market (column `source`), and `config plugins show <NAME>` its market, commit and date of installation.
+- `config plugins list` gives `market` in column `source` for each plugin installed from a market, and its market in column `market`; `config plugins show <NAME>` its market, URL, commit and date of installation.
 - `outdated`: newer versions in the markets (or why they cannot be installed), installed versions withdrawn, plugins superseded by a renamed one. `update [<PLUGIN>]`: the newest compatible versions; restart the processes of `ascli` that last (e.g. `mcp server`): Ruby loads the code of a plugin once. The plugins of markets on the network are also checked periodically, as the version of the gem (option `version_check_days`).
 - `verify`: files changed since the installation.
 - `uninstall <PLUGIN>`: only a plugin installed from a market, not needed by another plugin. What it leaves is listed, not removed: default preset, its options in presets, references to the vault, entries of the cache.

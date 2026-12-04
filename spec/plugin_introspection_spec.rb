@@ -122,12 +122,12 @@ module Aspera
         it 'describes a built-in single file' do
           factory.add_lookup_folder(File.join(File.dirname(__dir__), 'lib/aspera/cli/plugins'))
           factory.add_plugins_from_lookup_folders
-          expect(factory.describe(:config)).to(eq(plugin: :config, title: nil, source: 'builtin', form: :single, path: File.join(File.dirname(__dir__), 'lib/aspera/cli/plugins/config.rb'),
+          expect(factory.describe(:config)).to(eq(plugin: :config, title: nil, source: 'builtin', market: nil, form: :single, path: File.join(File.dirname(__dir__), 'lib/aspera/cli/plugins/config.rb'),
             security: 'any', status: 'available', commands: true))
         end
 
         it 'describes a single file of a user folder' do
-          expect(factory.describe(:spec_bundle_single)).to(include(source: 'local', path: File.join(folder, 'spec_bundle_single.rb'), form: :single, security: :low, status: 'available'))
+          expect(factory.describe(:spec_bundle_single)).to(include(source: 'local', market: nil, path: File.join(folder, 'spec_bundle_single.rb'), form: :single, security: :low, status: 'available'))
         end
 
         it 'describes a bundle with its gems' do
@@ -258,11 +258,25 @@ module Aspera
             expect(rows.map { |row| row[:plugin] }).not_to(include(:spec_bundle_gem_lib))
           end
 
-          it 'shows the columns plugin, version, source, status, detect and wizard by default, the path on request' do
+          it 'shows the columns plugin, version, source, market, status, detect and wizard by default, the path on request' do
             result = config.action_plugins_list
-            expect(result.fields).to(eq(%w[plugin version source status detect wizard]))
-            expect(output_of(result, '--format=csv', '--out.table.headers=yes').lines.first.chomp).to(eq('plugin,version,source,status,detect,wizard'))
-            expect(output_of(result, '--format=csv', '--out.table.headers=yes', '--fields=DEF,path').lines.first.chomp).to(eq('plugin,version,source,status,detect,wizard,path'))
+            expect(result.fields).to(eq(%w[plugin version source market status detect wizard]))
+            expect(output_of(result, '--format=csv', '--out.table.headers=yes').lines.first.chomp).to(eq('plugin,version,source,market,status,detect,wizard'))
+            expect(output_of(result, '--format=csv', '--out.table.headers=yes', '--fields=DEF,path').lines.first.chomp).to(eq('plugin,version,source,market,status,detect,wizard,path'))
+          end
+
+          it 'gives the market of a local plugin from the index of its folder (clone of a market), none for a built-in plugin' do
+            File.write(File.join(folder, 'market.yaml'), {'name' => 'spec_market', 'title' => 'Spec'}.to_yaml)
+            rows = config.action_plugins_list.data.select { |row| row[:plugin].eql?(:spec_bundle_one) }
+            expect(rows.map { |row| row.slice(:source, :market) }).to(eq([{source: 'local', market: 'spec_market'}, {source: 'builtin', market: nil}]))
+            expect(config.action_plugins_show(name: 'spec_bundle_one').data).to(include(source: 'local', market: 'spec_market'))
+          end
+
+          it 'gives no market for a local plugin when the index of its folder is invalid, and still lists' do
+            File.write(File.join(folder, 'market.yaml'), "- not\n- a mapping\n")
+            expect(config.action_plugins_list.data.find { |row| row[:plugin].eql?(:spec_bundle_dep) }).to(include(source: 'local', market: nil, status: 'available'))
+            File.write(File.join(folder, 'market.yaml'), "name: [unclosed\n")
+            expect(config.action_plugins_list.data.find { |row| row[:plugin].eql?(:spec_bundle_dep) }).to(include(source: 'local', market: nil))
           end
 
           it 'selects the built-in plugins with --select.source=builtin' do

@@ -6,7 +6,9 @@
 require_relative '../../assert'
 require_relative '../../log'
 require_relative '../../bundle_registry'
+require_relative '../../market'
 require_relative '../../market/receipt'
+require_relative '../../yaml'
 require_relative '../error'
 require_relative '../security'
 require_relative '../../string_ext'
@@ -61,10 +63,28 @@ module Aspera
         def replaced_plugins = @registry.replaced
 
         # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
-        # @return [String] `builtin` if in the gem, the market of its receipt if installed from a market, else `local` (a plugin folder)
+        # @return [String] How the plugin is managed: `builtin` (in the gem), `market` (installed from a market: it has a receipt), else `local` (a plugin folder)
         def source_of(plugin)
           return SOURCE_BUILTIN if builtin?(plugin)
-          (plugin.bundle? ? Market::Receipt.read(plugin.path)&.fetch('market', nil) : nil) || SOURCE_LOCAL
+          return SOURCE_MARKET unless receipt_of(plugin).nil?
+          SOURCE_LOCAL
+        end
+
+        # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
+        # @return [String, nil] Market of the plugin: of its receipt if installed from a market (name of the declaration),
+        #   else the name in the index `market.yaml` of its folder (a clone of a market), else `nil` (e.g. a built-in plugin)
+        def market_of(plugin)
+          return if builtin?(plugin)
+          receipt = receipt_of(plugin)
+          return receipt['market'] unless receipt.nil?
+          index_file = File.join(File.dirname(plugin.path), Market::INDEX)
+          return unless File.file?(index_file)
+          index = Yaml.safe_load(File.read(index_file))
+          index['name'] if index.is_a?(Hash) && index['name'].is_a?(String)
+        rescue Psych::Exception, AssertError, SystemCallError => e
+          # The index is checked by `config plugins market index <FOLDER> check`: the listing does not fail for it
+          Log.log.debug { "market of #{plugin.name}: #{index_file}: #{e.message}" }
+          nil
         end
 
         # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
@@ -93,6 +113,7 @@ module Aspera
             plugin:   name,
             title:    plugin.title,
             source:   source_of(plugin),
+            market:   market_of(plugin),
             form:     plugin.form,
             path:     plugin.path,
             security: plugin.security || 'any',
@@ -118,12 +139,16 @@ module Aspera
         end
 
         # @param plugin [BundleRegistry::Plugin] Registered bundle
-        # @return [Hash] For a bundle installed from a market (receipt): `market`, `url`, `commit`, `installed` (date); else empty
+        # @return [Hash] For a bundle installed from a market (receipt): `url`, `commit`, `installed` (date); else empty
         def installation(plugin)
-          receipt = Market::Receipt.read(plugin.path)
+          receipt = receipt_of(plugin)
           return {} if receipt.nil?
-          {market: receipt['market'], url: receipt['url'], commit: receipt['commit'], installed: receipt['installed']}
+          {url: receipt['url'], commit: receipt['commit'], installed: receipt['installed']}
         end
+
+        # @param plugin [BundleRegistry::Plugin] Registered or replaced plugin
+        # @return [Hash, nil] Receipt of a bundle installed from a market, else `nil`
+        def receipt_of(plugin) = plugin.bundle? ? Market::Receipt.read(plugin.path) : nil
 
         # add a folder to the list of folders to look for plugins
         # (absolute, as `require` resolves a relative path against $LOAD_PATH)
@@ -226,6 +251,8 @@ module Aspera
         SOURCE_BUILTIN = 'builtin'
         # Source of a plugin of a plugin folder
         SOURCE_LOCAL = 'local'
+        # Source of a plugin installed from a market (receipt)
+        SOURCE_MARKET = 'market'
         IGNORE_PLUGINS = %i[factory base basic_auth oauth].freeze
         # Folder of the single files of the gem: `config`, `mcp`
         GEM_SINGLE_FILES_FOLDER = File.dirname(File.expand_path(__FILE__))

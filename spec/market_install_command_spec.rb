@@ -51,22 +51,22 @@ module Aspera
 
     after { FileUtils.rm_rf(root) }
 
-    it 'installs a plugin and its dependency, then list gives the market as source, and show the receipt' do
+    it 'installs a plugin and its dependency, then list gives source market and the market, and show the receipt' do
       output, error, status = ascli('config', 'plugins', 'install', 'spec_bundle_chat', plugins)
       expect(status).to(eq(0), error)
       expect(JSON.parse(output).map { |row| row.values_at('name', 'market', 'version', 'action') })
         .to(eq([%w[spec_bundle_lib public 1.0.0 install], %w[spec_bundle_chat public 1.2.0 install]]))
       expect(error).to(match(/Plugins need gems: spec-bundle-no-such-gem: execute: .*install .*spec-bundle-no-such-gem/))
-      output, error, status = ascli('config', 'plugins', 'list', '--fields=plugin,version,source')
+      output, error, status = ascli('config', 'plugins', 'list', '--fields=plugin,version,source,market')
       expect(status).to(eq(0), error)
-      rows = JSON.parse(output).select { |row| row['source'].eql?('public') }
+      rows = JSON.parse(output).select { |row| row['source'].eql?('market') }
       expect(rows).to(eq([
-        {'plugin' => 'spec_bundle_chat', 'version' => '1.2.0', 'source' => 'public'},
-        {'plugin' => 'spec_bundle_lib', 'version' => '1.0.0', 'source' => 'public'}
+        {'plugin' => 'spec_bundle_chat', 'version' => '1.2.0', 'source' => 'market', 'market' => 'public'},
+        {'plugin' => 'spec_bundle_lib', 'version' => '1.0.0', 'source' => 'market', 'market' => 'public'}
       ]))
       output, error, status = ascli('config', 'plugins', 'show', 'spec_bundle_chat')
       expect(status).to(eq(0), error)
-      expect(JSON.parse(output)).to(include('source' => 'public', 'market' => 'public', 'url' => market, 'commit' => nil))
+      expect(JSON.parse(output)).to(include('source' => 'market', 'market' => 'public', 'url' => market, 'commit' => nil))
       expect(JSON.parse(output)['installed']).to(match(/\A\d{4}-\d\d-\d\dT/))
     end
 
