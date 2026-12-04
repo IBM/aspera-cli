@@ -509,7 +509,7 @@ namespace :test do
         sh('git', 'clone', '--quiet', *(args[:ref].nil? ? [] : ['--branch', args[:ref]]), args[:market], folder)
       end
       sh(RbConfig.ruby, "-I#{LIB}", (TOP / 'bin' / Aspera::Cli::Info::CMD_NAME).to_s, 'config', 'plugins', 'market', 'index', File.expand_path(folder), 'check',
-        '--plugin.folder=@json:[]', '--version-check-days=0')
+        '--config-file=@none:', '--plugin.folder=@json:[]', '--version-check-days=0')
       Rake::Task['test:plugins'].invoke(folder) unless Pathname.new(folder).glob('*/spec').empty?
     end
   end
