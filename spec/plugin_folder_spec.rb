@@ -120,6 +120,12 @@ module Aspera
             [JSON.parse(output), error]
           end
 
+          it 'sets no folder without option: folder plugins of the configuration folder (the deprecated option is not converted when not given)' do
+            value, error = plugin_option
+            expect(value).to(be_nil.or(eq({})))
+            expect(error).not_to(include('deprecated'))
+          end
+
           it 'converts the deprecated option plugin_folder to plugin.folder, with a warning' do
             value, error = plugin_option("--plugin-folder=#{other}", "--plugin-folder=#{home_plugins}")
             expect(value).to(eq({'folder' => [other, home_plugins]}))

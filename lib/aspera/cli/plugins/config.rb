@@ -494,6 +494,8 @@ module Aspera
         # with less priority than a value of option `plugin` from any source (a configuration with the former option, and the new one on the command line)
         # @param value [Array<String>] Folders
         def plugin_folder_converted(value)
+          # Not the initial value of the option (a list option without default is empty, set while it is declared): only a value given by the user
+          return if value.nil? || !options.option_declared?(:plugin_folder) || options.option_def(:plugin_folder).source.eql?(:default)
           options.set_option(:plugin, {PLUGIN_FOLDER_KEY => value}, source: :plugin_preset, warn_deprecation: false, configured: true)
         end
 

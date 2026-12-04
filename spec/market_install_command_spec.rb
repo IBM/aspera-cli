@@ -354,6 +354,29 @@ module Aspera
       expect([status, error]).to(match([1, /plugin spec_bundle_chat of market public: market requires plugin API >= 99/]))
     end
 
+    it 'at security level high (MCP server): browses the markets of the configuration, refuses an installation and a market given by the client' do
+      File.write(File.join(home, 'config.yaml'), {
+        'config'      => {'version' => Cli::VERSION},
+        'default'     => {'config' => 'cli_default'},
+        'cli_default' => {'plugin' => {'market' => {'public' => {'url' => market}}}}
+      }.to_yaml)
+      run = lambda do |*args|
+        cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Cli::Info::CMD_NAME), *args, '--security.level=high', '--version-check-days=0', '--format=json']
+        output, error, status = Open3.capture3({'ASCLI_HOME' => home}, *cmd)
+        [output, error, status.exitstatus]
+      end
+      output, error, status = run.call('config', 'plugins', 'market', 'browse')
+      expect(status).to(eq(0), error)
+      expect(JSON.parse(output).map { |row| row['plugin'] }).to(eq(%w[spec_bundle_chat spec_bundle_lib]))
+      output, error, status = run.call('config', 'plugins', 'market', 'search', 'spec')
+      expect(status).to(eq(0), error)
+      expect(JSON.parse(output).length).to(eq(2))
+      _, error, status = run.call('config', 'plugins', 'install', 'spec_bundle_chat')
+      expect([status, error]).to(match([2, /disabled by security level high/]))
+      _, error, status = run.call('config', 'plugins', 'market', 'list', '--plugin.market.other.url=https://github.com/<OWNER>/<REPO>')
+      expect([status, error]).to(match([2, /option plugin.market: disabled by security level high/]))
+    end
+
     it 'refuses the name of a plugin of the gem' do
       write_bundle(market, 'node', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0'})
       Market::Folder.new(market).write_index
