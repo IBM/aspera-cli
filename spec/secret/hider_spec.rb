@@ -343,6 +343,32 @@ RSpec.describe(Aspera::Secret::Hider) do
     end
   end
 
+  describe '#serialized_secret_ranges' do
+    it 'gives the ranges of bytes of the secrets, as hidden by hide_serialized_secrets' do
+      text = %Q({"name":"é","password":"#{secret}"} ?code=#{other}&state=s1)
+      ranges = hider.serialized_secret_ranges(text.b)
+      expect(ranges.map { |r| text.b.byteslice(r) }).to(eq([secret, other]))
+      expect(hider.serialized_secret_ranges('{"name":"n1"}')).to(be_empty)
+    end
+  end
+
+  describe '#url_tokens' do
+    it 'finds the random-looking parts of a URL: segments of the path and values of the query' do
+      # Fictitious signed URLs: `<TOKEN>` in the path, or in the query
+      token = SecureRandom.urlsafe_base64(200)
+      expect(hider.url_tokens("https://dl.example.com/d/1/#{token}/download")).to(eq([token]))
+      expect(hider.url_tokens("/files/1?sig=#{token}&lang=en")).to(eq([token]))
+      expect(hider.url_tokens("https://host/x/#{SecureRandom.alphanumeric(32)}").size).to(eq(1))
+    end
+
+    it 'keeps ordinary parts: short ones, identifiers in hexadecimal, names with words, the host' do
+      [
+        "https://host/files/#{SecureRandom.uuid}/content", "https://host/blobs/#{SecureRandom.hex(32)}", 'https://host/files/report.pdf?version=2',
+        'https://host/docs/the-quick-brown-fox-jumps-over-the-lazy-dog', 'https://a-very-long-bucket-name-for-tests.s3.us-east-1.amazonaws.com/f'
+      ].each { |url| expect(hider.url_tokens(url)).to(be_empty, url) }
+    end
+  end
+
   describe '#contains_secret?' do
     it 'detects a secret by key name, or declared value, also nested' do
       expect(hider.contains_secret?({'a' => [{'password' => secret}]})).to(be(true)) # HashiCorpIgnore

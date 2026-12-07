@@ -83,10 +83,20 @@ module Aspera
       # Value of a query parameter of a URL, long enough to be a structure encoded in base64 (see `encoded_secret?`), with named captures :begin and :value.
       # No `?` in the name: else polynomial on many `?`. No `\` in the value: end of a URL in JSON with `&` escaped (e.g. `\u0026` by Go)
       REGEX_QUERY_ENCODED = /(?<begin>[?&][^=&\s"#?]+=)(?<value>[^&\s"#\\]{16,})/
+      # Scheme and host of a URL (see `url_tokens`)
+      REGEX_URL_AUTHORITY = %r{\A[a-z][a-z0-9+.-]*://[^/?#]*}i
+      # Path segment or query value of a URL (see `url_tokens`)
+      REGEX_URL_PART = %r{[/=]([^/?&#=\s"\\]+)}
+      # Min length of a part of a URL that may be a token (see `url_tokens`): shorter ones are often identifiers or names
+      URL_TOKEN_MIN_LENGTH = 32
+      # Min Shannon entropy, in bits per character, of a part of a URL that is a token (see `url_tokens`): random base64 or alphanumeric
+      # characters, more than 4.1 with 32 of them (up to 6), names with words 3.5 to 4.5
+      URL_TOKEN_MIN_ENTROPY = 4.0
       # A character that is not in the name of a key in a log line (see `false_positive_key?`)
       REGEX_NOT_IN_KEY = /[\s,;{}\[\]()<>@#|"':=&?]/
       private_constant :HIDDEN_PASSWORD, :ASCP_ENV_SECRETS, :KEY_SECRETS, :HTTP_SECRETS, :ALL_SECRETS, :NON_ENV_SECRETS, :KEY_FALSE_POSITIVES, :BOOLEAN_TEXTS, :SECRET_LENGTH, :VALUE_IN_STRING_LENGTH, :REGEX_LOG_REPLACES, :REGEX_SERIALIZED_PAIRS,
-        :FORM_CREDENTIALS, :REGEX_COOKIE_HEADER, :REGEX_COOKIE_PAIR, :REGEX_QUERY_ENCODED, :REGEX_NOT_IN_KEY
+        :FORM_CREDENTIALS, :REGEX_COOKIE_HEADER, :REGEX_COOKIE_PAIR, :REGEX_QUERY_ENCODED, :REGEX_NOT_IN_KEY, :REGEX_URL_AUTHORITY, :REGEX_URL_PART,
+        :URL_TOKEN_MIN_LENGTH, :URL_TOKEN_MIN_ENTROPY
       attr_accessor :log_secrets
 
       # @return [Proc] new log formatter that hides secrets
@@ -166,34 +176,41 @@ module Aspera
           text = value.dup.force_encoding(Encoding::UTF_8)
           text, marker = value.b, marker.b unless text.valid_encoding?
         end
-        hidden = false
-        REGEX_SERIALIZED_PAIRS.each do |format, reg_ex|
-          text = text.gsub(reg_ex) do
-            match = Regexp.last_match
-            key = match[:key]
-            key = (URI.decode_www_form_component(key).scrub rescue key) if format.eql?(:form)
-            next match[0] unless secret?(key, match[:value]) || (format.eql?(:form) && FORM_CREDENTIALS.include?(key))
-            hidden = true
-            "#{match[:begin]}#{marker}#{match[:end]}"
-          end
+        ranges = secret_ranges(text)
+        return value if ranges.empty?
+        result = String.new(encoding: text.encoding)
+        position = 0
+        ranges.each do |range|
+          result << text.byteslice(position...range.begin) << marker
+          position = range.end
         end
-        text = text.gsub(REGEX_COOKIE_HEADER) do
-          match = Regexp.last_match
-          pairs = match[:value].public_send(match[:name].casecmp?('Cookie') ? :gsub : :sub, REGEX_COOKIE_PAIR) do
-            hidden = true
-            "#{Regexp.last_match(:begin)}#{marker}"
-          end
-          "#{match[:begin]}#{pairs}"
+        result << text.byteslice(position..)
+      end
+
+      # Same as `hide_serialized_secrets`, for a text cut in parts (e.g. the parts of an HTTP body in the debug output of `Net::HTTP`):
+      # the secrets are found in the whole text, and hidden in each part, also when cut between two parts.
+      # @param value [String] Text, the parts joined
+      # @return [Array<Range>] Ranges of bytes of `value` to hide, sorted, not overlapping
+      def serialized_secret_ranges(value)
+        text = value
+        unless text.valid_encoding? && text.encoding.ascii_compatible?
+          text = value.dup.force_encoding(Encoding::UTF_8)
+          text = value.b unless text.valid_encoding?
         end
-        if text.include?('=')
-          text = text.gsub(REGEX_QUERY_ENCODED) do
-            match = Regexp.last_match
-            next match[0] unless encoded_secret?(match[:value])
-            hidden = true
-            "#{match[:begin]}#{marker}"
-          end
-        end
-        hidden ? text : value
+        secret_ranges(text)
+      end
+
+      # Parts of a URL that look like credentials: path segments and query values of at least `URL_TOKEN_MIN_LENGTH` characters,
+      # with lower and upper case letters and digits (base64 or alphanumeric, not hexadecimal: e.g. a UUID, a digest),
+      # random-looking (Shannon entropy of at least `URL_TOKEN_MIN_ENTROPY` bits per character),
+      # e.g. the token in the path of a signed download URL received in the header `Location` of a redirect, before the code that
+      # reads it can declare it. The host is not checked. Heuristic: a long name with mixed case and digits may look random,
+      # a token in lower case only is not found.
+      # @param url [String] URL, absolute or not, as written (e.g. in an HTTP header)
+      # @return [Array<String>] Parts of the URL that look like tokens, as written
+      def url_tokens(url)
+        path = url.sub(REGEX_URL_AUTHORITY, '')
+        path.scan(REGEX_URL_PART).flatten.select { |part| url_token?(part) }
       end
 
       # @param obj [Object] Hash, Array, Struct, String, or other value
@@ -248,6 +265,13 @@ module Aspera
         @additional_keys.merge(keys.map(&:to_s))
       end
 
+      # @return [String] Placeholder for hidden secrets, in ASCII when Unicode is not supported
+      def hidden_marker
+        # Required here, as `aspera/environment` requires `aspera/log`, which requires this file
+        require_relative '../environment'
+        Environment.char(HIDDEN_PASSWORD)
+      end
+
       private
 
       def initialize
@@ -275,6 +299,57 @@ module Aspera
           add_secrets_in(structure)
           add_secret_values(raw, encoded)
         end
+      end
+
+      # @param text [String] Text, valid in its encoding, ASCII compatible
+      # @return [Array<Range>] Ranges of bytes of the values of secrets in text (see `hide_serialized_secrets`), sorted and merged
+      def secret_ranges(text)
+        ranges = []
+        REGEX_SERIALIZED_PAIRS.each do |format, reg_ex|
+          text.scan(reg_ex) do
+            match = Regexp.last_match
+            key = match[:key]
+            key = (URI.decode_www_form_component(key).scrub rescue key) if format.eql?(:form)
+            next unless secret?(key, match[:value]) || (format.eql?(:form) && FORM_CREDENTIALS.include?(key))
+            ranges.push(Range.new(*match.byteoffset(:value), true))
+          end
+        end
+        text.scan(REGEX_COOKIE_HEADER) do
+          match = Regexp.last_match
+          start = match.byteoffset(:value).first
+          pairs = []
+          match[:value].scan(REGEX_COOKIE_PAIR) { pairs.push(Regexp.last_match) }
+          # `Set-Cookie`: the first one only, others are attributes
+          pairs = pairs.first(1) unless match[:name].casecmp?('Cookie')
+          pairs.each { |pair| ranges.push((start + pair.byteoffset(:begin).last)...(start + pair.byteoffset(0).last)) }
+        end
+        if text.include?('=')
+          text.scan(REGEX_QUERY_ENCODED) do
+            match = Regexp.last_match
+            ranges.push(Range.new(*match.byteoffset(:value), true)) if encoded_secret?(match[:value])
+          end
+        end
+        merge_ranges(ranges)
+      end
+
+      # @param ranges [Array<Range>] Ranges with exclusive end
+      # @return [Array<Range>] Sorted, overlapping ones merged
+      def merge_ranges(ranges)
+        ranges.sort_by { |r| [r.begin, r.end] }.each_with_object([]) do |range, merged|
+          if !merged.empty? && range.begin < merged.last.end
+            merged[-1] = merged.last.begin...[merged.last.end, range.end].max
+          else
+            merged.push(range)
+          end
+        end
+      end
+
+      # @param part [String] Path segment or query value of a URL
+      # @return [Boolean] `true` if it looks like a token (see `url_tokens`)
+      def url_token?(part)
+        return false if part.length < URL_TOKEN_MIN_LENGTH || !(part.match?(/[a-z]/) && part.match?(/[A-Z]/) && part.match?(/\d/))
+        counts = part.each_char.tally.values
+        counts.sum { |count| -count.fdiv(part.length) * Math.log2(count.fdiv(part.length)) } >= URL_TOKEN_MIN_ENTROPY
       end
 
       # @param raw [String] Value of a query parameter of a URL, as in the URL
@@ -337,13 +412,6 @@ module Aspera
         value = value.gsub(long_regex, marker) unless long_regex.nil?
         value = value.gsub(short_regex, marker) unless short_regex.nil?
         value
-      end
-
-      # @return [String] Placeholder for hidden secrets, in ASCII when Unicode is not supported
-      def hidden_marker
-        # Required here, as `aspera/environment` requires `aspera/log`, which requires this file
-        require_relative '../environment'
-        Environment.char(HIDDEN_PASSWORD)
       end
     end
   end
