@@ -10,6 +10,8 @@ binread
 binwrite
 bsearch
 bwcap
+byteindex
+byteoffset
 Bytescont
 bytesize
 byteslice

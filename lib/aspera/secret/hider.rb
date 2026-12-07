@@ -8,6 +8,7 @@ require 'set'
 require 'singleton'
 require 'json'
 require 'uri'
+require 'strscan'
 
 module Aspera
   module Secret
@@ -87,16 +88,30 @@ module Aspera
       REGEX_URL_AUTHORITY = %r{\A[a-z][a-z0-9+.-]*://[^/?#]*}i
       # Path segment or query value of a URL (see `url_tokens`)
       REGEX_URL_PART = %r{[/=]([^/?&#=\s"\\]+)}
+      # Bytes of the scheme of a URL (see `url_ranges`): letters, digits, `+`, `.`, `-`
+      URL_SCHEME_BYTES = Set.new([*'a'..'z', *'A'..'Z', *'0'..'9', '+', '.', '-'].map(&:ord)).freeze
+      # Bytes of the first character of the scheme of a URL: letters
+      URL_SCHEME_FIRST_BYTES = Set.new([*'a'..'z', *'A'..'Z'].map(&:ord)).freeze
+      # Max length of the scheme of a URL in a text (see `url_ranges`)
+      URL_SCHEME_MAX_LENGTH = 32
+      # Rest of an absolute URL in a text, after `://` (see `url_ranges`): up to a space, a quote, `<`, `>`, `\` (e.g. escaped quote `\"` of a dump),
+      # a parenthesis or a backtick
+      REGEX_URL_REST = /[^\s"'<>\\()`]+/
       # Min length of a part of a URL that may be a token (see `url_tokens`): shorter ones are often identifiers or names
       URL_TOKEN_MIN_LENGTH = 32
       # Min Shannon entropy, in bits per character, of a part of a URL that is a token (see `url_tokens`): random base64 or alphanumeric
       # characters, more than 4.1 with 32 of them (up to 6), names with words 3.5 to 4.5
       URL_TOKEN_MIN_ENTROPY = 4.0
+      # Separators of the words of a name in a URL, once decoded (see `url_token?`), e.g. a file name `Product_Server_V4.4.x_for_Linux.pdf`
+      REGEX_NAME_SEPARATORS = %r{[\s_.+~/:-]+}
+      # Word of a name: letters in upper case then in lower case (`IBM`, `Linux`, `pdf`), then digits (`V4`), or digits then lower case (`64bit`).
+      # A random token, cut at its separators, has parts with mixed case and digits in any order
+      REGEX_NAME_WORD = /\A(?:[A-Z]*[a-z]*\d*|\d+[a-z]*)\z/
       # A character that is not in the name of a key in a log line (see `false_positive_key?`)
       REGEX_NOT_IN_KEY = /[\s,;{}\[\]()<>@#|"':=&?]/
       private_constant :HIDDEN_PASSWORD, :ASCP_ENV_SECRETS, :KEY_SECRETS, :HTTP_SECRETS, :ALL_SECRETS, :NON_ENV_SECRETS, :KEY_FALSE_POSITIVES, :BOOLEAN_TEXTS, :SECRET_LENGTH, :VALUE_IN_STRING_LENGTH, :REGEX_LOG_REPLACES, :REGEX_SERIALIZED_PAIRS,
         :FORM_CREDENTIALS, :REGEX_COOKIE_HEADER, :REGEX_COOKIE_PAIR, :REGEX_QUERY_ENCODED, :REGEX_NOT_IN_KEY, :REGEX_URL_AUTHORITY, :REGEX_URL_PART,
-        :URL_TOKEN_MIN_LENGTH, :URL_TOKEN_MIN_ENTROPY
+        :URL_SCHEME_BYTES, :URL_SCHEME_FIRST_BYTES, :URL_SCHEME_MAX_LENGTH, :REGEX_URL_REST, :URL_TOKEN_MIN_LENGTH, :URL_TOKEN_MIN_ENTROPY, :REGEX_NAME_SEPARATORS, :REGEX_NAME_WORD
       attr_accessor :log_secrets
 
       # @return [Proc] new log formatter that hides secrets
@@ -162,8 +177,9 @@ module Aspera
 
       # Hides secrets by key name (see `secret?`) in a structure serialized in a string, e.g. the raw body of an HTTP request or response:
       # JSON (`"key":"value"`), form or URL query (`key=value&...`, also OAuth credentials such as `code`, see `FORM_CREDENTIALS`),
-      # the values of cookies in HTTP headers (`Cookie`, `Set-Cookie`), and the value of a URL query that is a structure encoded in base64 JSON
-      # with a secret (e.g. the context of a Faspex 5 public link in an API response, not declared: shown in results, see `add_encoded_secrets`).
+      # the values of cookies in HTTP headers (`Cookie`, `Set-Cookie`), the value of a URL query that is a structure encoded in base64 JSON
+      # with a secret (e.g. the context of a Faspex 5 public link in an API response, not declared: shown in results, see `add_encoded_secrets`),
+      # and the parts of absolute URLs that look like tokens (see `url_tokens`, e.g. a signed download link in an HTML page).
       # Keys, names of cookies and other values are kept.
       # Needed before such a string is dumped in logs: the dump escapes its quotes, so the patterns of the log formatter would not match.
       # @param value [String] Text
@@ -202,15 +218,15 @@ module Aspera
 
       # Parts of a URL that look like credentials: path segments and query values of at least `URL_TOKEN_MIN_LENGTH` characters,
       # with lower and upper case letters and digits (base64 or alphanumeric, not hexadecimal: e.g. a UUID, a digest),
-      # random-looking (Shannon entropy of at least `URL_TOKEN_MIN_ENTROPY` bits per character),
+      # random-looking (Shannon entropy of at least `URL_TOKEN_MIN_ENTROPY` bits per character), not a name made of words once URL-decoded
+      # (e.g. `Product_Server_V4.4.x_for_Linux.pdf`, `ibm%2FOther%20software`),
       # e.g. the token in the path of a signed download URL received in the header `Location` of a redirect, before the code that
       # reads it can declare it. The host is not checked. Heuristic: a long name with mixed case and digits may look random,
       # a token in lower case only is not found.
       # @param url [String] URL, absolute or not, as written (e.g. in an HTTP header)
       # @return [Array<String>] Parts of the URL that look like tokens, as written
       def url_tokens(url)
-        path = url.sub(REGEX_URL_AUTHORITY, '')
-        path.scan(REGEX_URL_PART).flatten.select { |part| url_token?(part) }
+        url_token_ranges(url).map { |range| url.byteslice(range) }
       end
 
       # @param obj [Object] Hash, Array, Struct, String, or other value
@@ -329,7 +345,54 @@ module Aspera
             ranges.push(Range.new(*match.byteoffset(:value), true)) if encoded_secret?(match[:value])
           end
         end
+        url_ranges(text).each do |url|
+          url_token_ranges(text.byteslice(url)).each { |range| ranges.push((url.begin + range.begin)...(url.begin + range.end)) }
+        end
         merge_ranges(ranges)
+      end
+
+      # Absolute URLs in a text: a scheme (letter, then letters, digits, `+`, `.`, `-`, up to `URL_SCHEME_MAX_LENGTH`, at the beginning of a word),
+      # `://`, and the rest up to a delimiter (see `REGEX_URL_REST`).
+      # Each `://` is found, then the scheme before it is read byte by byte, without a regular expression: linear in the size of the text.
+      # @param text [String] Text, valid in its encoding, ASCII compatible
+      # @return [Array<Range>] Ranges of bytes of the URLs in text, sorted
+      def url_ranges(text)
+        ranges = []
+        separator = text.byteindex('://')
+        return ranges if separator.nil?
+        scanner = StringScanner.new(text)
+        until separator.nil?
+          start = separator
+          start -= 1 while start.positive? && separator - start < URL_SCHEME_MAX_LENGTH && URL_SCHEME_BYTES.include?(text.getbyte(start - 1))
+          # The scheme: starts a word, with a letter. Checked before the rest is read: a `://` not after a scheme costs at most
+          # `URL_SCHEME_MAX_LENGTH` bytes, the rest of a URL is read once (e.g. `1://1://...` would read the rest again at each `://`)
+          scheme = URL_SCHEME_FIRST_BYTES.include?(text.getbyte(start)) && !(start.positive? && URL_SCHEME_BYTES.include?(text.getbyte(start - 1)))
+          scanner.pos = separator + 3
+          # The rest: not empty
+          if scheme && scanner.skip(REGEX_URL_REST)
+            ranges.push(start...(scanner.pos))
+            separator = scanner.pos
+          else
+            separator += 3
+          end
+          separator = text.byteindex('://', separator)
+        end
+        ranges
+      end
+
+      # @param url [String] URL (see `url_tokens`)
+      # @return [Array<Range>] Ranges of bytes of the parts of url that look like tokens
+      def url_token_ranges(url)
+        path = url.sub(REGEX_URL_AUTHORITY, '')
+        offset = url.bytesize - path.bytesize
+        ranges = []
+        path.scan(REGEX_URL_PART) do
+          match = Regexp.last_match
+          next unless url_token?(match[1])
+          first, last = match.byteoffset(1)
+          ranges.push((offset + first)...(offset + last))
+        end
+        ranges
       end
 
       # @param ranges [Array<Range>] Ranges with exclusive end
@@ -349,7 +412,9 @@ module Aspera
       def url_token?(part)
         return false if part.length < URL_TOKEN_MIN_LENGTH || !(part.match?(/[a-z]/) && part.match?(/[A-Z]/) && part.match?(/\d/))
         counts = part.each_char.tally.values
-        counts.sum { |count| -count.fdiv(part.length) * Math.log2(count.fdiv(part.length)) } >= URL_TOKEN_MIN_ENTROPY
+        return false if counts.sum { |count| -count.fdiv(part.length) * Math.log2(count.fdiv(part.length)) } < URL_TOKEN_MIN_ENTROPY
+        words = (URI.decode_www_form_component(part) rescue part)
+        !words.valid_encoding? || !words.split(REGEX_NAME_SEPARATORS).all? { |word| REGEX_NAME_WORD.match?(word) }
       end
 
       # @param raw [String] Value of a query parameter of a URL, as in the URL

@@ -104,6 +104,21 @@ RSpec.describe(Aspera::LineLogger) do
     expect(logged[6]).to(end_with('\",\"id\":\"i1\"}"'))
   end
 
+  it 'hides the token of a signed link in an HTML body cut across reads, and keeps the rest of the link' do
+    # Fictitious signed link: `.../Xb.<TOKEN>/<FILE>`, the token cut between two reads
+    token = "#{SecureRandom.urlsafe_base64(42)}x7Q"
+    body = %Q(<a href="https://dl.example.com/sdfdl/v2/Xa.2/Xb.#{token}/Product_V4.4.x_for_Linux.pdf">file</a>)
+    cut = body.index(token) + 20
+    logger = described_class.new(:trace2)
+    [
+      %Q(-> "HTTP/1.1 200 OK\\r\\n"), %Q(-> "Content-Type: text/html; charset=UTF-8\\r\\n"), %Q(-> "Content-Length: #{body.size}\\r\\n"), %Q(-> "\\r\\n"),
+      "reading #{body.size} bytes...", %Q(-> #{body[0, cut].dump}), %Q(-> #{body[cut..].dump}), "read #{body.size} bytes", 'Conn keep-alive'
+    ].each { |line| logger << "#{line}\n" }
+    expect(output.string).not_to(include(token[0, 20], token[20..]))
+    marker = Aspera::Secret::Hider.instance.hidden_marker
+    expect(output.string).to(include(%Q(-> "<a href=\\"https://dl.example.com/sdfdl/v2/Xa.2/#{marker}"), %Q(-> "#{marker}/Product_V4.4.x_for_Linux.pdf\\">file</a>")))
+  end
+
   it 'hides a token in the path of a redirect URL, also in the next request to it, and keeps ordinary paths' do
     # Signed URL with its token in the path (e.g. download URL of a cloud storage): `/d/1/<TOKEN>/download`
     token = SecureRandom.urlsafe_base64(300)

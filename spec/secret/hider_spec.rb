@@ -341,6 +341,47 @@ RSpec.describe(Aspera::Secret::Hider) do
       text = %Q({"cookie":"aspera.sync"} cookie: a=b)
       expect(hider.hide_serialized_secrets(text)).to(be(text))
     end
+
+    it 'hides the parts of the URLs of a text that look like tokens, e.g. the token and signature of a signed link in an HTML page' do
+      # Fictitious signed link: `.../Xb.<TOKEN>/.../XZ.<SIGNATURE>/<FILE>`, mixed case and digits
+      token = "#{SecureRandom.urlsafe_base64(42)}x7Q"
+      signature = "#{SecureRandom.alphanumeric(29)}a1B"
+      file = 'Product_Server_V4.4.x_for_Linux.pdf'
+      link = "https://dl.example.com/sdfdl/v2/sar/Xa.2/Xb.#{token}/Xc.CM/OS/#{file}/Xd./Xg.14170963/XZ.#{signature}/#{file}"
+      html = %Q(<ul>\n<li><a class="link" href="#{link}">#{file} (296.93 MB)</a></li>\n</ul>)
+      expect(hider.hide_serialized_secrets(html)).to(eq(html.sub("Xb.#{token}", '🔑').sub("XZ.#{signature}", '🔑')))
+      # Ends of a URL: quote, parenthesis, `<`, escaped quote of a dump, space
+      [%Q('#{link}'), "(#{link})", "<#{link}>", %Q(href=\\"#{link}\\"), "see #{link} now"].each do |text|
+        hidden = hider.hide_serialized_secrets(text)
+        expect(hidden).not_to(include(token, signature))
+        expect(hidden).to(include('https://dl.example.com/sdfdl/v2/sar/Xa.2/🔑/Xc.CM/', "/Xg.14170963/🔑/#{file}"))
+      end
+    end
+
+    it 'finds the URLs of a large text in linear time: long words, many schemes without URL, a scheme longer than 32 characters' do
+      token = "#{SecureRandom.urlsafe_base64(42)}x7Q"
+      link = "https://dl.example.com/d/Xb.#{token}/file.pdf"
+      [
+        'a.a-a+' * 180_000, 'a://' * 270_000, "#{'a' * 1_048_576}://x", "#{'a' * 33}://host/#{token}", ' ://x (://) é://x 1a://x',
+        # many `://` not after a scheme, in what would be the rest of a URL: the rest is not read again at each one
+        '1://' * 270_000, '-a://' * 210_000
+      ].each do |text|
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        expect(hider.hide_serialized_secrets(text)).to(be(text))
+        text = "#{text} #{link}"
+        expect(hider.hide_serialized_secrets(text)).to(eq(text.sub("Xb.#{token}", '🔑')))
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to(be < 1)
+      end
+    end
+
+    it 'keeps ordinary URLs of a text: names with words (also URL-encoded), identifiers in hexadecimal, and a token outside a URL' do
+      text = <<~TEXT
+        <a href="https://www.example.com/fixes/selectFixes?parent=ibm%2FOther%20software&amp;product=ibm%2FOther%20software%2FProduct%20Server%20V4">
+        (https://host/docs/Product_High_Speed_Server_V4.4.x_for_Linux.pdf) https://host/files/#{SecureRandom.uuid}/report.pdf?version=2
+        id: #{SecureRandom.alphanumeric(40)}
+      TEXT
+      expect(hider.hide_serialized_secrets(text)).to(be(text))
+    end
   end
 
   describe '#serialized_secret_ranges' do
@@ -359,12 +400,16 @@ RSpec.describe(Aspera::Secret::Hider) do
       expect(hider.url_tokens("https://dl.example.com/d/1/#{token}/download")).to(eq([token]))
       expect(hider.url_tokens("/files/1?sig=#{token}&lang=en")).to(eq([token]))
       expect(hider.url_tokens("https://host/x/#{SecureRandom.alphanumeric(32)}").size).to(eq(1))
+      # A segment with a short prefix, e.g. the signature of a signed link: `XZ.<SIGNATURE>`
+      signature = "#{SecureRandom.alphanumeric(29)}a1B"
+      expect(hider.url_tokens("https://host/v2/Xg.14170963/XZ.#{signature}/file.pdf")).to(eq(["XZ.#{signature}"]))
     end
 
     it 'keeps ordinary parts: short ones, identifiers in hexadecimal, names with words, the host' do
       [
         "https://host/files/#{SecureRandom.uuid}/content", "https://host/blobs/#{SecureRandom.hex(32)}", 'https://host/files/report.pdf?version=2',
-        'https://host/docs/the-quick-brown-fox-jumps-over-the-lazy-dog', 'https://a-very-long-bucket-name-for-tests.s3.us-east-1.amazonaws.com/f'
+        'https://host/docs/the-quick-brown-fox-jumps-over-the-lazy-dog', 'https://a-very-long-bucket-name-for-tests.s3.us-east-1.amazonaws.com/f',
+        'https://host/d/Product_High_Speed_Server_V4.4.x_for_Linux.pdf', 'https://host/f?product=ibm%2FOther%20software%2FProduct%20Server%20V4'
       ].each { |url| expect(hider.url_tokens(url)).to(be_empty, url) }
     end
   end

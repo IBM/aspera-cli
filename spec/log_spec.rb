@@ -115,6 +115,21 @@ RSpec.describe(Aspera::Log) do
       expect(data['access_url']).to(include(context))
     end
 
+    it 'hides the token and signature of a signed link in an HTML body, and keeps the rest of the link, whatever the dump format' do
+      log.level = :debug
+      # Fictitious signed link: `.../Xb.<TOKEN>/.../XZ.<SIGNATURE>/<FILE>`
+      token = "#{SecureRandom.urlsafe_base64(42)}x7Q"
+      signature = "#{SecureRandom.alphanumeric(29)}a1B"
+      body = %Q(<a href="https://dl.example.com/sdfdl/v2/Xa.2/Xb.#{token}/Xg.14170963/XZ.#{signature}/Product_V4.4.x_for_Linux.pdf">file</a>)
+      %i[json ruby].each do |format|
+        log.dump_format = format
+        described_class.dump(:result_data, body)
+      end
+      expect(output.string).not_to(include(token, signature))
+      marker = Aspera::Secret::Hider.instance.hidden_marker
+      expect(output.string.scan("https://dl.example.com/sdfdl/v2/Xa.2/#{marker}/Xg.14170963/#{marker}/Product_V4.4.x_for_Linux.pdf").size).to(eq(2))
+    end
+
     it 'shows secrets when log_secrets is set' do
       log.level = :debug
       secret = SecureRandom.alphanumeric(12)
