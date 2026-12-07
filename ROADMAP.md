@@ -13,6 +13,7 @@ Suggestions are welcome as [GitHub issues](https://github.com/IBM/aspera-cli/iss
 - **MCP server security**: the remaining checks of credentials and endpoints at security levels `medium` and `high`; limits of the local web servers.
 - **Diagnosis of transfers**: more diagnostics of `ascp` logs, with recommendations; improvements of the logs of `ascli`.
 - **Quality**: unit tests without server for every plugin and secret store; tests on Windows; test coverage measured in CI; verified downloads in the build; software bill of materials and provenance of the releases.
+- **Documentation of plugins**: the same commands for every plugin, built-in or external, installed or still in a market: its documentation (`README.md` of the bundle, or its section of the manual), table of contents and sections, a reference of its commands and options generated from their declaration, and its agent skill (`SKILL.md`). A bundle provides plain Markdown files, read without running its code, optionally generated at build time from ERB templates, with helpers of the plugin API (e.g. reference of the commands, version).
 - **Documentation**: complete sections for Console, Shares, HTTP Gateway, faspio Gateway and Faspex 4; getting started guides for administrators, developers and AI agents.
 
 ## Long term
