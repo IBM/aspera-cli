@@ -338,6 +338,8 @@ module Aspera
         def ascp_logs_files(paths)
           executor = ascmd_executor
           Aspera.assert(executor.is_a?(Ssh), type: Cli::BadArgument) { 'Reading the logs of the server requires an SSH connection (URL scheme ssh)' }
+          # On the server, `head -- -` reads the standard input of the SSH channel, which is never closed: the command would hang
+          Aspera.assert(!paths.include?('-'), type: Cli::BadArgument) { 'The logs of the server are files on the server: the standard input (-) is not supported' }
           remaining = ascp_logs_params['remote_max_size']
           Dir.mktmpdir('ascli_logs') do |folder|
             files = paths.each_with_index.map do |remote, index|

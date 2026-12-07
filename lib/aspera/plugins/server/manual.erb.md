@@ -107,7 +107,7 @@ It is equivalent to setting both options `ssh_options.passphrase` and `ts.ssh_pr
 
 Command `logs` analyzes the `ascp` log files of the server (`ascp` 4.0 and later), instead of those of the local machine: the files are read over the SSH connection of the plugin (same `url`, `username`, `password` or `ssh_keys`, and `ssh_options`), then analyzed like with [`config ascp logs`](#agent-direct-transfer). It has the same sub-commands (`summary`, `sessions`, `diagnostics`, `health`, `records`, ...) and the same option `ascp_logs`.
 Paths of the files on the server are mandatory: there is no default location, as it depends on the installation (e.g. a syslog file such as `/var/log/aspera.log` or `/var/log/messages`, or a file of the folder given with `ascp -L`).
-Files compressed with gzip (rotations) are supported. A folder is not read, give its files.
+Files compressed with gzip (rotations) are supported. A folder is not read, give its files. The standard input (`-`) is not supported.
 
 ```shell
 <%=cmd%> server --url=ssh://<%=ph :server_address%>:33001 --username=root --ssh-keys=~/.ssh/id_rsa logs summary /var/log/aspera.log

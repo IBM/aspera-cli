@@ -78,6 +78,11 @@ RSpec.describe(Aspera::Plugins::Server::Commands) do
     expect { server.action_ascp_logs_summary(paths: ['/nope']) }.to(raise_error(Aspera::Cli::BadArgument, %r{Cannot read /nope}))
   end
 
+  it 'refuses the standard input, without sending a command' do
+    expect { server.action_ascp_logs_summary(paths: ['-']) }.to(raise_error(Aspera::Cli::BadArgument, /standard input/))
+    expect(commands).to(be_empty)
+  end
+
   it 'refuses a file that is not an ascp log' do
     remote_files['/etc/hosts'] = "127.0.0.1 localhost\n"
     expect { server.action_ascp_logs_summary(paths: ['/etc/hosts']) }.to(raise_error(Aspera::Cli::BadArgument, /Not an ascp log/))
