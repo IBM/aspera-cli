@@ -327,8 +327,8 @@ RSpec.describe(Aspera::Secret::Hider) do
         # Not declared: shown in results
         expect(hider.hidden_copy({'access_url' => url})).to(eq({'access_url' => url}))
       end
-      # Not a structure with a secret: same string
-      text = "https://host/contacts?context=#{Base64.strict_encode64(JSON.generate({'type' => other}))}&a=#{Base64.strict_encode64(other * 2)}"
+      # Not a structure with a secret: same string (values shorter than a token of a URL, see `url_token?`)
+      text = "https://host/contacts?context=#{Base64.strict_encode64(JSON.generate({'type' => other}))}&a=#{Base64.strict_encode64(other)}"
       expect(hider.hide_serialized_secrets(text)).to(be(text))
     end
 
