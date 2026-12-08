@@ -75,7 +75,10 @@ module Aspera
         # JSON, string value: `"key":"value"`
         json: /(?<begin>"(?<key>(?:[^"\\]|\\.)*)"\s*:\s*")(?<value>(?:[^"\\]|\\.)*)(?<end>")/,
         # form or URL query: `key=value&key=value`, `?key=value`
-        form: /(?<begin>(?:\A|[?&])(?<key>[^=&\s"#?]+)=)(?<value>[^&\s"#]*)(?<end>)/
+        form: /(?<begin>(?:\A|[?&])(?<key>[^=&\s"#?]+)=)(?<value>[^&\s"#]*)(?<end>)/,
+        # XML, text of an element: `<Key>value</Key>`, also with attributes (e.g. the secret of the access key in `faspConnectionInfo` of COS);
+        # attributes and text stop at the next `<` (linear)
+        xml:  %r{(?<begin><(?<key>[A-Za-z_][\w.:-]*)(?:\s[^<>]*)?>)(?<value>[^<]*)(?<end></\k<key>>)}
       }.freeze
       # HTTP header with cookies, e.g. in the debug output of `Net::HTTP`: `Cookie: name=value; name=value`, `Set-Cookie: name=value; Path=/`
       REGEX_COOKIE_HEADER = /^(?<begin>(?<name>(?:Set-)?Cookie):[ \t]*)(?<value>[^\r\n]*)/i

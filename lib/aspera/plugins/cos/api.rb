@@ -10,15 +10,15 @@ require_relative '../../rest'
 require_relative '../../oauth/client/factory'
 require_relative '../../oauth/client/generic'
 require_relative '../node/api'
+require_relative 's3'
 require 'json'
-require 'xmlsimple'
 
 module Aspera
   module Plugins
     module Cos
       # Cloud Object Storage Node API Client
       class Api < Node::Api
-        IBM_CLOUD_TOKEN_URL = 'https://iam.cloud.ibm.com/identity'
+        IBM_CLOUD_TOKEN_URL = S3::IBM_CLOUD_TOKEN_URL
         TOKEN_FIELD = 'delegated_refresh_token'
         FASP_INFO_KEYS = %w[ATSEndpoint AccessKey].freeze
         SERVICE_CREDS_PARAMS = %w[apikey resource_instance_id endpoints].freeze
@@ -46,31 +46,10 @@ module Aspera
         def initialize(instance_id:, api_key:, endpoint:, bucket:, auth_url: IBM_CLOUD_TOKEN_URL)
           Aspera.assert_type(instance_id, String) { 'resource instance id (crn)' }
           Aspera.assert_type(endpoint, String) { 'endpoint' }
-          endpoint = "https://#{endpoint}" unless endpoint.start_with?('http')
           @auth_url = auth_url
           @api_key = api_key
-          s3_api = Aspera::Rest::Client.new(
-            base_url:       endpoint,
-            not_auth_codes: %w[401 403], # error codes when not authorized
-            headers:        {'ibm-service-instance-id' => instance_id},
-            auth:           {
-              type:          :oauth2,
-              grant_method:  :generic,
-              base_url:      @auth_url,
-              grant_type:    'urn:ibm:params:oauth:grant-type:apikey',
-              response_type: 'cloud_iam',
-              apikey:        @api_key
-            }
-          )
           # read FASP connection information for bucket
-          xml_result_text = s3_api.call(
-            operation: 'GET',
-            subpath:   bucket,
-            headers:   {'Accept' => 'application/xml'},
-            query:     {'faspConnectionInfo' => nil},
-            ret:       :resp
-          ).body
-          ats_info = XmlSimple.xml_in(xml_result_text, {'ForceArray' => false})
+          ats_info = S3.new(instance_id: instance_id, api_key: api_key, endpoint: endpoint, auth_url: auth_url).fasp_connection_info(bucket)
           Log.dump(:ats_info, ats_info)
           Aspera.assert_hash_all(ats_info, String, nil) { 'ats_info' }
           Aspera.assert((FASP_INFO_KEYS - ats_info.keys).empty?, 'ats_info missing required keys')

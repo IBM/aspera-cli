@@ -384,6 +384,29 @@ RSpec.describe(Aspera::Secret::Hider) do
     end
   end
 
+  describe '#hide_serialized_secrets with XML' do
+    it 'hides the text of an element whose name denotes a secret' do
+      # e.g. answer of COS to `faspConnectionInfo`
+      xml = %Q(<?xml version="1.0" encoding="UTF-8"?><FASPConnectionInfo><AccessKey><Id>id1</Id><Secret>#{secret}</Secret></AccessKey><ATSEndpoint>https://ats.example.com</ATSEndpoint></FASPConnectionInfo>)
+      expect(hider.hide_serialized_secrets(xml)).to(eq(xml.sub(secret, '🔑')))
+      expect(hider.hide_serialized_secrets(%Q(<Token type="t">#{secret}</Token>))).to(eq('<Token type="t">🔑</Token>'))
+      expect(hider.serialized_secret_ranges(xml.b).map { |r| xml.b.byteslice(r) }).to(eq([secret]))
+    end
+
+    it 'keeps other elements, also a key of an object' do
+      xml = '<ListBucketResult><Name>b1</Name><Contents><Key>my_key</Key><Size>3</Size></Contents><Code>NoSuchKey</Code></ListBucketResult>'
+      expect(hider.hide_serialized_secrets(xml)).to(be(xml))
+    end
+
+    it 'is fast on an adversarial text' do
+      text = "<a #{'<a x' * 100_000}"
+      start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      hider.hide_serialized_secrets(text)
+      hider.hide_serialized_secrets("<secret>#{'x' * 200_000}")
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).to(be < 1)
+    end
+  end
+
   describe '#serialized_secret_ranges' do
     it 'gives the ranges of bytes of the secrets, as hidden by hide_serialized_secrets' do
       text = %Q({"name":"é","password":"#{secret}"} ?code=#{other}&state=s1)

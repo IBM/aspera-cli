@@ -2338,6 +2338,89 @@ tcos_download:
     - download
     - $(FILENAME_ASCII)
     - --to-folder=$(TMP)
+tcos_obj_bucket_list:
+  args:
+    - cos
+    - bucket
+    - list
+tcos_obj_ls:
+  args:
+    - cos
+    - ls
+    - /
+tcos_obj_mkdir:
+  depends_on:
+    - tcos_obj_ls
+  args:
+    - cos
+    - mkdir
+    - ascli_test_cos
+tcos_obj_mkfile:
+  depends_on:
+    - tcos_obj_mkdir
+  args:
+    - cos
+    - mkfile
+    - ascli_test_cos/hello.txt
+    - hello world
+tcos_obj_ls_prefix:
+  depends_on:
+    - tcos_obj_mkfile
+  args:
+    - cos
+    - ls
+    - ascli_test_cos/
+tcos_obj_show:
+  depends_on:
+    - tcos_obj_mkfile
+  args:
+    - cos
+    - show
+    - ascli_test_cos/hello.txt
+tcos_obj_cat:
+  depends_on:
+    - tcos_obj_mkfile
+  args:
+    - cos
+    - cat
+    - ascli_test_cos/hello.txt
+tcos_obj_rename:
+  depends_on:
+    - tcos_obj_delete_prefix_not_empty
+  args:
+    - cos
+    - rename
+    - ascli_test_cos/hello.txt
+    - ascli_test_cos/renamed.txt
+tcos_obj_delete_key:
+  depends_on:
+    - tcos_obj_rename
+  args:
+    - cos
+    - delete
+    - ascli_test_cos/renamed.txt
+tcos_obj_delete_prefix_not_empty:
+  depends_on:
+    - tcos_obj_ls_prefix
+    - tcos_obj_show
+    - tcos_obj_cat
+  tags:
+    - must_fail
+    - no_doc
+  args:
+    - cos
+    - delete
+    - ascli_test_cos/
+tcos_obj_delete_prefix:
+  depends_on:
+    - tcos_obj_delete_key
+  tags:
+    - cleanup
+  args:
+    - cos
+    - delete
+    - ascli_test_cos/
+    - --recursive=yes
 conf_web_login:
   priority: 1
   description: Login on the workstation for ascli on another host, with the code of type login. The host of the login page is not known yet, it is accepted on the terminal.

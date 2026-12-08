@@ -114,5 +114,30 @@ After creating a default configuration using one of the previous methods (otherw
 > The file `sample1G` is a dummy file of size 1 GiB, generated using the `faux` PVCL scheme (see previous section and `man ascp`).
 > To upload a real file, replace the `faux:///...` URI with the actual file path.
 
+### Operations, objects
+
+The objects of a bucket are managed with the S3 API of the storage, with the same options as above (the token of the API key is sent as bearer).
+Commands `ls` (alias `browse`), `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete` have the names and the arguments of the commands of a node.
+A key is given without leading `/` (it is ignored if present); a folder is a prefix that ends with `/`.
+`bucket list` does not need option `bucket`.
+
+```shell
+<%=cmd%> cos bucket list
+<%=cmd%> cos ls /
+<%=cmd%> cos ls <%=ph :prefix%>/ --query.recursive=yes --query.max=100
+<%=cmd%> cos show <%=ph :key%>
+<%=cmd%> cos cat <%=ph :key%>
+<%=cmd%> cos mkdir <%=ph :prefix%>
+<%=cmd%> cos mkfile <%=ph :prefix%>/hello.txt 'hello world'
+<%=cmd%> cos rename <%=ph :prefix%>/hello.txt <%=ph :prefix%>/renamed.txt
+<%=cmd%> cos delete <%=ph :prefix%>/renamed.txt
+<%=cmd%> cos delete <%=ph :prefix%>/ --recursive=yes
+```
+
+> [!NOTE]
+> A prefix (key ending with `/`) is deleted only if it is empty, unless option `recursive` is set: all the objects under it are then deleted, 1000 per request.
+> `rename` copies the object then deletes the source: it is not atomic, and a copy is limited to 5 GB.
+> To upload or download files, use the transfer commands above.
+
 <%=include_commands_for_plugin(:cos)%>
 

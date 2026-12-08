@@ -12160,17 +12160,52 @@ ascli cos node upload 'faux:///sample1G?1g'
 > The file `sample1G` is a dummy file of size 1 GiB, generated using the `faux` PVCL scheme (see previous section and `man ascp`).
 > To upload a real file, replace the `faux:///...` URI with the actual file path.
 
+### Operations, objects
+
+The objects of a bucket are managed with the S3 API of the storage, with the same options as above (the token of the API key is sent as bearer).
+Commands `ls` (alias `browse`), `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete` have the names and the arguments of the commands of a node.
+A key is given without leading `/` (it is ignored if present); a folder is a prefix that ends with `/`.
+`bucket list` does not need option `bucket`.
+
+```shell
+ascli cos bucket list
+ascli cos ls /
+ascli cos ls <PREFIX>/ --query.recursive=yes --query.max=100
+ascli cos show <KEY>
+ascli cos cat <KEY>
+ascli cos mkdir <PREFIX>
+ascli cos mkfile <PREFIX>/hello.txt 'hello world'
+ascli cos rename <PREFIX>/hello.txt <PREFIX>/renamed.txt
+ascli cos delete <PREFIX>/renamed.txt
+ascli cos delete <PREFIX>/ --recursive=yes
+```
+
+> [!NOTE]
+> A prefix (key ending with `/`) is deleted only if it is empty, unless option `recursive` is set: all the objects under it are then deleted, 1000 per request.
+> `rename` copies the object then deletes the source: it is not atomic, and a copy is limited to 5 GB.
+> To upload or download files, use the transfer commands above.
+
 ### Tested commands for `cos`
 
 > [!NOTE]
 > Add `ascli cos` in front of the following commands:
 
 ```shell
+bucket list
+cat ascli_test_cos/hello.txt
+delete ascli_test_cos/ --recursive=yes
+delete ascli_test_cos/renamed.txt
+ls /
+ls ascli_test_cos/
+mkdir ascli_test_cos
+mkfile ascli_test_cos/hello.txt 'hello world'
 node download test_file.bin --to-folder=.
 node info --bucket=my_bucket --endpoint=my_endpoint --apikey=<API_KEY> --crn=<RESOURCE_INSTANCE_ID>
 node info --bucket=my_bucket --region=my_region --service-credentials=@json:@file:<COS_SVC_CRED_FILE>
 node info --log-level=trace2
 node upload test_file.bin
+rename ascli_test_cos/hello.txt ascli_test_cos/renamed.txt
+show ascli_test_cos/hello.txt
 ```
 
 ## Plugin: `httpgw`: HTTP Gateway
