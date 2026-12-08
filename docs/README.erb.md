@@ -3037,7 +3037,7 @@ Commands:
 - `config tokens show <ID>`: a cached token, with its expiration.
 - `config tokens flush`: deletes all the cached tokens: the next command creates new ones (e.g. a new login in the browser).
 
-Tokens and refresh tokens are hidden in results, as other secrets (see option [`--out.secrets`](#option---outsecrets-hide-or-show-secrets-in-results)).
+Tokens and refresh tokens are hidden in results, as other secrets (see option `--out.secrets` in section [Output](#output)).
 
 Option `cache_tokens` (**yes**/no): with `no`, tokens are not saved, and a new token is created for each HTTP request (with a login in the browser: one login per request).
 

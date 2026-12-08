@@ -315,7 +315,7 @@ export RUBYLIB=$dev_ascli/lib:$RUBYLIB
 
 ### Documentation
 
-The PDF manual is generated from `docs/README.md` by [gfm2pdf-toolchain](https://github.com/laurent-martin/gfm2pdf-toolchain) (version 1.x), with `pandoc` and LuaLaTeX.
+The PDF manual is generated from `docs/README.md` by [gfm2pdf-toolchain](https://github.com/laurent-martin/gfm2pdf-toolchain) (version 2.x), with `pandoc` and LuaLaTeX.
 Clone it, and set the environment variable `GFM2PDF_HOME` to its folder (only the `doc` tasks need it):
 
 ```shell
@@ -325,7 +325,7 @@ export GFM2PDF_HOME=$PWD/gfm2pdf-toolchain
 
 See its `README.md` for the tools it requires.
 
-- The look of the PDF manual (cover, fonts) comes from the theme `build/doc/pdf_theme`, also used by other IBM Aspera projects (`GFM2PDF_THEME`).
+- The look of the PDF manual (cover, fonts) comes from the theme `build/doc/pdf_theme`, also used by other IBM Aspera projects (theme `pdf_theme` in the theme path `build/doc`: `GFM2PDF_THEME`, `GFM2PDF_THEME_PATH`); the `doc` tasks select it themselves.
 - Options of the PDF manual: comment `<!-- gfm2pdf` in `docs/README.erb.md` (subtitle, author), and `docs/README.gfm2pdf.yaml` (page after the cover: `docs/README.preface.tex`).
 - draw.io diagrams of the manual (`docs/*.drawio`): their images (SVG for GitHub, PDF for the PDF manual) are committed, export them again with `rake doc:diagrams` (requires draw.io desktop).
   The diagram of the dependencies between plugin bundles (`docs/plugin-dependencies.drawio`) is generated from their manifests by `rake doc:plugin_dependencies` (requires Graphviz `dot`): run it when a bundle or a field `depends` changes; a spec checks it.

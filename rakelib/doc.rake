@@ -28,10 +28,13 @@ SKILL_HEADER = {
 # Folder in env var GFM2PDF_HOME: required by the doc tasks that use it, not by the other tasks (tests, packages)
 GFM2PDF_HOME = ENV.fetch('GFM2PDF_HOME', nil)
 # Toolchain with themes and options of documents in a comment `<!-- gfm2pdf`
-GFM2PDF_VERSION_REQUIRED = '>= 1.0.0.pre, < 2'
+GFM2PDF_VERSION_REQUIRED = '>= 2.0.0.pre, < 3'
+# Theme of the PDF manual: a name, searched in the theme path of the toolchain (also used by other projects)
+PDF_THEME_NAME = Paths::PDF_THEME.basename.to_s
 if GFM2PDF_HOME
-  require File.join(GFM2PDF_HOME, 'lib', 'pandoc')
-  require File.join(GFM2PDF_HOME, 'lib', 'drawio')
+  # Also loads Gfm2Pdf::Drawio
+  require File.join(GFM2PDF_HOME, 'lib', 'gfm2pdf')
+  Gfm2Pdf.theme_path = [Paths::PDF_THEME.dirname]
 end
 
 # @return [Module] Gfm2Pdf, once checked: env var GFM2PDF_HOME set, version of the toolchain
@@ -44,7 +47,7 @@ end
 # Images of the tabs of the draw.io diagrams of the manual: SVG for the online manual, PDF for the PDF manual
 # (draw.io SVG has HTML labels, dropped by Inkscape). They are committed: building the manual does not need draw.io.
 DIAGRAM_IMAGES = (GFM2PDF_HOME ? Paths::DOC.glob('*.drawio') : []).to_h do |drawio|
-  [drawio, tab_names(drawio).product(%w[svg pdf]).map { |tab, ext| Paths::DOC / "#{tab}.#{ext}" }]
+  [drawio, Gfm2Pdf::Drawio.images(drawio, %w[svg pdf])]
 end.freeze
 
 # Update signature file if configuration has changed
@@ -75,9 +78,9 @@ end
 # @param extra [Array] Additional dependencies, e.g. images
 def pdf_rule(pdf, md = nil, extra: [])
   md = Pathname(md || pdf.sub(/\.pdf$/, '.md'))
-  toolchain = GFM2PDF_HOME ? Gfm2Pdf.dependencies(Paths::PDF_THEME) + [Gfm2Pdf.options_file(md)].select(&:exist?) : []
+  toolchain = GFM2PDF_HOME ? Gfm2Pdf.dependencies(PDF_THEME_NAME) + [Gfm2Pdf.options_file(md)].select(&:exist?) : []
   file(pdf => [md] + toolchain + extra) do
-    gfm2pdf.markdown_to_pdf(md: md, pdf: pdf, theme: Paths::PDF_THEME)
+    gfm2pdf.markdown_to_pdf(md: md, pdf: pdf, theme: PDF_THEME_NAME)
   end
 end
 
@@ -200,9 +203,8 @@ namespace :doc do
     gfm2pdf
     DIAGRAM_IMAGES.each do |drawio, images|
       images.each do |image|
-        next if uptodate?(image.to_s, [drawio.to_s])
-        Aspera::Log.log.info { "Generating: #{image}" }
-        export_tab(drawio.to_s, image.to_s)
+        # No option: same size as before (default of the toolchain: --scale 2); false if the image is newer than the diagram
+        Aspera::Log.log.info { "Generated: #{image}" } if Gfm2Pdf::Drawio.export(drawio, image, [])
       end
     end
   end
