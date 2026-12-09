@@ -14,59 +14,25 @@ require 'tmpdir'
 require 'fileutils'
 
 # Checks the layers of docs/ARCHITECTURE.md, section "Plugin bundles", by path:
-# - framework: everything not listed below, references only the framework
-# - domain library: agent, ascp, products, sync, transfer; references the framework (except cli/) and the domain
+# - framework: the files of lib/aspera and the folders of FRAMEWORK_FOLDERS (the CLI is `cli/`), references only the framework
+# - domain library: the folders of DOMAIN_FOLDERS and their module files (e.g. products.rb); references the framework (except cli/) and the domain
 # - bundle: plugins/<name>/; references framework, domain, itself and the bundles of its `depends`
+# Every folder of lib/aspera is classified explicitly: a new folder fails the check until it is added to one of the lists.
 # Library rule: the files used without the CLI never reference cli/ (except `cli/info`, the identity of the gem: constants only):
 # framework files outside cli/, and files of bundles other than `commands.rb`, `commands/`, mounted modules and services.
 # A reference is a require path, or a constant. Comments and strings are not references.
 # Generated files (gRPC stubs, `rake tools:grpc`) are exempt.
 module LayerBoundary
-  DOMAIN_FOLDERS = %w[ascp sync transfer].freeze
-  # folders that are partly domain (or framework) and partly files of bundles to be
-  FOLDER_LAYER = {'agent' => :domain, 'products' => :domain, 'preview' => :framework}.freeze
-  # files (and constants, in snake case) of those folders that stay in their layer
-  FOLDER_STAYS = {
-    'agent'    => %w[base factory],
-    'products' => %w[cli_v3 connect desktop drive hsts transferd],
-    'preview'  => []
-  }.freeze
-  # files (and constants, in snake case) of those folders -> bundle that will own them
-  FOLDER_BUNDLE = {
-    'agent'    => {'connect' => 'connect', 'desktop' => 'desktop', 'direct' => 'direct', 'httpgw' => 'httpgw', 'node' => 'node', 'transferd' => 'transferd'},
-    'products' => {'transferd_service' => 'transferd'},
-    'preview'  => {'file_types' => 'preview', 'generator' => 'preview', 'utils' => 'preview'}
-  }.freeze
-  # plugin files of cli/plugins that are part of the framework
-  FRAMEWORK_PLUGIN_FILES = %w[base basic_auth oauth factory config mcp].freeze
+  FRAMEWORK_FOLDERS = %w[cli json_rpc market oauth rest schema secret units web_auth].freeze
+  DOMAIN_FOLDERS = %w[agent ascp products sync transfer].freeze
   # file of cli/ (and its constant) that the files used without the CLI may reference: identity of the gem (name, URLs), constants only
   LIBRARY_CLI = {path: 'cli/info', constant: 'Cli::Info'}.freeze
   # files of a bundle that are of the CLI, besides its mounted modules and services: `commands.rb` and the folder `commands/`
   BUNDLE_CLI_FILES = %r{\Acommands(\.rb\z|/)}
+  # constants of Cli::Plugins that are not bundles
   FRAMEWORK_PLUGIN_CONSTANTS = %w[Base BasicAuth Oauth Factory Config Mcp].freeze
-  # file of api/ -> bundle that will own it
-  API_FILE_BUNDLE = {
-    'alee'      => 'alee',
-    'aoc'       => 'aoc',
-    'ats'       => 'ats',
-    'cos_node'  => 'cos',
-    'faspex'    => 'faspex5',
-    'httpgw'    => 'httpgw',
-    'node'      => 'node',
-    'queries'   => 'aoc'
-  }.freeze
-  # constant of Api -> bundle that will own it
-  API_CONSTANT_BUNDLE = {
-    'Alee'       => 'alee',
-    'AoC'        => 'aoc',
-    'Ats'        => 'ats',
-    'CosNode'    => 'cos',
-    'Faspex'     => 'faspex5',
-    'Httpgw'     => 'httpgw',
-    'Node'       => 'node',
-    'NodeFileId' => 'node'
-  }.freeze
-  DOMAIN_CONSTANTS = %w[Ascp Sync Transfer].freeze
+  # constants of the domain library (modules of DOMAIN_FOLDERS)
+  DOMAIN_CONSTANTS = %w[Agent Ascp Products Sync Transfer].freeze
   # constants of Agent that are the domain ones, even in a bundle that has its own Agent
   AGENT_DOMAIN_CONSTANTS = %w[Base Factory].freeze
   # constants that a bundle shall not use without the Aspera:: prefix (shadowed by the bundle classes)
@@ -86,50 +52,29 @@ module LayerBoundary
   DEFINITION_KEYWORDS = %w[class module].freeze
 
   class << self
-    # @return [Hash] Layer of a file of a folder that is partly domain or framework, and partly files of bundles to be
-    # @param folder [String] agent, products or preview
-    # @param name [String] File name or constant, in snake case
-    def folder_target(folder, name)
-      bundle = FOLDER_BUNDLE.fetch(folder)[name]
-      return {layer: :bundle, bundle: bundle} if bundle
-      Aspera.error_unexpected_value(name) unless FOLDER_STAYS.fetch(folder).include?(name)
-      {layer: FOLDER_LAYER.fetch(folder)}
-    end
-
-    # @return [Boolean] true if the path (relative to lib/aspera, without extension) is the module file of a domain folder (e.g. products.rb), which has the layer of the folder
-    def domain_module_file?(rel)
-      !rel.include?('/') && (DOMAIN_FOLDERS.include?(rel) || FOLDER_LAYER[rel].eql?(:domain))
-    end
-
     # @return [Hash] Layer description {layer:, bundle:, cli:} of a path relative to lib/aspera, without extension
     def path_target(rel)
       parts = rel.split('/')
-      if parts[0].eql?('plugins') && parts.length > 2
-        {layer: :bundle, bundle: parts[1]}
-      elsif domain_module_file?(rel) || DOMAIN_FOLDERS.include?(parts[0])
-        {layer: :domain}
-      elsif FOLDER_LAYER.key?(parts[0]) && parts.length > 1
-        folder_target(parts[0], parts[1])
-      elsif parts[0].eql?('cli') && parts[1].eql?('plugins') && parts.length > 2
-        return {layer: :framework, cli: true} if FRAMEWORK_PLUGIN_FILES.include?(parts[2])
-        {layer: :bundle, bundle: parts[2]}
-      elsif parts[0].eql?('api') && parts.length > 1
-        Aspera.error_unexpected_value(parts[1]) unless API_FILE_BUNDLE.key?(parts[1])
-        {layer: :bundle, bundle: API_FILE_BUNDLE[parts[1]]}
-      else
-        {layer: :framework, cli: parts[0].eql?('cli')}
-      end
+      return {layer: :bundle, bundle: parts[1]} if parts[0].eql?('plugins') && parts.length > 2
+      # files of lib/aspera: framework, except the module file of a domain folder (e.g. products.rb)
+      return {layer: DOMAIN_FOLDERS.include?(rel) ? :domain : :framework, cli: false} if parts.length.eql?(1)
+      return {layer: :domain, cli: false} if DOMAIN_FOLDERS.include?(parts[0])
+      return {layer: :framework, cli: parts[0].eql?('cli')} if FRAMEWORK_FOLDERS.include?(parts[0])
+      Aspera.error_unexpected_value(parts[0]) { "unclassified folder lib/aspera/#{parts[0]}: add it to FRAMEWORK_FOLDERS or DOMAIN_FOLDERS in #{__FILE__}" }
     end
 
-    # @return [Hash] Layer of a source file, by its path today (files of agent, products and preview that will move to a bundle count as bundle files, others keep their layer until they move),
-    #   with `cli`: `true` if the file is of the CLI (it may reference cli/)
+    # @return [Hash] Layer of a source file (path relative to lib/aspera), with `cli`: `true` if the file is of the CLI (it may reference cli/)
     def source_layer(aspera_dir, rel)
-      parts = rel.split('/')
-      return {layer: :domain} if domain_module_file?(rel.delete_suffix('.rb'))
-      return {layer: :bundle, bundle: parts[1], cli: bundle_cli_file?(aspera_dir, parts[1], parts.drop(2).join('/'))} if parts[0].eql?('plugins') && parts.length > 2
-      return {layer: :domain} if DOMAIN_FOLDERS.include?(parts[0])
-      return folder_target(parts[0], parts[1].delete_suffix('.rb')).merge(cli: false) if FOLDER_LAYER.key?(parts[0]) && parts.length > 1
-      {layer: :framework, cli: parts[0].eql?('cli')}
+      target = path_target(rel.delete_suffix('.rb'))
+      return target unless target[:layer].eql?(:bundle)
+      target.merge(cli: bundle_cli_file?(aspera_dir, target[:bundle], rel.split('/').drop(2).join('/')))
+    end
+
+    # @return [Array<String>] Folders of lib/aspera that are neither framework, domain nor the folder of the bundles
+    def unclassified_folders(aspera_dir)
+      Dir.children(aspera_dir).select { |name| File.directory?(File.join(aspera_dir, name)) }.reject do |name|
+        ['plugins', *FRAMEWORK_FOLDERS, *DOMAIN_FOLDERS].include?(name)
+      end.sort
     end
 
     # @return [Hash] Manifest of a bundle, empty if none
@@ -199,18 +144,6 @@ module LayerBoundary
         return if chain.length < 2
         return [{layer: :framework, cli: true}, "Plugins::#{chain[1]}"] if FRAMEWORK_PLUGIN_CONSTANTS.include?(chain[1])
         [{layer: :bundle, bundle: chain[1].capital_to_snake}, "Plugins::#{chain[1]}"]
-      when 'Api'
-        return if chain.length < 2
-        Aspera.error_unexpected_value(chain[1]) unless API_CONSTANT_BUNDLE.key?(chain[1])
-        [{layer: :bundle, bundle: API_CONSTANT_BUNDLE[chain[1]]}, "Api::#{chain[1]}"]
-      when 'TransferAgent'
-        [{layer: :bundle, bundle: 'xfer'}, 'TransferAgent']
-      when 'Agent', 'Products', 'Preview'
-        # the module itself: Agent, Products are domain
-        return (chain[0].eql?('Preview') ? nil : [{layer: :domain}, chain[0]]) if chain.length < 2
-        # a constant of the module itself (Products::INFO_META_FILE), not a product class
-        return [{layer: :domain}, chain[0]] if chain[0].eql?('Products') && chain[1].eql?(chain[1].upcase)
-        [folder_target(chain[0].downcase, chain[1].capital_to_snake), chain.first(2).join('::')]
       when *DOMAIN_CONSTANTS
         [{layer: :domain}, chain.first(2).join('::')]
       else
@@ -282,7 +215,7 @@ module LayerBoundary
     # @return [Array<String>] Violations of one file: "<kind> <reference>"
     def file_violations(aspera_dir, file)
       rel = file.delete_prefix("#{aspera_dir}/")
-      source = File.read(file)
+      source = File.read(file, encoding: 'UTF-8')
       return [] if source.include?(GENERATED_MARKER)
       source_info = source_layer(aspera_dir, rel)
       tokens = Ripper.lex(source)
@@ -350,7 +283,7 @@ module LayerBoundary
         rel = file.delete_prefix("#{aspera_dir}/")
         parts = rel.split('/')
         next if parts[2].eql?('spec')
-        source = File.read(file)
+        source = File.read(file, encoding: 'UTF-8')
         next if source.include?(GENERATED_MARKER)
         bundle_module = "Aspera::Plugins::#{parts[1].snake_to_capital}"
         base = File.basename(file, '.rb')
@@ -424,6 +357,11 @@ RSpec.describe(LayerBoundary) do
       expect(found).to(be_empty, "violations of the layer rules:\n#{found.join("\n")}")
     end
 
+    it 'has every folder classified as framework, domain or bundles' do
+      unknown = described_class.unclassified_folders(aspera_dir)
+      expect(unknown).to(be_empty, "unclassified folders of lib/aspera (add them to FRAMEWORK_FOLDERS or DOMAIN_FOLDERS): #{unknown.join(', ')}")
+    end
+
     it 'has files of bundles consistent with their constants' do
       expect(described_class.path_constant_problems(aspera_dir)).to(be_empty)
     end
@@ -445,14 +383,13 @@ RSpec.describe(LayerBoundary) do
 
     it 'detects framework referencing domain or bundle, by require and by constant' do
       with_tree(
-        'rest/a.rb'                => "require_relative '../agent/base'\nAspera::Agent::Direct\nTransferAgent\n",
-        'cli/b.rb'                 => "require 'aspera/cli/plugins/node'\nCli::Plugins::Aoc\nApi::AoC\nrequire 'aspera/cli/plugins/base'\n",
-        'cli/c.rb'                 => "require 'json'\nrequire_relative 'plugins/config'\nCli::Plugins::Base\nAspera::Rest\n",
-        'cli/plugins/transfer.rb'  => ''
+        'rest/a.rb' => "require_relative '../agent/base'\nrequire_relative '../plugins/node/api'\nAspera::Agent::Factory\nAspera::Plugins::Node::Api\n",
+        'cli/b.rb'  => "Cli::Plugins::Aoc\nrequire 'aspera/cli/plugins/base'\n",
+        'cli/c.rb'  => "require 'json'\nrequire_relative 'plugins/config'\nCli::Plugins::Base\nAspera::Rest\n"
       ) do |dir|
         expect(described_class.violations(dir)).to(eq(
-          'cli/b.rb'  => ['const Api::AoC', 'const Plugins::Aoc', 'require cli/plugins/node'],
-          'rest/a.rb' => ['const Agent::Direct', 'const TransferAgent', 'require agent/base']
+          'cli/b.rb'  => ['const Plugins::Aoc'],
+          'rest/a.rb' => ['const Agent::Factory', 'const Plugins::Node', 'require agent/base', 'require plugins/node/api']
         ))
       end
     end
@@ -557,15 +494,23 @@ RSpec.describe(LayerBoundary) do
       end
     end
 
-    it 'maps the files of agent, products and preview to their layer' do
+    it 'classifies the folders of lib/aspera, and rejects an unclassified one' do
       with_tree(
-        'rest/a.rb'    => "require_relative '../agent/node'\nrequire_relative '../agent/base'\nrequire_relative '../log'\nrequire_relative '../preview/generator'\nPreview::Utils\nProducts::TransferdService\n",
-        'agent/base.rb' => "require_relative '../preview/generator'\nrequire_relative '../log'\nrequire_relative '../products/transferd_service'\nrequire_relative '../products/desktop'\n"
+        'rest/a.rb'        => "require_relative '../agent/base'\nrequire_relative '../ascp/installation'\nrequire_relative '../log'\nProducts::Hsts\n",
+        'agent/base.rb'    => "require_relative '../products/hsts'\nrequire_relative '../log'\nrequire_relative '../cli/error'\n",
+        'products/hsts.rb' => "require_relative '../rest/client'\nAspera::Agent::Base\n",
+        'cli/b.rb'         => "require_relative '../rest/client'\nrequire_relative '../ascp/installation'\n"
       ) do |dir|
+        expect(described_class.unclassified_folders(dir)).to(eq([]))
         expect(described_class.violations(dir)).to(eq(
-          'agent/base.rb' => ['require preview/generator', 'require products/transferd_service'],
-          'rest/a.rb'     => ['const Preview::Utils', 'const Products::TransferdService', 'require agent/base', 'require agent/node', 'require preview/generator']
+          'agent/base.rb' => ['require cli/error'],
+          'cli/b.rb'      => ['require ascp/installation'],
+          'rest/a.rb'     => ['const Products::Hsts', 'require agent/base', 'require ascp/installation']
         ))
+      end
+      with_tree('other_folder/a.rb' => "Aspera::Rest\n", 'rest/a.rb' => "require_relative '../other_folder/a'\n") do |dir|
+        expect(described_class.unclassified_folders(dir)).to(eq(['other_folder']))
+        expect { described_class.violations(dir) }.to(raise_error(Aspera::InternalError, %r{unclassified folder lib/aspera/other_folder: add it to FRAMEWORK_FOLDERS or DOMAIN_FOLDERS}))
       end
     end
 
@@ -575,7 +520,7 @@ RSpec.describe(LayerBoundary) do
         'products.rb'   => "require_relative 'rest'\nmodule Products\nend\n",
         'agent/base.rb' => "require_relative '../products'\nProducts.find([])\n"
       ) do |dir|
-        expect(described_class.violations(dir)).to(eq('rest/a.rb' => ['const Products', 'require products']))
+        expect(described_class.violations(dir)).to(eq('rest/a.rb' => ['const Products', 'const Products::INFO_META_FILE', 'require products']))
       end
     end
 
@@ -596,12 +541,6 @@ RSpec.describe(LayerBoundary) do
       with_tree('plugins/transferd/plugin.yaml' => '', 'plugins/transferd/grpc/transferd_services_pb.rb' => generated) do |dir|
         expect(described_class.violations(dir)).to(eq({}))
         expect(described_class.path_constant_problems(dir)).to(eq([]))
-      end
-    end
-
-    it 'rejects an unknown Api constant' do
-      with_tree('rest/a.rb' => "Api::Unknown\n") do |dir|
-        expect { described_class.violations(dir) }.to(raise_error(Aspera::InternalError, /unexpected value/))
       end
     end
 

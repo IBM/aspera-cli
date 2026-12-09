@@ -15,7 +15,7 @@ RSpec.describe(PluginDependencies) do
   # The diagram is generated, then committed: Graphviz is not needed to check it
   it 'shows the bundles and the dependencies of the manifests (else: rake doc:plugin_dependencies, then rake doc:diagrams)' do
     expected = described_class.graph(described_class.bundles(plugins_dir))
-    expect(described_class.graph_of_drawio(File.read(diagram))).to(eq(expected))
+    expect(described_class.graph_of_drawio(File.read(diagram, encoding: 'UTF-8'))).to(eq(expected))
   end
 
   it 'gives the kind of a bundle from its commands and its transfer agent' do

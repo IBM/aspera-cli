@@ -233,10 +233,24 @@ RSpec.describe(Aspera::Plugins::Transferd::Product) do
     let(:folder) { described_class.left_running_folder(tmp_dir, ':55002').tap { |dir| FileUtils.mkdir_p(dir) } }
     let(:conf_file) { File.join(folder, 'transferd.conf') }
 
+    # Threads that wait for the end of the processes started, by PID
+    let(:waiters) { {} }
+
+    # No process outlives its example: its end would interrupt another example (signal)
+    after do
+      waiters.each do |pid, waiter|
+        ::Process.kill(:KILL, pid) if waiter.alive?
+      rescue Errno::ESRCH
+        # Ended in between
+      ensure
+        waiter.join
+      end
+    end
+
     # @param args [Array<String>] Arguments of the process
     # @return [Integer] PID of a process that stands for a daemon, ended when killed (reaped)
     def spawn_process(*args)
-      ::Process.spawn(RbConfig.ruby, '-e', 'sleep(60)', *args).tap { |pid| ::Process.detach(pid) }
+      ::Process.spawn(RbConfig.ruby, '-e', 'sleep(60)', *args).tap { |pid| waiters[pid] = ::Process.detach(pid) }
     end
 
     # @return [Boolean] `true` if the process runs
@@ -322,6 +336,16 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
     after do
       allow(::Process).to(receive(:wait2).and_call_original)
       agents.each(&:shutdown)
+      # The process that stands for the daemon does not outlive its example: its end, up to 60 seconds later, would interrupt another example (signal).
+      # Killed only if it is still a child that runs: once reaped, its PID may be the one of another process.
+      begin
+        if ::Process.wait(daemon_pid, ::Process::WNOHANG).nil?
+          ::Process.kill(:KILL, daemon_pid)
+          ::Process.wait(daemon_pid)
+        end
+      rescue Errno::ECHILD
+        # Already ended and reaped: by `shutdown`, or by the thread of `Process.detach` (daemon left running)
+      end
     end
 
     it 'starts the daemon with a random API key, sent in each call' do

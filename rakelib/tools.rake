@@ -338,7 +338,7 @@ namespace :tools do
       # 3. Matrix list in the `unit` job of test.yml:  ruby: ["X.Y", ..., "jruby"]
       # The pattern matches the list only when it follows the `unit:` job block
       # (i.e. before the `test:` job block starts).
-      new_content.gsub!(/(^unit:.*?ruby: )\["[\d.]+"(?:, "(?:[\d.]+|jruby)")*\]/m) do
+      new_content.gsub!(/(^  unit:.*?ruby: )\["[\d.]+"(?:, "(?:[\d.]+|jruby)")*\]/m) do
         "#{Regexp.last_match(1)}[#{test_matrix.map { |v| %Q("#{v}") }.join(', ')}]"
       end
 

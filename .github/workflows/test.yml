@@ -84,6 +84,28 @@ jobs:
         run: |
           bundle exec rspec spec/ --tag "~live" --tag "~powershell"
 
+  # Unit tests on Windows, with the Ruby of .ruby-version: paths, drive letters, commands run without a POSIX shell
+  unit-windows:
+    name: unit (windows)
+    runs-on: windows-latest
+    env:
+      BUNDLE_WITHOUT: optional:special
+    steps:
+      # As in the gem: fixtures compared byte for byte keep LF (Git for Windows converts to CRLF by default)
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          bundler-cache: true
+
+      - name: Run unit tests (no server required)
+        run: bundle exec rspec spec/ --tag "~live" --tag "~powershell"
+
   # Compatibility of the public market of plugins with this engine: index and specs of its bundles (rake test:market).
   # Repository variable PUBLIC_MARKET_URL: Git URL of the market; not set: skipped. The IBM market (github.ibm.com) is tested locally before a release.
   market:

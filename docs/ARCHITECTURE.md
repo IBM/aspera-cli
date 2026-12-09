@@ -466,7 +466,7 @@ Mount points:
 
 #### Legitimate residual imperative reads
 
-Plugin-level imperative dispatch and argument reads have been eliminated. The remaining occurrences are infrastructure and are intentional:
+Commands, dispatch and arguments are declarative: plugins declare them with the Command DSL, and the plugin-level imperative reads of the next command word or of an argument have been eliminated. Option values are still read imperatively: plugin code calls `options.get_option` (and `get_option` of the plugin) where it needs the value of an option, and these calls are not covered by this section. The remaining occurrences of imperative dispatch and argument reads are infrastructure and are intentional:
 
 | File | Location | Role |
 | --- | --- | --- |
@@ -771,11 +771,16 @@ Used for creating instances based on configuration:
 
 ### Singleton Pattern
 
-Used for global configuration and state:
+Used for global configuration and state (`include Singleton`; `grep -rl 'include Singleton' lib` lists them all):
 
-- **Installation**: ASCP binary location
-- **Rest::Parameters**: HTTP client settings
-- **Log**: Logging configuration
+- **Installation** (`Ascp::Installation`), **Ascp::DataRepository**: ASCP binary location and data
+- **Rest::Parameters**, **Rest::Pacer**, **Rest::ErrorAnalyzer**: HTTP client settings, pacing, error handlers of product APIs
+- **Log**, **Environment**, **TempFileManager**: logging, local system, temporary files
+- **Secret::Hider**: hiding of secrets in logs and output
+- **Cli::Security**, **Cli::ExtendedValue**: security level, extended values
+- **BundleRegistry**, **Cli::Plugins::Factory**, **Agent::Factory**, **OAuth::Factory**: bundles, plugins, transfer agents, OAuth tokens
+- **Schema::Registry**, **Schema::Validator**: schemas of options and of API objects
+- **Products::Connect**, **Plugins::Preview::FileTypes**: product and file type data
 
 ### Strategy Pattern
 
@@ -870,19 +875,24 @@ StandardError
 │   ├── Aspera::EntityNotFound (resource not found — lib/aspera/assert.rb)
 │   ├── Aspera::EnvironmentError (component of the local system missing — lib/aspera/assert.rb)
 │   ├── Aspera::AuthenticationError (credentials refused — lib/aspera/assert.rb)
+│   ├── Aspera::BundleRegistry::Unavailable (bundle unavailable — lib/aspera/bundle_registry.rb)
 │   ├── Aspera::Secret::Error (secret references and stores — lib/aspera/secret/reference.rb)
 │   │   ├── Aspera::Secret::NotFound (no secret, or several, for the label)
 │   │   └── Aspera::Secret::AuthenticationError (credentials of the store refused)
 │   └── Aspera::Ssh::Error
 ├── Aspera::Cli::Error (CLI base — lib/aspera/cli/error.rb)
 │   ├── BadArgument
+│   │   └── UnknownOptions (long options of the command line that no option source can declare)
 │   ├── MissingArgument
 │   ├── NoSuchElement
 │   ├── BadIdentifier
+│   ├── PollConditionNotMet (condition of option `poll` not met after the last run)
 │   └── SchemaRequest (control flow: `help` given as option or argument value — lib/aspera/cli/error.rb)
 ├── Aspera::Cli::HelpRequest (control flow: --help reached in dispatch)
 ├── Aspera::Rest::CallError (HTTP call errors — lib/aspera/rest/call_error.rb)
 ├── Aspera::Plugins::Server::AsCmd::Error (ascmd errors — lib/aspera/plugins/server/ascmd.rb)
+│   ├── NotFound
+│   └── AccessDenied
 └── Aspera::Transfer::Error (transfer failures — lib/aspera/transfer/error.rb)
 ```
 
@@ -953,18 +963,20 @@ The runner gives each category of error a label and an exit code (`Cli::ExitCode
   - `base_dsl_spec.rb` — `Base` DSL dispatcher
   - `command/registry_spec.rb` — `Command::Registry` validation rules
   - `plugin_registry_spec.rb` — `validate!(plugin_class:)` consistency of every plugin registry (every leaf has an action or a matching `action_*` method, and every action accepts `**`)
-  - `parser_spec.rb`, `option/declarator_spec.rb`, `preset_actions_spec.rb`, `vault_manager_spec.rb`, `runner_spec.rb`, `mcp/tool_spec.rb`, `formatter_spec.rb`, `http_spec.rb`
-  - `transfer_result_spec.rb`, `agent_transfer_status_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`
+  - `parser_spec.rb`, `sync_log_parser_spec.rb`, `option/declarator_spec.rb`, `preset_actions_spec.rb`, `vault_manager_spec.rb`, `runner_spec.rb`, `mcp/tool_spec.rb`, `formatter_spec.rb`, `http_spec.rb`
+  - `transfer_result_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`
   - `secret/store_spec.rb`, `secret/store/factory_spec.rb`, `secret/reference_spec.rb`, `secret/reference_vault_spec.rb` (fake Vault server), `secret/reference_encrypted_file_spec.rb`, `secret/strength_spec.rb`
   - `rest/client_spec.rb`, `secret/hider_spec.rb`, `proxy_auto_config_spec.rb`, `schema_reader_spec.rb`, `string_ext_spec.rb`, `uri_reader_spec.rb`, `temp_file_manager_spec.rb`, `assert_spec.rb`, `environment_spec.rb`, `version_spec.rb`, …
-- Live tests requiring a server, tagged `:live` (e.g. `ascmd_ssh_live_spec.rb`)
+- Specs of a bundle are in `lib/aspera/plugins/<name>/spec/` (see [Plugin bundles](#plugin-bundles)), e.g. `agent_transfer_status_spec.rb` in `node/spec/` and `desktop/spec/`
+- Live tests requiring a server, tagged `:live` (e.g. `lib/aspera/plugins/server/spec/ascmd_ssh_live_spec.rb`)
+- Examples run in random order (`spec/spec_helper.rb`), so that an example that depends on the state left by another one (singletons, class attributes) is detected: `--seed <SEED>` runs the order of a failed run again, and `--bisect` finds the other example. An example that changes a state of the process restores it; the security level is reset after each example.
+- Files are read as UTF-8 explicitly where their content matters: the specs pass without a locale (`LANG` not set).
 
 ### CI/CD Integration
 
 GitHub Actions workflows (`.github/workflows/`):
 
-- Multi-version Ruby testing, and JRuby (matrix in `test.yml`)
-- Code quality checks (RuboCop)
+- `test.yml`: RuboCop (`rubocop lib`); unit tests (`rspec spec/`, no live tests) on a matrix of Ruby versions and JRuby on Linux, and on Windows with the Ruby of `.ruby-version`; compatibility of the public market of plugins (if configured); smoke tests with a transfer server (not for the release workflow)
 - Security scanning (CodeQL)
 - Release, deploy, certificate renewal
 
@@ -972,27 +984,32 @@ GitHub Actions workflows (`.github/workflows/`):
 
 ### Adding a New Plugin
 
-1. Create plugin file in `lib/aspera/cli/plugins/` (or in a plugin lookup folder)
+1. Create a bundle `lib/aspera/plugins/<name>/` with a manifest `plugin.yaml` (`commands: true`) and `commands.rb` defining `Aspera::Plugins::<Name>::Commands` (see [Plugin bundles](#plugin-bundles)); or a single file `<name>.rb` in a plugin lookup folder
 2. Inherit from `Plugins::Base`, and `include` the module `BasicAuth` or `Oauth` for the options and methods of basic or OAuth authentication
 3. Declare options with `option(...)` and commands with `command(...)` / `commands_under` / `crud_commands` at class level
 4. Implement `action_<path>` methods for leaf commands without an inline `action:`
 
-The plugin factory discovers the plugin automatically; `Command::Registry#validate!` checks the tree at first execution.
+The plugin factory discovers the plugin from the manifest or the file name, without registration; `Command::Registry#validate!` checks the tree at first execution.
 
 ### Adding a New Transfer Agent
 
-1. Create agent file in `lib/aspera/agent/`
-2. Inherit from `Agent::Base`
-3. Implement required methods:
+1. Create a bundle `lib/aspera/plugins/<name>/` (e.g. [`direct`](../lib/aspera/plugins/direct/) or [`httpgw`](../lib/aspera/plugins/httpgw/)) with `plugin.yaml` that has `depends: - xfer`, and the file of the agent (e.g. `agent.rb`)
+2. Declare the agent in the manifest, under `extensions: agent:`: `name` (value of `--transfer`), `short` (one letter, unique), `file`, `class`, `options_schema` (schema of the agent parameters, e.g. `schemas/agent_options.yaml`); see [Extension points, mounts and services](#extension-points-mounts-and-services)
+3. Inherit the class from `Aspera::Agent::Base` (`lib/aspera/agent/base.rb`) and implement the required methods (`Aspera.require_method!`):
    - `start_transfer`
    - `wait_for_transfers_completion`
-   - optionally `self.transfer_status` (async support) and `shutdown`
-4. Register in `Agent::Factory`
+4. Optionally:
+   - `shutdown`, `last_job_id`, `async_params`, `in_process?`, `local_destination?`
+   - class methods `transfer_status` and `transfer_cancel` (re-query or stop a transfer started asynchronously)
+   - class methods `required_security_level(options)` (`:medium` for an agent that runs on the local host, so that it is refused at level `high`) and `transfer_spec_url(options)` (server that receives the transfer spec, checked by `Cli::Security#check_agent_url`)
+
+The constructor receives the base options of `Agent::Base#initialize` (`progress`, `config_dir`, `check_ignore_cb`, `trusted_certs`, `preset_lookup`, `url_provider`) plus the parameters of the schema.
+`Agent::Factory` finds the agent from the manifest, nothing is registered in code; the option `transfer` accepts the new agent, and the schema of its parameters is added to the schema of that option.
 
 ### Adding a New Output Format
 
 1. Add the format to `DISPLAY_FORMATS` in [`formatter.rb`](../lib/aspera/cli/formatter.rb) (allowed values of option `format`)
-2. Implement the format-specific rendering in `Formatter#display_results`
+2. Implement the rendering: `Formatter#display_results` calls `format(formatter)` of the [`Result`](../lib/aspera/cli/result.rb) subclass (`SingleObject`, `ObjectList`, `ValueList`, `Text`, ...), which handles the formats it supports, using `Formatter#display_table` for `table` and `csv`
 
 ## Plugin bundles
 

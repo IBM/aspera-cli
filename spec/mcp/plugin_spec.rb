@@ -78,6 +78,27 @@ RSpec.describe(Aspera::Cli::Plugins::Mcp) do
     end
   end
 
+  let(:extended) { Aspera::Cli::ExtendedValue.instance }
+  let(:security) { Aspera::Cli::Security.instance }
+
+  # `action_server` changes the state of the process, also when it then refuses its options:
+  # extended value handlers disabled, security level locked, folder and vault of the server given to the tool
+  around do |example|
+    saved = extended.instance_variable_get(:@handlers).dup
+    example.run
+  ensure
+    extended.instance_variable_set(:@handlers, saved)
+    extended.send(:update_regex)
+    security.reset
+  end
+
+  after do
+    Aspera::Cli::Mcp::Tool.main_folder = nil
+    Aspera::Cli::Mcp::Tool.config_file = nil
+    Aspera::Cli::Mcp::Tool.vault = nil
+    Aspera::Cli::Mcp::Tool.vault_password = nil
+  end
+
   # -------------------------------------------------------------------------
   # start_http_transport
   # -------------------------------------------------------------------------
@@ -215,27 +236,8 @@ RSpec.describe(Aspera::Cli::Plugins::Mcp) do
   # action_server: security level
   # -------------------------------------------------------------------------
   describe '#action_server security level' do
-    let(:extended) { Aspera::Cli::ExtendedValue.instance }
-    let(:security) { Aspera::Cli::Security.instance }
-
-    around do |example|
-      saved = extended.instance_variable_get(:@handlers).dup
-      example.run
-    ensure
-      extended.instance_variable_set(:@handlers, saved)
-      extended.send(:update_regex)
-      security.reset
-    end
-
     before do
       allow(plugin).to(receive(:start_mcp_server))
-    end
-
-    after do
-      Aspera::Cli::Mcp::Tool.main_folder = nil
-      Aspera::Cli::Mcp::Tool.config_file = nil
-      Aspera::Cli::Mcp::Tool.vault = nil
-      Aspera::Cli::Mcp::Tool.vault_password = nil
     end
 
     it 'gives the main folder and the configuration file of the server to the tool' do

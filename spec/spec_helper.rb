@@ -26,6 +26,17 @@ RSpec.configure do |config|
   config.include(TerminalHelpers)
   config.example_status_persistence_file_path = '.rspec_status'
   config.expect_with(:rspec) { |c| c.syntax = :expect }
+  # Random order: an example that depends on the state left by another one fails sooner or later.
+  # The seed is displayed: `--seed <SEED>` runs the same order again (then `--bisect` finds the other example), `--order defined` the order of the files.
+  config.order = :random
+  Kernel.srand(config.seed)
+  # States of the process (singletons): an example that changes one does not leave it to the next one
+  config.after do
+    # Security level set or locked
+    Aspera::Cli::Security.instance.reset if defined?(Aspera::Cli::Security)
+    # Secret values and keys declared, and option `log_secrets`: else a value that is a secret in one example (e.g. `x`) is hidden in the results of another one
+    Aspera::Secret::Hider.instance.send(:initialize) if defined?(Aspera::Secret::Hider)
+  end
   # Specs create parsers with program name `test`: env vars `TEST_*` (e.g. `TEST_INTERACTIVE` of the integration tests) would be taken as options
   config.around do |example|
     saved = ENV.to_h.select { |name, _| name.start_with?('TEST_') }

@@ -96,7 +96,7 @@ module PluginApiSpec
     return location if location&.first&.start_with?(LIB)
     namespace, _, constant = name.rpartition('::')
     file, = Object.const_source_location(namespace)
-    line = File.readlines(file, chomp: true).index { |text| text.match?(/\A\s*#{constant}\s*=/) }
+    line = File.readlines(file, chomp: true, encoding: 'UTF-8').index { |text| text.match?(/\A\s*#{constant}\s*=/) }
     line && [file, line + 1]
   end
 
@@ -150,7 +150,7 @@ module PluginApiSpec
   def documentation(name, element)
     file, line = element[:location]
     return if file.nil? || !file.start_with?(LIB)
-    lines = File.readlines(file, chomp: true)
+    lines = File.readlines(file, chomp: true, encoding: 'UTF-8')
     defined_by_code = element[:kind].eql?('method') && !lines[line - 1].match?(/\bdef\s|\battr_(reader|accessor|writer)[\s(]+:/)
     range = defined_by_code ? directive(lines, name[METHOD, :name]) : comment_above(lines, line)
     range.nil? ? [file, line, line - 1] : [file, *range]
@@ -159,7 +159,7 @@ module PluginApiSpec
   # @return [Array<Array(String, Integer)>] File and line of each tag `@api public` in the code of the gem
   def tags
     Dir.glob(File.join(LIB, '**', '*.rb')).sort.flat_map do |file|
-      File.readlines(file, chomp: true).each_with_index.filter_map { |line, index| [file, index + 1] if line.match?(TAG) }
+      File.readlines(file, chomp: true, encoding: 'UTF-8').each_with_index.filter_map { |line, index| [file, index + 1] if line.match?(TAG) }
     end
   end
 end
@@ -224,7 +224,7 @@ module Aspera
       end
       untagged = documentations.filter_map do |name, (file, first, last)|
         next if file.nil?
-        name unless File.readlines(file, chomp: true)[(first - 1)..(last - 1)].to_a.any? { |line| line.match?(PluginApiSpec::TAG) }
+        name unless File.readlines(file, chomp: true, encoding: 'UTF-8')[(first - 1)..(last - 1)].to_a.any? { |line| line.match?(PluginApiSpec::TAG) }
       end
       expect(untagged).to(be_empty, "Elements without the tag @api public in their documentation: #{untagged.join(', ')}")
       ranges = documentations.filter_map { |_name, documentation| documentation }

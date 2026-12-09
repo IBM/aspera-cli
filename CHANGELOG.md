@@ -32,7 +32,7 @@ Released: [Place date of release here]
 * Manifest of a plugin bundle: new fields `version`, `engine`, `description`, `families`, `keywords`, `replaces` (former names), and an entry of `depends` may name another market (`<MARKET>/<NAME>`) or require a version (`{name:, version:}`, not of a built-in plugin: it has no version, the plugin API is required with `engine`).
 * Gems of plugins (field `gems` of a manifest): folder `gems/<RUBY_ABI>` of the configuration folder (e.g. `~/.aspera/ascli/gems/3.4.0`) is added to the gem path at start (security level `low`, not with Bundler), also with the portable packages and the container. A missing gem gives the command that installs it there with the Ruby that runs `ascli` (e.g. `<RUBY> <BINDIR>/gem install --install-dir <FOLDER> <GEM>`): it gave `gem install <GEM>`, which installs for another Ruby with the portable packages. The folder is not used if another user can write it (as the plugin folders).
 * Installation of the Transfer SDK (`transferd install`): the entries of the archive are checked (no absolute path, no `..`, no device), and its hard links are skipped (they were written as empty files).
-* Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests; the Ruby of the Linux packages is built from a source verified with its SHA-256.
+* Project: gem `mime-types` is no longer a dependency (unused); a release requires RuboCop and the unit tests, which also run on Windows and in random order; the Ruby of the Linux packages is built from a source verified with its SHA-256.
 
 ### Issues Fixed
 

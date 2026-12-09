@@ -27,8 +27,10 @@ RSpec.describe(Aspera::Secret::Strength) do
       (weak_secrets + word_secrets).each { |secret| expect(described_class.estimate_bits(secret)).to(be < 80, secret) }
     end
 
+    # Far above the default minimum, not above 128 bits: the estimate takes runs of lowercase letters as words,
+    # about 1 base64 secret in 10000 is estimated below 128 bits (lowest of 2 million: 107 bits), none in hexadecimal
     it 'is high for random secrets of 32 bytes' do
-      random_secrets.each { |secret| expect(described_class.estimate_bits(secret)).to(be > 128, secret) }
+      random_secrets.each { |secret| expect(described_class.estimate_bits(secret)).to(be > described_class::DEFAULT_MIN_BITS + 16, secret) }
     end
 
     it 'is 0 for an empty secret' do
