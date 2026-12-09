@@ -28,14 +28,10 @@ SKILL_HEADER = {
 # Folder in env var GFM2PDF_HOME: required by the doc tasks that use it, not by the other tasks (tests, packages)
 GFM2PDF_HOME = ENV.fetch('GFM2PDF_HOME', nil)
 # Toolchain with themes and options of documents in a comment `<!-- gfm2pdf`
-GFM2PDF_VERSION_REQUIRED = '>= 2.0.0.pre, < 3'
-# Theme of the PDF manual: a name, searched in the theme path of the toolchain (also used by other projects)
-PDF_THEME_NAME = Paths::PDF_THEME.basename.to_s
-if GFM2PDF_HOME
-  # Also loads Gfm2Pdf::Drawio
-  require File.join(GFM2PDF_HOME, 'lib', 'gfm2pdf')
-  Gfm2Pdf.theme_path = [Paths::PDF_THEME.dirname]
-end
+# 1.1: `lib/gfm2pdf` (`lib/pandoc` and `lib/drawio` of 1.0 deprecated), a theme is a folder
+GFM2PDF_VERSION_REQUIRED = '>= 1.1.0.pre, < 2'
+# Also loads Gfm2Pdf::Drawio
+require File.join(GFM2PDF_HOME, 'lib', 'gfm2pdf') if GFM2PDF_HOME
 
 # @return [Module] Gfm2Pdf, once checked: env var GFM2PDF_HOME set, version of the toolchain
 def gfm2pdf
@@ -78,9 +74,9 @@ end
 # @param extra [Array] Additional dependencies, e.g. images
 def pdf_rule(pdf, md = nil, extra: [])
   md = Pathname(md || pdf.sub(/\.pdf$/, '.md'))
-  toolchain = GFM2PDF_HOME ? Gfm2Pdf.dependencies(PDF_THEME_NAME) + [Gfm2Pdf.options_file(md)].select(&:exist?) : []
+  toolchain = GFM2PDF_HOME ? Gfm2Pdf.dependencies(Paths::PDF_THEME) + [Gfm2Pdf.options_file(md)].select(&:exist?) : []
   file(pdf => [md] + toolchain + extra) do
-    gfm2pdf.markdown_to_pdf(md: md, pdf: pdf, theme: PDF_THEME_NAME)
+    gfm2pdf.markdown_to_pdf(md: md, pdf: pdf, theme: Paths::PDF_THEME)
   end
 end
 
@@ -103,6 +99,10 @@ namespace :doc do
   rule '.pdf' => '.md' do |t|
     pdf_rule(t.name, t.source)
   end
+
+  # Images of the diagrams: exported by task `diagrams`, not built from a Markdown file by the rule above
+  # (`docs/architecture.pdf` would be built from `docs/ARCHITECTURE.md` on a file system that ignores case)
+  DIAGRAM_IMAGES.values.flatten.each { |image| file(image) }
 
   pdf_rule(Paths::PDF_MANUAL, Paths::MD_MANUAL, extra: [Paths::PDF_PREFACE, Paths::MASCOT_SVG] + DIAGRAM_IMAGES.values.flatten.select { |i| i.extname.eql?('.pdf') })
 

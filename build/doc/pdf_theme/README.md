@@ -4,10 +4,8 @@ Theme of [gfm2pdf-toolchain](https://github.com/laurent-martin/gfm2pdf-toolchain
 `aspera-cli` and of other IBM Aspera projects: images at the top and bottom of the cover and last pages, and fonts
 IBM Plex Sans and IBM Plex Mono.
 
-A project selects it by name with the env var or `make` variable `GFM2PDF_THEME`, and the folder that contains it with
-`GFM2PDF_THEME_PATH` (gfm2pdf-toolchain 2.x), e.g.:
+A project selects it with the env var or `make` variable `GFM2PDF_THEME`: the path of its folder, e.g.:
 
 ```shell
-export GFM2PDF_THEME_PATH=$ASPERA_CLI_HOME/build/doc
-export GFM2PDF_THEME=pdf_theme
+export GFM2PDF_THEME=$ASPERA_CLI_HOME/build/doc/pdf_theme
 ```

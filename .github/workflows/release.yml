@@ -31,7 +31,7 @@ jobs:
     env:
       BUNDLE_WITHOUT: optional:development:special
       # Tools of the PDF manual
-      GFM2PDF_VERSION: "2.0.0"
+      GFM2PDF_VERSION: "1.1.0"
       PANDOC_VERSION: "3.12.1"
     permissions:
       contents: write
