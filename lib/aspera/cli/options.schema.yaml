@@ -31,6 +31,8 @@ components:
           default: default
         secrets:
           type: boolean
+          # The logs are the ones of the operator: secrets in clear in the logs of the server are refused at levels medium and high (as option `log_secrets`)
+          x-security: low
           description: Show passwords and secrets in logs.
           default: false
     UiOptions:

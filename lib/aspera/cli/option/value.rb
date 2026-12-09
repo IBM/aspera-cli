@@ -29,6 +29,8 @@ module Aspera
         attr_reader :option
         # [Array<Class>, nil] List of allowed types, `nil` for no validation
         attr_reader :types
+        # [#call, nil] Called with the new value each time the value is set
+        attr_reader :on_set
         # [Symbol] How values are converted: :flag, :boolean, :integer, :float, :enum, :enum_list, :string_list, :other
         attr_reader :kind
         # [Symbol, nil] `Option::Source` of current value, `nil` if never set

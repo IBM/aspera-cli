@@ -250,10 +250,8 @@ module Aspera
             }.merge(INFO_STATIC)
           end
 
-          private
-
           # The transferd agent is resolved when needed, so that the bundle `node` does not depend on the bundle `transferd`.
-          # Resolved once, then reused.
+          # Resolved once, then reused. Also used by the instances.
           # @param refresh [Boolean] true to resolve again (when an emulator starts), so that an unavailable bundle is always detected then
           # @return [Class] class of the agent `transferd`
           # @raise [BundleRegistry::Unavailable] if the bundle `transferd` is unavailable
@@ -261,6 +259,8 @@ module Aspera
             @transferd_agent_class = nil if refresh
             @transferd_agent_class ||= Aspera::Agent::Factory.instance.agent_class(:transferd)
           end
+
+          private
 
           # Extract the current rates from an ascp management message
           # @param message [String] ascp management message of event `RATE_MODIFICATION` (JSON)
@@ -298,7 +298,7 @@ module Aspera
           # paths of browse and local paths of transfers are relative to it
           @docroot = File.realpath(docroot || Dir.pwd)
           # the daemon is stopped at exit by the agent
-          agent_class = self.class.send(:transferd_agent_class, refresh: true)
+          agent_class = self.class.transferd_agent_class(refresh: true)
           @transfer_client =
             if transfer_client.nil?
               Aspera::Agent::Factory.instance.create(:transferd, {}).client
@@ -324,7 +324,7 @@ module Aspera
           response = @transfer_client.instance_info
           Log.dump(:get_info_response, response.to_h, level: :trace2)
           Aspera.assert(response.error.nil? || response.error.description.empty?, type: RuntimeError) { response.error.description }
-          self.class.info_to_node(response.info || self.class.send(:transferd_agent_class).empty_message(:instance_info), node_id: @node_id, cluster_id: @cluster_id, docroot: @docroot, transfer_user: @transfer_user)
+          self.class.info_to_node(response.info || self.class.transferd_agent_class.empty_message(:instance_info), node_id: @node_id, cluster_id: @cluster_id, docroot: @docroot, transfer_user: @transfer_user)
         end
 
         # List a folder of the docroot

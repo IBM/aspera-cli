@@ -3022,6 +3022,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `ui`, key `command` | Command executed to open a URL |
 | Options `sdk_url` and `locations_url` | The SDK, including `ascp`, is downloaded from this location, then executed |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
+| Option `log`, key `secrets` (and `log_secrets`) | Secrets in clear in the logs of the process, that are the ones of the operator (for example, the logs of the MCP server) |
 | Option `home` | Configuration folder: its presets, and its folder `plugins` (Ruby code) are used |
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
 | Commands that change the configuration: `config preset set`, `delete`, `unset`, `initialize`, `update`, `ask`, `secure`, `config wizard`, `config initdemo`, `config vault create`, `delete`, `import`, `password` | The presets and the vault are the ones of the operator: changed by a client, a secret of the server could be sent to a host of the client |
@@ -4618,6 +4619,7 @@ To increase debug level, use option `log_level` (for example, using command line
 
 By default, passwords and secrets are redacted from logs.
 Set option `log_secrets` to `yes` to include secrets in logs.
+This is available at [Security Level](#security-level) `low` only: the logs are the ones of the operator, for example those of `mcp server`.
 
 #### `log_format`
 
@@ -12811,6 +12813,10 @@ With both transports:
   Features that execute code, such as option `notify_template` or command `config plugins create`, plugins, and writing to a file chosen by the client (option `out.file`), are refused, see [Security Level](#security-level).
   A transfer agent that runs on the system of the server, such as `direct` (the default), is refused: a transfer uses a remote agent, for example agent `node` (`--transfer=node`), which sends and receives the files on the node.
   Other files written on the system that runs the server (for example by `config download`) go only in `writable_paths`, none by default.
+- The options of a command apply to this command only: the settings of the server process that they change (for example `log.level`, `log.format`, `http`, `ui`, `temp`, `parser`, `out.colors`) are set back when the command ends, also if it fails, so a command does not change the next ones, also those of other clients.
+  The values of the server (given when starting it, or by its presets) are kept.
+  The server runs one command at a time: the commands of the other clients wait for the end of the current one, also while it waits for the user to enter a secret (`@secret:`).
+  Option `log_secrets` (and `log.secrets`) is available at level `low` only: a client cannot write the secrets in clear in the logs of the server.
 
 To use another level, set option `security` when starting the server, for example:
 

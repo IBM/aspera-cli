@@ -691,15 +691,17 @@ module Aspera
       let(:basic_sim) { "Basic #{["sim:#{password}"].pack('m0')}" }
       let(:fake_simulator) { FakeSimulator.new }
 
+      # The thread of the server does not outlive its example
       after do
         @server&.shutdown
+        @server_thread&.join
       end
 
       # Start a server on a free port
       def start_server(config = {}, simulator: fake_simulator)
         @server = WEBrick::HTTPServer.new(BindAddress: '127.0.0.1', Port: 0, Logger: WEBrick::Log.new([]), AccessLog: [])
         @server.mount('/', described_class, config, simulator)
-        Thread.new { @server.start }
+        @server_thread = Thread.new { @server.start }
       end
 
       # A body is sent as JSON, unless `Content-Type` is in `headers`

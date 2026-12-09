@@ -61,7 +61,7 @@ jobs:
           bundler-cache: true
 
       - name: Run RuboCop
-        run: bundle exec rubocop lib
+        run: bundle exec rubocop
 
   unit:
     runs-on: ubuntu-latest

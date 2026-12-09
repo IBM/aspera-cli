@@ -10,6 +10,7 @@ require_relative '../../cli/plugins/basic_auth'
 require_relative '../../cli/hints'
 require_relative '../xfer/sync_actions'
 require_relative '../../cli/special_values'
+require_relative '../../cli/process_settings'
 require_relative '../../transfer/spec'
 require_relative '../../nagios'
 require_relative '../../hash_ext'
@@ -91,6 +92,9 @@ module Aspera
         option :node_api,         description: 'Gen4: use of the Node API', schema: API_OPTIONS, on_set: Api.method(:api_options=)
         option :root_id,          description: 'Gen4: File id of top folder when using access key (override AK root id)'
         option :dynamic_key,      description: 'Private key PEM to use for dynamic key auth', on_set: Api.method(:use_dynamic_key=)
+        # State of the class `Api` that options `node_api` and `dynamic_key` set: a command of the MCP server does not keep it for the next ones
+        Cli::ProcessSettings.add('Node::Api.api_options', read: -> { Api.api_options.dup }, write: ->(value) { Api.api_options = value })
+        Cli::ProcessSettings.add('Node::Api.dynamic_key', read: -> { Api.dynamic_key }, write: ->(value) { Api.dynamic_key = value })
 
         # @param wizard  [Wizard] The wizard object
         # @param app_url [String] Tested URL

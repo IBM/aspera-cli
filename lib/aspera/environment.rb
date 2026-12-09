@@ -263,8 +263,8 @@ module Aspera
         I18N_VARS.each { |var| ENV[var] = 'C' }
       end
 
-      # Override detection of Unicode support: `true` or `false`, or `nil` for auto-detection
-      attr_writer :unicode
+      # @return [Boolean, nil] Override of the detection of Unicode support: `true` or `false`, or `nil` for auto-detection
+      attr_accessor :unicode
 
       # @return [Boolean] true if we can display Unicode characters on stdout
       def terminal_supports_unicode?

@@ -108,7 +108,8 @@ module Aspera
 
         class << self
           attr_reader :api_options
-          attr_reader :use_dynamic_key
+          # @return [OpenSSL::PKey, nil] Private key of the dynamic key authentication (option `dynamic_key`), `nil`: none
+          attr_accessor :dynamic_key
 
           # @param options_hash [Hash] Value of option `node_api`: keys and values checked by its schema (`NodeApiOptions`)
           def api_options=(options_hash)
@@ -133,7 +134,7 @@ module Aspera
           # @param pem_content [String] PEM encoded private key
           def use_dynamic_key=(pem_content)
             Aspera.assert_type(pem_content, String)
-            @dynamic_key = OpenSSL::PKey.read(pem_content)
+            self.dynamic_key = OpenSSL::PKey.read(pem_content)
           end
 
           # Adds fields `public_keys` in provided Hash, if dynamic key is set.

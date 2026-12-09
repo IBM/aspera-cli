@@ -1,0 +1,55 @@
+# Generated documentation is committed (manual, plugin API, agent skill): it must be the one generated from its sources
+# Same as: rake --build-all doc:md doc:plugin_api doc:skill, then no change in the working tree
+name: Generated Documentation
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/**"
+      - "lib/**"
+      - "bin/**"
+      - "build/lib/**"
+      - "rakelib/**"
+      - "tests/tests.yml"
+      - "llms.txt"
+      - "Gemfile"
+      - "**/*.gemspec"
+      - ".github/workflows/doc.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "lib/**"
+      - "bin/**"
+      - "build/lib/**"
+      - "rakelib/**"
+      - "tests/tests.yml"
+      - "llms.txt"
+      - "Gemfile"
+      - "**/*.gemspec"
+      - ".github/workflows/doc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  doc:
+    name: Generated files up to date
+    runs-on: ubuntu-latest
+    env:
+      BUNDLE_WITHOUT: optional:special
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          bundler-cache: true
+
+      # All files are built again: after a checkout, the dates of the files do not tell which one is out of date
+      - name: Generate the documentation
+        run: bundle exec rake --build-all doc:md doc:plugin_api doc:skill
+
+      - name: Check that the committed files are the generated ones
+        run: git diff --exit-code

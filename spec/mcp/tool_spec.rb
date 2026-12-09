@@ -47,6 +47,8 @@ end
 
 require_relative '../../lib/aspera/cli/mcp/tool'
 require_relative '../../lib/aspera/cli/result'
+require_relative '../../lib/aspera/cli/process_settings'
+require_relative '../process_settings_rows'
 require 'securerandom'
 require 'tmpdir'
 require 'uri'
@@ -63,6 +65,11 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
   end
 
   let(:context_stub) { instance_double(Aspera::Cli::Context, formatter: formatter_stub) }
+
+  # @return [Boolean] `true` if another thread can execute a command: the lock of the commands is free. The thread of the main one would not tell: the lock is reentrant
+  def lock_free?
+    !Thread.new { described_class.execute(%w[config echo x]) }.join(5).nil?
+  end
 
   # Helper: stub Runner so Mcp::Tool.call never spawns a real CLI execution.
   # @param result [Aspera::Cli::Result] the result to return from run_with_result
@@ -422,6 +429,8 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
       Aspera::Secret::Hider.instance.add_secret_values(secret)
       resp = call_with_result(Aspera::Cli::Result::Text.new("Bearer #{secret}"))
       expect(resp.content).to(eq([{type: 'text', text: 'Bearer 🔑'}]))
+    ensure
+      Aspera::Environment.unicode = nil
     end
   end
 
@@ -517,6 +526,241 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
       resp = described_class.call(args: %w[config echo @secret:pw], server_context: context_class.new(client_capabilities: {elicitation: {}}))
       expect(resp.error?).to(be(true))
       expect(resp.content.first[:text]).to(include('requires an MCP client supporting URL mode elicitation'))
+    end
+
+    it 'frees the lock of the commands when the command needs a secret not requested yet (throw)' do
+      first = described_class.call(args: %w[config echo @secret:pw], server_context: context_class.new(client_capabilities: capabilities))
+      expect(first).to(be_a(MCP::Server::InputRequiredResult))
+      expect(lock_free?).to(be(true))
+    end
+
+    it 'does not keep the other commands waiting for the page of the secret: it is not served by a command' do
+      first = described_class.call(args: %w[config echo @secret:pw], server_context: context_class.new(client_capabilities: capabilities))
+      request_id = first.input_requests.keys.first
+      retry_context = context_class.new(client_capabilities: capabilities, request_state: first.request_state, input_responses: {request_id => {action: 'accept'}})
+      # The second round of the command waits for the user, holding the lock; the progress is reported to the client while waiting
+      retry_context.define_singleton_method(:report_progress) { |*, **| nil }
+      round = Thread.new { described_class.call(args: %w[config echo @secret:pw], server_context: retry_context) }
+      Thread.pass until round.status.eql?('sleep')
+      # Another command waits meanwhile
+      other = Thread.new { described_class.execute(%w[config echo x]) }
+      expect(other.join(0.3)).to(be_nil)
+      page = Thread.new do
+        page_request = Struct.new(:request_method, :path, :body).new('POST', "/secret/#{request_id}", URI.encode_www_form(secret: SecureRandom.alphanumeric(12), decision: 'submit'))
+        web_secret.handle(page_request, Struct.new(:status, :body) { def []=(*); end }.new)
+      end
+      expect(page.join(5)).not_to(be_nil)
+      expect(round.join(10)).not_to(be_nil)
+      expect(round.value.error?).to(be(false), round.value.content.first[:text])
+      expect(other.join(5)).not_to(be_nil)
+    ensure
+      [round, other].each { |thread| thread&.kill }
+    end
+  end
+
+  # -----------------------------------------------------------------------
+  # Settings of the process: the options of a call apply to this call only
+  # -----------------------------------------------------------------------
+  describe 'settings of the process' do
+    let(:settings) { Aspera::Cli::ProcessSettings }
+    let(:hider) { Aspera::Secret::Hider.instance }
+
+    # Commands run with a real runner, in a temporary home, without configuration file; the settings changed by the example are set back
+    around do |example|
+      Dir.mktmpdir do |home|
+        saved = settings.capture
+        described_class.main_folder = home
+        described_class.config_file = nil
+        begin
+          example.run
+        ensure
+          settings.restore(saved)
+          described_class.main_folder = nil
+          described_class.config_file = nil
+        end
+      end
+    end
+
+    # @param level [Symbol] Security level of the server
+    def server_at(level)
+      Aspera::Cli::Security.instance.reset
+      Aspera::Cli::Security.instance.lock('spec', default: level) unless level.eql?(:low)
+    end
+
+    %i[low high].each do |level|
+      describe "at security level #{level}" do
+        before { server_at(level) }
+
+        ProcessSettingsRows.rows.each_index do |index|
+          it "leaves the settings of the process as they were after a call with option #{ProcessSettingsRows.rows[index].option} (#{index})" do
+            before = settings.capture
+            resp = described_class.call(args: ProcessSettingsRows.argv(ProcessSettingsRows.rows[index]))
+            # Also when the option is refused (level high, option of level low)
+            expect(resp.error?).to(be(false), resp.content.first[:text]) if level.eql?(:low)
+            expect(settings.capture).to(eq(before))
+          end
+        end
+      end
+    end
+
+    it 'does not refuse the options at level low, which change the settings during the call' do
+      server_at(:low)
+      resp = described_class.call(args: %w[config echo x --http.retry_max=7 --log.secrets=yes])
+      expect(resp.error?).to(be(false), resp.content.first[:text])
+    end
+
+    it 'leaves the settings of the process as they were after a call that fails' do
+      before = settings.capture
+      level = (Aspera::Log::LEVELS - [Aspera::Log.instance.level]).last
+      resp = described_class.call(args: ['config', 'test', 'throw', 'StandardError', 'failure of the spec', "--log-level=#{level}", '--http.retry_max=7', '--ui.hidden_silent=yes'])
+      expect(resp.error?).to(be(true))
+      expect(resp.content.first[:text]).to(include('failure of the spec'))
+      expect(settings.capture).to(eq(before))
+    end
+
+    it 'keeps the secret values declared by a call, hidden in the next ones' do
+      secret = SecureRandom.hex(12)
+      expect(described_class.call(args: ['config', 'echo', 'x', "--secret=#{secret}"]).error?).to(be(false))
+      resp = described_class.call(args: ['config', 'echo', "value #{secret} shown"])
+      expect(resp.error?).to(be(false))
+      expect(resp.content.first[:text]).not_to(include(secret))
+      expect(hider.hide_secrets_in_string("log #{secret}")).not_to(include(secret))
+    end
+
+    log_secrets_options = ['--log-secrets=yes', '--log-secrets=no', '--log.secrets=yes'].freeze
+    %i[medium high].each do |level|
+      it "refuses options log_secrets and log.secrets at level #{level}" do
+        server_at(level)
+        log_secrets_options.each do |option|
+          resp = described_class.call(args: ['config', 'echo', 'x', option])
+          expect(resp.error?).to(be(true))
+          expect(resp.content.first[:text]).to(match(/option log.secrets?: disabled by security level #{level}/))
+        end
+        expect(hider.log_secrets).to(be(false))
+      end
+    end
+
+    it 'accepts options log_secrets and log.secrets at level low, for the call only' do
+      server_at(:low)
+      log_secrets_options.reject { |option| option.end_with?('=no') }.each do |option|
+        resp = described_class.call(args: ['config', 'echo', 'x', option])
+        expect(resp.error?).to(be(false), resp.content.first[:text])
+        expect(hider.log_secrets).to(be(false))
+      end
+    end
+
+    it 'keeps the value of the server for option log_secrets: it is not refused, nor changed by a call' do
+      server_at(:high)
+      # Set by the operator when starting the server
+      hider.log_secrets = true
+      resp = described_class.call(args: %w[config echo x])
+      expect(resp.error?).to(be(false), resp.content.first[:text])
+      expect(hider.log_secrets).to(be(true))
+    end
+  end
+
+  # -----------------------------------------------------------------------
+  # Commands run one at a time: the settings of the process are shared
+  # -----------------------------------------------------------------------
+  describe 'commands run one at a time' do
+    let(:settings) { Aspera::Cli::ProcessSettings }
+    let(:response) { MCP::Tool::Response.new([{type: 'text', text: ''}]) }
+
+    around do |example|
+      Dir.mktmpdir do |home|
+        saved = settings.capture
+        described_class.main_folder = home
+        described_class.config_file = nil
+        Aspera::Cli::Security.instance.reset
+        begin
+          example.run
+        ensure
+          settings.restore(saved)
+          described_class.main_folder = nil
+          described_class.config_file = nil
+        end
+      end
+    end
+
+    it 'never runs two commands at the same time' do
+      mutex = Mutex.new
+      running = 0
+      most = 0
+      allow(described_class).to(receive(:run_command)) do
+        mutex.synchronize do
+          running += 1
+          most = [most, running].max
+        end
+        sleep(0.05)
+        mutex.synchronize { running -= 1 }
+        response
+      end
+      Array.new(5) { Thread.new { described_class.execute(%w[config echo x]) } }.each { |thread| expect(thread.join(10)).not_to(be_nil) }
+      expect(most).to(eq(1))
+      expect(running).to(eq(0))
+    end
+
+    it 'leaves the settings of the server when a command starts while another one, that changed a setting, runs' do
+      server_retry_max = Aspera::Rest::Parameters.instance.retry_max
+      before = settings.capture
+      changed = Queue.new
+      started = Queue.new
+      first = nil
+      allow(described_class).to(receive(:run_command).and_wrap_original) do |original, args|
+        result = original.call(args)
+        if args.include?('--http.retry_max=5')
+          # The setting is changed: the second command starts, and has time to read the settings
+          changed.push(true)
+          started.pop(timeout: 5)
+          sleep(0.2)
+        else
+          # Ends after the first one
+          first.join(5)
+        end
+        result
+      end
+      first = Thread.new { described_class.call(args: %w[config echo x --http.retry_max=5]) }
+      expect(changed.pop(timeout: 5)).to(be(true))
+      second = Thread.new do
+        started.push(true)
+        described_class.call(args: %w[config echo x])
+      end
+      [first, second].each { |thread| expect(thread.join(10)).not_to(be_nil) }
+      expect(first.value.error?).to(be(false), first.value.content.first[:text])
+      expect(second.value.error?).to(be(false), second.value.content.first[:text])
+      expect(Aspera::Rest::Parameters.instance.retry_max).to(eq(server_retry_max))
+      expect(settings.capture).to(eq(before))
+    end
+
+    it 'frees the lock after a command that fails' do
+      resp = described_class.call(args: %w[config test throw StandardError failure])
+      expect(resp.error?).to(be(true))
+      expect(lock_free?).to(be(true))
+    end
+
+    it 'frees the lock after an exception that is not handled by the command' do
+      failure = Class.new(Exception)
+      allow(described_class).to(receive(:run_command).and_raise(failure))
+      expect { described_class.execute(%w[config echo x]) }.to(raise_error(failure))
+      allow(described_class).to(receive(:run_command).and_call_original)
+      expect(lock_free?).to(be(true))
+    end
+
+    it 'frees the lock after a throw out of the command' do
+      allow(described_class).to(receive(:run_command)) { throw(Aspera::Cli::Mcp::Secrets::THROW_TAG, 'pw') }
+      expect(catch(Aspera::Cli::Mcp::Secrets::THROW_TAG) { described_class.execute(%w[config echo x]) }).to(eq('pw'))
+      allow(described_class).to(receive(:run_command).and_call_original)
+      expect(lock_free?).to(be(true))
+    end
+
+    it 'does not wait for itself: a command executed by a command of the same thread' do
+      calls = 0
+      allow(described_class).to(receive(:run_command)) do |args|
+        calls += 1
+        calls.eql?(1) ? described_class.execute(args) : response
+      end
+      expect(Thread.new { described_class.execute(%w[config echo x]) }.join(5)).not_to(be_nil)
+      expect(calls).to(eq(2))
     end
   end
 end

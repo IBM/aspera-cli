@@ -375,16 +375,16 @@ module Aspera
         end
 
         it 'returns unknown when no transfer has been started' do
-          agent = double('Plugins::Httpgw::Agent instance')
-          allow(agent).to(receive(:instance_variable_get).with(:@transfer_thread).and_return(nil))
+          agent = Aspera::Plugins::Httpgw::Agent.allocate
+          agent.instance_variable_set(:@transfer_thread, nil)
           result = Aspera::Plugins::Httpgw::Agent.transfer_status('job-1', {'_agent_ref' => agent})
           expect(result['status']).to(eq('unknown'))
         end
 
         it 'returns running when the transfer thread is alive' do
           live_thread = Thread.new { sleep(60) }
-          agent = double('Plugins::Httpgw::Agent instance')
-          allow(agent).to(receive(:instance_variable_get).with(:@transfer_thread).and_return(live_thread))
+          agent = Aspera::Plugins::Httpgw::Agent.allocate
+          agent.instance_variable_set(:@transfer_thread, live_thread)
           result = Aspera::Plugins::Httpgw::Agent.transfer_status('job-2', {'_agent_ref' => agent})
           expect(result['status']).to(eq('running'))
           live_thread.kill
@@ -393,9 +393,9 @@ module Aspera
         it 'returns completed when thread finished without error' do
           dead_thread = Thread.new {}
           dead_thread.join
-          agent = double('Plugins::Httpgw::Agent instance')
-          allow(agent).to(receive(:instance_variable_get).with(:@transfer_thread).and_return(dead_thread))
-          allow(agent).to(receive(:instance_variable_get).with(:@transfer_error).and_return(nil))
+          agent = Aspera::Plugins::Httpgw::Agent.allocate
+          agent.instance_variable_set(:@transfer_thread, dead_thread)
+          agent.instance_variable_set(:@transfer_error, nil)
           result = Aspera::Plugins::Httpgw::Agent.transfer_status('job-3', {'_agent_ref' => agent})
           expect(result['status']).to(eq('completed'))
         end
@@ -404,9 +404,9 @@ module Aspera
           dead_thread = Thread.new {}
           dead_thread.join
           err = RuntimeError.new('ws error')
-          agent = double('Plugins::Httpgw::Agent instance')
-          allow(agent).to(receive(:instance_variable_get).with(:@transfer_thread).and_return(dead_thread))
-          allow(agent).to(receive(:instance_variable_get).with(:@transfer_error).and_return(err))
+          agent = Aspera::Plugins::Httpgw::Agent.allocate
+          agent.instance_variable_set(:@transfer_thread, dead_thread)
+          agent.instance_variable_set(:@transfer_error, err)
           result = Aspera::Plugins::Httpgw::Agent.transfer_status('job-4', {'_agent_ref' => agent})
           expect(result['status']).to(eq('failed'))
           expect(result['error']).to(eq('ws error'))

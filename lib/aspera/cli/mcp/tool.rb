@@ -6,12 +6,14 @@
 require_relative '../../log'
 require_relative '../../secret/hider'
 require_relative '../runner'
+require_relative '../process_settings'
 require_relative '../error'
 require_relative 'secrets'
 require_relative '../../schema/reader'
 require_relative '../../schema/registry'
 require_relative '../plugins/mcp'
 require 'json'
+require 'monitor'
 unless defined?(MCP::Tool)
   begin
     require 'mcp'
@@ -32,6 +34,11 @@ module Aspera
         # Default extra arguments automatically prepended to every ascli call.
         # Keeps the AI from having to remember mandatory flags on every invocation.
         DEFAULT_EXTRA_ARGS = ['--interactive=no', '--transfer.asynchronous=true'].freeze
+        # Commands run one at a time, as they share the settings of the process, which each command sets back when it ends (see ProcessSettings).
+        # Reentrant: a command that reaches `execute` in the same thread does not wait for itself.
+        # A command waiting for the user to enter a secret (`@secret:`, up to `WebSecret::TTL`) keeps the others waiting: the page of the secret is served by another thread, not by a command.
+        EXECUTE_LOCK = Monitor.new
+        private_constant :EXECUTE_LOCK
 
         tool_name 'execute_ascli_command'
 
@@ -151,11 +158,19 @@ module Aspera
             MCP::Tool::Response.new([{type: 'text', text: "Extended value @secret:#{prompt} requires an MCP client supporting URL mode elicitation"}], error: true)
           end
 
+          # Executes the command in-process, in the process of the server that executes the commands of all its clients, one at a time (see EXECUTE_LOCK):
+          # the options of the command apply to this command only, the settings of the process are the ones of the server after it, also if it fails (see ProcessSettings).
+          # @param args [Array<String>] Arguments of the command
+          # @return [MCP::Tool::Response]
+          def execute(args)
+            EXECUTE_LOCK.synchronize { ProcessSettings.preserve { run_command(args) } }
+          end
+
           # Executes the command in-process
           # Unsafe extended values are restricted when evaluated, see Security
           # @param args [Array<String>] Arguments of the command
           # @return [MCP::Tool::Response]
-          def execute(args)
+          def run_command(args)
             effective_args = Array(extra_args || DEFAULT_EXTRA_ARGS) + args
             Log.dump(:mcp_execute, effective_args)
             runner = Runner.new(effective_args, main_folder: main_folder, config_file: config_file, vault: vault, vault_password: vault_password)

@@ -59,7 +59,8 @@ Layout/SpaceAroundEqualsInParameterDefault:
 Style/Documentation:
   Enabled: false
 Metrics/CyclomaticComplexity:
-  Enabled: false
+  Enabled: true
+  Max: 41
 Layout/DotPosition:
   Enabled: true
 Layout/AssignmentIndentation:

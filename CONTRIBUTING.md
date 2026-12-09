@@ -67,7 +67,7 @@ A pull request is merged after the approval of a maintainer (see [GOVERNANCE.md]
 
 The reviewer checks that:
 
-- The automated checks pass: unit tests and RuboCop (`.github/workflows/test.yml`), spell check (`.github/workflows/spell.yml`), CodeQL (`.github/workflows/codeql-analysis.yml`), gem vulnerabilities (`.github/workflows/audit.yml`, when `Gemfile` or the gemspec changes).
+- The automated checks pass: unit tests and RuboCop (`.github/workflows/test.yml`), generated documentation up to date (`.github/workflows/doc.yml`), spell check (`.github/workflows/spell.yml`), CodeQL (`.github/workflows/codeql-analysis.yml`), gem vulnerabilities (`.github/workflows/audit.yml`, when `Gemfile` or the gemspec changes).
 - The change does what the description says, and only that.
 - New or changed behavior has tests in `tests/tests.yml` or `spec/`, including a failure case for invalid input.
 - Inputs from users, files, and servers are validated, and the change keeps the restrictions of the [security levels](docs/README.md#security-level).

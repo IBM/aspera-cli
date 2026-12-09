@@ -26,14 +26,7 @@ module Aspera
           def transfer_status(transfer_id, agent_params)
             agent = agent_params['_agent_ref']
             return {'status' => 'unknown', 'note' => 'httpgw agent not available (different process?)'} if agent.nil?
-            return {'status' => 'unknown', 'note' => 'no transfer started'} if agent.instance_variable_get(:@transfer_thread).nil?
-            if agent.instance_variable_get(:@transfer_thread).alive?
-              {'status' => 'running'}
-            elsif (err = agent.instance_variable_get(:@transfer_error))
-              {'status' => 'failed', 'error' => err.message}
-            else
-              {'status' => 'completed'}
-            end
+            agent.transfer_status
           end
         end
 
@@ -102,6 +95,14 @@ module Aspera
 
         # @return [String, nil] job_id of the last submitted transfer
         attr_reader :last_job_id
+
+        # @return [Hash] Status of the transfer started by this agent: `status`, and `error` or `note`
+        def transfer_status
+          return {'status' => 'unknown', 'note' => 'no transfer started'} if @transfer_thread.nil?
+          return {'status' => 'running'} if @transfer_thread.alive?
+          return {'status' => 'failed', 'error' => @transfer_error.message} if @transfer_error
+          {'status' => 'completed'}
+        end
 
         # @return [String, nil] the job id: for `transfer_status`
         def transfer_id
