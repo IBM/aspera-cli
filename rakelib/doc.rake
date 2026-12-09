@@ -28,8 +28,8 @@ SKILL_HEADER = {
 # Folder in env var GFM2PDF_HOME: required by the doc tasks that use it, not by the other tasks (tests, packages)
 GFM2PDF_HOME = ENV.fetch('GFM2PDF_HOME', nil)
 # Toolchain with themes and options of documents in a comment `<!-- gfm2pdf`
-# 1.1: `lib/gfm2pdf` (`lib/pandoc` and `lib/drawio` of 1.0 deprecated), a theme is a folder
-GFM2PDF_VERSION_REQUIRED = '>= 1.1.0.pre, < 2'
+# 1.1: `lib/gfm2pdf` (`lib/pandoc` and `lib/drawio` of 1.0 deprecated), a theme is a folder (released: the pre-release 1.1.0.pre is refused)
+GFM2PDF_VERSION_REQUIRED = '~> 1.1'
 # Also loads Gfm2Pdf::Drawio
 require File.join(GFM2PDF_HOME, 'lib', 'gfm2pdf') if GFM2PDF_HOME
 
