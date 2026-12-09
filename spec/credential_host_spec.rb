@@ -12,6 +12,7 @@ require_relative '../lib/aspera/plugins/server/commands'
 require_relative '../lib/aspera/plugins/orchestrator/commands'
 require_relative '../lib/aspera/plugins/cos/commands'
 require_relative '../lib/aspera/plugins/transferd/commands'
+require_relative '../lib/aspera/plugins/preview/commands'
 require 'securerandom'
 require 'fileutils'
 require 'tmpdir'
@@ -34,7 +35,13 @@ module Aspera
           'mynode'   => {'agent' => 'node', 'url' => 'https://node.example.com', 'username' => 'ak1', 'password' => SecureRandom.hex(16)},
           'orch'     => {'url' => 'https://orch.example.com/aspera/orchestrator', 'username' => 'user1', 'apikey' => secret},
           'mycos'    => {'bucket' => 'bucket1', 'endpoint' => 'https://s3.example.com', 'apikey' => secret, 'crn' => SecureRandom.hex(16)},
-          'daemon'   => {'url' => '127.0.0.1:55002', 'api_key' => secret}
+          'daemon'   => {'url' => '127.0.0.1:55002', 'api_key' => secret},
+          'mysmtp'   => {'smtp' => {'server' => 'smtp.example.com', 'username' => 'user1@example.com', 'password' => secret}, 'notify_to' => 'user2@example.com'},
+          'cossvc'   => {
+            'bucket'              => 'bucket1',
+            'region'              => 'eu-de',
+            'service_credentials' => {'apikey' => secret, 'resource_instance_id' => SecureRandom.hex(16), 'endpoints' => 'https://endpoints.example.com'}
+          }
         }
       end
 
@@ -136,6 +143,51 @@ module Aspera
           expect { run('transferd', 'info', '--preset=daemon', '--url=127.0.0.2:55002') }.to(raise_error(BadArgument, refused_option('api_key')))
           expect { run('transferd', 'info', '--transfer=@json:{"agent":"transferd","url":"127.0.0.2:55002"}', '--api-key=@preset:daemon.api_key') }
             .to(raise_error(BadArgument, /transferd daemon: api_key: a secret of the configuration cannot be sent/))
+        end
+      end
+
+      # Option of type `Hash` whose host key is not `url` (`x-sent-to` of its schema): a client keeps the secret of the preset and changes only the host
+      context 'with a secret in a Hash option' do
+        before do
+          require 'net/smtp'
+          allow(Net::SMTP).to(receive(:new)) { |host, _port| raise Error, "called: #{host}" }
+        end
+
+        it 'sends the SMTP password of a preset to its server' do
+          expect { run('config', 'email_test', '--preset=mysmtp') }.to(raise_error(Error, 'called: smtp.example.com'))
+        end
+
+        it 'refuses the SMTP password of a preset with another server' do
+          expect { run('config', 'email_test', '--preset=mysmtp', '--smtp.server=127.0.0.1', '--smtp.tls=no') }
+            .to(raise_error(BadArgument, /option smtp: password: a secret of the configuration cannot be sent/))
+        end
+
+        it 'sends the API key of the service credentials of cos to its endpoints' do
+          expect { run('cos', 'node', 'info', '--preset=cossvc') }.to(raise_error(Error, 'called: https://endpoints.example.com'))
+        end
+
+        it 'refuses the API key of the service credentials of cos with other endpoints or authentication URL' do
+          expect { run('cos', 'node', 'info', '--preset=cossvc', "--service-credentials.endpoints=#{client_url}") }
+            .to(raise_error(BadArgument, /option service_credentials: apikey: a secret of the configuration cannot be sent/))
+          expect { run('cos', 'node', 'info', '--preset=cossvc', "--identity=#{client_url}") }
+            .to(raise_error(BadArgument, /option service_credentials: apikey: a secret of the configuration cannot be sent/))
+        end
+      end
+
+      # No local file outside of allowed folders, no local process, at level high
+      context 'with a command of local effect' do
+        it 'refuses an identifier of the cache of tokens that is a path' do
+          File.write(File.join(home, 'outside.txt'), '{"note":"x"}')
+          expect { run('config', 'tokens', 'show', '../outside') }.to(raise_error(ParameterError, /Invalid file name \(path traversal\?\)/))
+          expect { run('config', 'tokens', 'show', 'unknown_id') }.to(raise_error(Error, /Unknown identifier/))
+        end
+
+        it 'refuses commands that run a local program or delete local files' do
+          expect { run('config', 'open') }.to(raise_error(BadArgument, /command (config )?open: disabled by security level high/))
+          expect { run('config', 'tokens', 'flush') }.to(raise_error(BadArgument, /command tokens flush: disabled by security level high/))
+          %w[scan events trevents check].each do |command|
+            expect { run('preview', command, '--preset=myserver') }.to(raise_error(BadArgument, /command (preview )?#{command}: disabled by security level high/), command)
+          end
         end
       end
 

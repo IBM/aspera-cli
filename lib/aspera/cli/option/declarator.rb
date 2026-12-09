@@ -32,7 +32,7 @@ module Aspera
         #                                              when description: is nil, the schema title or first description line is used
         # @param complete    [Symbol, nil]             Values proposed by shell completion, one of `Complete::KINDS`
         # @param security    [Symbol, nil]             Most restrictive security level at which the option is available (see `Security`)
-        # @param sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret (default: `url`), see `Option::Value`
+        # @param sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret (default: `url`); for an option with a schema: options that receive the secrets of its value; see `Option::Value`
         # @param help_depth  [Integer, nil]            For an option with a schema: levels of keys listed in help, one line each, `0`: none, `nil`: default, see `Option::Value#help_keys`
         # @param before      [Symbol, nil]             Option of a plugin class to place this one before, e.g. option of a module mounted on another plugin (see `Command::Registry#register_option`)
         # @api public

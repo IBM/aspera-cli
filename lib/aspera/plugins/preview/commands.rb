@@ -18,6 +18,8 @@ require_relative '../../id_generator'
 require_relative '../../uri_reader'
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../cli/security'
+require_relative '../../environment'
 require_relative '../../rainbow'
 require_relative '../xfer/transfer_agent'
 require 'securerandom'
@@ -215,8 +217,6 @@ module Aspera
         # @return [nil]
         def delete_preview(entry)
           folder_name = entry_preview_folder_name(entry)
-          # The identifier comes from the API: it shall not designate another folder
-          Aspera.assert(!entry['id'].to_s.empty? && File.basename(folder_name).eql?(folder_name)) { "Invalid file id: #{entry['id']}" }
           if @access_remote
             preview_folder = @api_node.read_folder_content(@previews_folder_entry['id'], {name: folder_name}).find { |item| item['name'].eql?(folder_name) }
             return if preview_folder.nil?
@@ -299,6 +299,15 @@ module Aspera
           return local_entry_preview_dir
         end
 
+        # Local path in the temporary folder of the original file of a remote entry.
+        # The name comes from the Node API: it must be a plain file name (prevents path traversal).
+        #
+        # @param entry [Hash] remote file entry returned by Node API
+        # @return [String] path of the downloaded original file
+        def remote_original_filepath(entry)
+          return File.join(@tmp_folder, Environment.plain_filename(entry['name']))
+        end
+
         # Populate generation metadata for a source file stored remotely on Node.
         #
         # @param gen_infos [Array<Hash>] preview generation descriptors to enrich
@@ -306,7 +315,7 @@ module Aspera
         # @return [String] temporary local directory where previews are generated
         def get_infos_remote(gen_infos, entry)
           # Download the source file into the temporary workspace before generating previews.
-          local_original_filepath = File.join(@tmp_folder, entry['name'])
+          local_original_filepath = remote_original_filepath(entry)
           # require 'date'
           # original_mtime=DateTime.parse(entry['modified_time'])
           # Local directory where previews are generated before being uploaded back.
@@ -332,11 +341,12 @@ module Aspera
         end
 
         # Build the preview folder name for a file entry using the Node API convention.
+        # The identifier comes from the Node API: it must not designate another folder (prevents path traversal).
         #
         # @param entry [Hash] file entry containing an `id`
         # @return [String] preview folder name for the entry
         def entry_preview_folder_name(entry)
-          "#{entry['id']}#{PREVIEW_FOLDER_SUFFIX}"
+          "#{Environment.plain_filename(entry['id'])}#{PREVIEW_FOLDER_SUFFIX}"
         end
 
         # Build a preview filename from a basename and target format.
@@ -417,7 +427,7 @@ module Aspera
             do_transfer(Aspera::Transfer::Spec::DIRECTION_SEND, @previews_folder_entry['id'], local_entry_preview_dir)
             # cleanup after upload
             FileUtils.rm_rf(local_entry_preview_dir)
-            File.delete(File.join(@tmp_folder, entry['name']))
+            File.delete(remote_original_filepath(entry))
           end
           # force read file updated previews
           @api_node.read("files/#{entry['id']}") if @option_folder_reset_cache.eql?(:read)
@@ -480,11 +490,13 @@ module Aspera
 
         # scan, events and trevents connect to the Node API (setup: :setup_node_api).
         # `check`, `test` and `show` work without Node API authentication.
-        command :scan,     description: 'Scan a file or folder and generate previews', setup: :setup_node_api,
+        # They run local programs (`ffmpeg`, ImageMagick...) on files of the server, and write local files (temporary files, local storage):
+        # refused at level high (no local process), as local transfer agents (see `Cli::Security`)
+        command :scan,     description: 'Scan a file or folder and generate previews', setup: :setup_node_api, security: :medium,
           arguments: [{name: :path, description: 'File or folder from which to start scanning', mandatory: false, default: '/'}]
-        command :events,   description: 'Process file events and generate previews',        setup: :setup_node_api, action: ->(**) { run_event_loop(:events) }
-        command :trevents, description: 'Process transfer events and generate previews',    setup: :setup_node_api, action: ->(**) { run_event_loop(:trevents) }
-        command :check,    description: 'Check required tools are installed', action: ->(**) { tools_cleanup { Cli::Result::Status.new('Tools validated') } }
+        command :events,   description: 'Process file events and generate previews',        setup: :setup_node_api, security: :medium, action: ->(**) { run_event_loop(:events) }
+        command :trevents, description: 'Process transfer events and generate previews',    setup: :setup_node_api, security: :medium, action: ->(**) { run_event_loop(:trevents) }
+        command :check,    description: 'Check required tools are installed', security: :medium, action: ->(**) { tools_cleanup { Cli::Result::Status.new('Tools validated') } }
         command :show,     read_only: false, description: 'Generate and display preview of a source file',
           arguments: [{name: :source_file, description: 'Local file to preview', complete: :file, access: :read}]
         command :test,     description: 'Test preview generation for a source file',
@@ -523,7 +535,10 @@ module Aspera
             # TODO: Windows could have "C:" ?
             Aspera.assert(@local_storage_root.start_with?('/'), type: Cli::BadArgument) { "not local storage: #{@local_storage_root}" }
             Aspera.assert(File.directory?(@local_storage_root), type: Cli::Error) { "Local storage root folder #{@local_storage_root} does not exist." }
-            @local_preview_folder = File.join(@local_storage_root, @option_previews_folder)
+            # The root (option `root_url`) and the previews folder (option `previews_folder`) can be chosen by the client:
+            # files are read in the root, and written (previews, marker) or deleted (previews of deleted files) in the previews folder, see Security
+            @local_storage_root = Cli::Security.instance.readable_path(@local_storage_root)
+            @local_preview_folder = Cli::Security.instance.writable_path(File.join(@local_storage_root, @option_previews_folder))
             Aspera.assert(File.directory?(@local_preview_folder), type: Cli::Error) { "Folder #{@local_preview_folder} does not exist locally. Please create it, or specify an alternate name." }
             # Protection to avoid clash of file id for two different access keys
             marker_file = File.join(@local_preview_folder, AK_MARKER_FILE)

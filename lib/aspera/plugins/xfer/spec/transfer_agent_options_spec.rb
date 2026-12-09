@@ -209,6 +209,33 @@ module Aspera
         end
       end
 
+      # The email of option `notify_to` is sent out of the process: it shows the transfer spec without its secrets
+      describe 'notification by email' do
+        let(:password) { SecureRandom.hex(8) }
+        let(:token) { "Bearer #{SecureRandom.hex(8)}" }
+        let(:key) { "-----BEGIN RSA PRIVATE KEY-----\n#{SecureRandom.hex(16)}\n-----END RSA PRIVATE KEY-----" }
+        let(:transfer_spec) do
+          {'remote_host' => 'server.example.com', 'direction' => 'send', 'remote_password' => password, 'token' => token, 'ssh_private_key' => key}
+        end
+        let(:agent) { double('Agent', local_destination?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
+        let(:values) { [] }
+
+        it 'does not contain the secrets of the transfer spec, but the other parameters' do
+          ta = build_transfer_agent(['--notify-to=recipient@example.com'])
+          mailer = instance_double(Mailer)
+          allow(mailer).to(receive(:send_email_template)) { |**args| values.push(args[:values]) }
+          ta.instance_variable_get(:@context).mailer = mailer
+          ta.agent_instance = agent
+          ta.start(transfer_spec, **start_args)
+          expect(values.size).to(eq(1))
+          body = values.first[:ts].to_yaml
+          expect(body).to(include('server.example.com'))
+          [password, token, key].each { |secret| expect(body).not_to(include(secret)) }
+          # The transfer spec given to the agent is not changed
+          expect(agent).to(have_received(:start_transfer).with(include('remote_password' => password, 'token' => token), any_args))
+        end
+      end
+
       describe '#paths_argument' do
         it 'describes the files of a command that sends or receives, read from option sources' do
           ta = build_transfer_agent([])

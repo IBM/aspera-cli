@@ -159,7 +159,8 @@ module Aspera
               @context.mailer.send_email_template(email_template_default: DEFAULT_TRANSFER_NOTIFY_TEMPLATE, values: {
                 subject: "#{Cli::Info::CMD_NAME} transfer: #{global_status}",
                 status:  global_status,
-                ts:      transfer_spec
+                # The email is sent out of the process: secrets of the transfer spec (e.g. `remote_password`, `token`) are hidden, as in logs and results
+                ts:      Secret::Hider.instance.hidden_copy(transfer_spec)
               })
             end
           end

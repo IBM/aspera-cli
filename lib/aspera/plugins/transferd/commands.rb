@@ -29,7 +29,8 @@ module Aspera
           attr_accessor :daemon_client
         end
 
-        command :install, description: 'Install the transfer daemon',
+        # Downloads executables, then runs them
+        command :install, description: 'Install the transfer daemon', security: :low,
           arguments: [{name: :version, mandatory: false, default: nil}]
         command :list, description: 'List available SDK locations'
         command :service, description: 'Manage the transfer daemon as a system service'
@@ -43,12 +44,13 @@ module Aspera
             end
           )
           command(
-            :install, description: 'Install the SDK if needed, then configure and start the service',
+            # Downloads executables, writes system files (unit of the service) and runs them
+            :install, description: 'Install the SDK if needed, then configure and start the service', security: :low,
             arguments: [service_config_arg],
             action: ->(config:, **) { transferd_service_install(config) }
           )
           command(
-            :configure, description: 'Configure the transfer daemon service',
+            :configure, description: 'Configure the transfer daemon service', security: :low,
             arguments: [service_config_arg],
             action: lambda do |config:, **|
               transferd_service do |host, sdk_folder, dry_run|
@@ -66,7 +68,7 @@ module Aspera
             end
           )
           command(
-            :uninstall, description: 'Stop and remove the service (service.purge: also remove configuration and logs)',
+            :uninstall, description: 'Stop and remove the service (service.purge: also remove configuration and logs)', security: :low,
             arguments: [service_config_arg],
             action: lambda do |config:, **|
               transferd_service do |host, _sdk_folder, dry_run|
@@ -76,7 +78,7 @@ module Aspera
             end
           )
           command(
-            :use, description: 'Use an installed version of the SDK (SDK folder named current), and restart the service',
+            :use, description: 'Use an installed version of the SDK (SDK folder named current), and restart the service', security: :low,
             arguments: [{name: :version}, service_config_arg],
             action: lambda do |version:, config:, **|
               transferd_service do |host, sdk_folder, dry_run|

@@ -104,6 +104,71 @@ module Aspera
           end
         end
 
+        describe 'local storage and security level' do
+          let(:events) { [] }
+          let(:security) { Cli::Security.instance }
+          let(:storage) { File.join(tmp, 'storage').tap { |dir| FileUtils.mkdir_p(File.join(dir, 'previews')) } }
+          let(:marker) { File.join(storage, 'previews', '.aspera_access_key') }
+          # Orphan preview of a file that does not exist: it is deleted by a scan, if the storage is accepted
+          let(:orphan) { File.join(storage, 'previews', 'f9.asp-preview').tap { |dir| FileUtils.mkdir_p(dir) } }
+
+          before do
+            allow(node).to(receive(:resolve_api_fid).and_return(Node::NodeFileId.new(node, '1')))
+            allow(node).to(receive(:read).with('files/1').and_return({'id' => '1', 'path' => '/', 'type' => 'folder'}))
+            allow(node).to(receive(:read).with('files/f9').and_raise(Rest::CallError.new(messages: ['HTTP 404'], response: instance_double(Net::HTTPResponse, code: '404'))))
+            allow(node).to(receive(:read_folder_content).with('1').and_return([]))
+          end
+
+          after { security.reset }
+
+          # @param level [String] Security level
+          # @param paths [Hash]   `allowed_paths` and `writable_paths`
+          def set_security(level, **paths)
+            security.reset
+            security.options = {'level' => level}.merge(paths.transform_keys(&:to_s))
+          end
+
+          # @return [Cli::Result] result of the scan of the storage
+          def scan_storage = execute('scan', "--root-url=#{UriReader.file_url(storage)}")
+
+          it 'does not write nor delete in a folder chosen by the client at level high' do
+            orphan
+            set_security('high')
+            expect { scan_storage }.to(raise_error(Cli::BadArgument, /disabled by security level high/))
+            expect(File.exist?(marker)).to(be(false))
+            expect(File.directory?(orphan)).to(be(true))
+          end
+
+          it 'does not write nor delete outside of writable paths at level medium' do
+            orphan
+            set_security('medium', allowed_paths: [storage])
+            expect { scan_storage }.to(raise_error(Cli::BadArgument, /not in security.writable_paths/))
+            expect(File.exist?(marker)).to(be(false))
+            expect(File.directory?(orphan)).to(be(true))
+          end
+
+          it 'does not read outside of allowed paths at level medium' do
+            set_security('medium', writable_paths: [storage])
+            expect { scan_storage }.to(raise_error(Cli::BadArgument, /no such file in security.allowed_paths/))
+            expect(File.exist?(marker)).to(be(false))
+          end
+
+          it 'accepts a folder in allowed and writable paths at level medium' do
+            orphan
+            set_security('medium', allowed_paths: [storage], writable_paths: [storage])
+            expect(scan_storage.data).to(eq('scan finished'))
+            expect(File.read(marker)).to(eq('ak1'))
+            expect(File.exist?(orphan)).to(be(false))
+          end
+
+          it 'refuses a previews folder that leaves the storage root at level medium' do
+            set_security('medium', allowed_paths: [storage], writable_paths: [File.join(storage, 'previews')])
+            FileUtils.mkdir_p(File.join(tmp, 'outside'))
+            expect { execute('scan', "--root-url=#{UriReader.file_url(storage)}", '--previews-folder=../outside') }.to(raise_error(Cli::BadArgument, /not in security.writable_paths/))
+            expect(File.exist?(File.join(tmp, 'outside', '.aspera_access_key'))).to(be(false))
+          end
+        end
+
         describe 'scan: previews of deleted files' do
           let(:events) { [] }
           # @param id [String] file id
@@ -202,6 +267,42 @@ module Aspera
           it 'skips types' do
             execute('trevents', '--skip-types=image')
             expect(transfers).to(be_empty)
+          end
+        end
+
+        describe 'name or id from the Node API that is a path' do
+          let(:events) { [[{'id' => 1, 'data' => {'direction' => 'receive', 'status' => 'completed', 'error_code' => 0, 'file_id' => 'd1'}}]] }
+          # Victim file, outside of the temporary folder of the plugin (a subfolder of `tmp`)
+          let(:victim) { File.join(tmp, 'victim.txt').tap { |f| File.write(f, 'important') } }
+
+          before do
+            # The listing of the folder is not trusted: the name is a path that leads to the victim, from the temporary folder
+            allow(node).to(receive(:read_folder_content).with('d1').and_return([file_entry.merge('name' => "../#{File.basename(victim)}")]))
+            allow(transfer).to(receive(:start))
+          end
+
+          it 'does not delete a file outside of the temporary folder' do
+            execute('trevents')
+            expect(File.exist?(victim)).to(be(true))
+            expect(transfers).to(be_empty)
+            expect(logged.grep(/path traversal/)).not_to(be_empty)
+          end
+
+          it 'does not use an id that is a path as a preview folder' do
+            allow(node).to(receive(:read_folder_content).with('d1').and_return([file_entry.merge('id' => '../outside')]))
+            execute('trevents')
+            expect(transfers).to(be_empty)
+            expect(logged.grep(/path traversal/)).not_to(be_empty)
+          end
+
+          it 'does not delete a local preview folder outside of the previews folder' do
+            storage = File.join(tmp, 'storage')
+            FileUtils.mkdir_p(File.join(storage, 'previews'))
+            outside = File.join(storage, 'outside.asp-preview').tap { |dir| FileUtils.mkdir_p(dir) }
+            events.replace([[{'id' => 1, 'types' => ['file.deleted'], 'data' => {'type' => 'file', 'id' => '../outside', 'parent_file_id' => 'd1'}}]])
+            execute('events', "--root-url=#{UriReader.file_url(storage)}")
+            expect(File.directory?(outside)).to(be(true))
+            expect(logged.grep(/path traversal/)).not_to(be_empty)
           end
         end
 

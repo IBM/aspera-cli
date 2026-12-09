@@ -96,6 +96,8 @@ Each step is self-contained so that an automated agent can apply them independen
 - Commands of an MCP client are untrusted (see [Security Levels and MCP Mode](docs/ARCHITECTURE.md#security-levels-and-mcp-mode)).
   If a new option, sub-option or command executes code or a command, downloads and runs code, loads a plugin, or writes a file whose path the user gives, make it available only at level `low`: `security: :low` on `option` or `command`, or `x-security: low` on a key of a schema.
   Write such a file with `Security.instance.writable_path`.
+  A command that runs a local program, or deletes local files, is not available at level `high` (`security: :medium` or `:low`).
+  A secret key in the schema of a `Hash` option goes to the host of key `url`, else declare `x-sent-to` (keys of the host, `[]` if used locally).
   Add a spec that checks the refusal at level `high`.
 
 #### 2 — Add tests in `tests/tests.yml`

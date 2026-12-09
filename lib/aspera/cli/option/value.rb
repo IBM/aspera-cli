@@ -68,7 +68,9 @@ module Aspera
         # @param complete [Symbol, nil] Values proposed by shell completion, one of `Complete::KINDS`
         # @param security [Symbol, nil] Most restrictive security level at which the option is available (e.g. `:low`: executes code), see `Security`
         # @param sent_to [Symbol, Array<Symbol>, false, nil] For a secret option (by name, see `Secret::Hider#secret?`): options with the URLs that receive the secret,
-        #   `nil`: option `url`, `false`: none (sent to a fixed host, or used locally)
+        #   `nil`: option `url`, `false`: none (sent to a fixed host, or used locally).
+        #   For an option with a schema: options with the URLs that receive the secrets of its value, in addition to its keys of `x-sent-to` (`nil`: none),
+        #   see `Security#check_credentials_in`
         # @param help_depth [Integer] For an option with a schema: levels of keys listed in help (one line each), `0`: none, see `#help_keys`
         # `allowed`:
         # - `nil` No validation, so just a string
@@ -84,7 +86,7 @@ module Aspera
           @block = nil
           # by default passwords and secrets are sensitive, else specify when declaring the option
           @sensitive = Secret::Hider.instance.secret?(@option, '')
-          Aspera.assert(sent_to.nil? || @sensitive) { "#{@option}: sent_to is for a secret option" }
+          Aspera.assert(sent_to.nil? || @sensitive || !schema.nil?) { "#{@option}: sent_to is for a secret option, or an option with a schema" }
           @sent_to =
             case sent_to
             when nil then @sensitive ? [:url] : []
@@ -112,6 +114,9 @@ module Aspera
           allowed = infer_allowed_from_schema(schema, allowed) if schema
           apply_allowed(allowed) unless allowed.nil?
         end
+
+        # @return [Schema::Reader, nil] Schema of the value, `nil` if none
+        def schema_reader = @schema && Schema::Registry.instance.reader(@schema)
 
         # What two declarations of the option on one parser must share (e.g. by the engine and by a plugin, or by two plugins of a run).
         # Not the description (each plugin can give its own), the callbacks, the completion and the deprecation.

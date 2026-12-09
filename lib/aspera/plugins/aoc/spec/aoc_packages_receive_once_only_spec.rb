@@ -63,6 +63,44 @@ module Aspera
           expect(skip_ids.data).to(be_empty)
           expect(store.get('aoc_recv_test')).to(be_nil)
         end
+
+        describe 'metadata file of a package' do
+          let(:root) { Dir.mktmpdir }
+          let(:dest) { File.join(root, 'dest').tap { |dir| FileUtils.mkdir_p(dir) } }
+          let(:options) { double(get_option: {inf: true}) }
+
+          before do
+            allow(transfer).to(receive_messages(destination_folder: dest, start: Transfer::Result.success))
+            allow(plugin).to(receive(:options).and_return(options))
+          end
+
+          after do
+            Cli::Security.instance.reset
+            FileUtils.rm_rf(root)
+          end
+
+          it 'is written in the destination folder' do
+            plugin.send(:action_packages_receive, package_id: 'p1')
+            expect(File.exist?(File.join(dest, 'p1.info.json'))).to(be(true))
+          end
+
+          it 'is not written at level high, if the destination folder is not in writable_paths' do
+            Cli::Security.instance.options = {'level' => 'high'}
+            expect { plugin.send(:action_packages_receive, package_id: 'p1') }.to(raise_error(Cli::BadArgument, /writing is refused by security level high: not in security.writable_paths/))
+            expect(Dir.children(dest)).to(be_empty)
+          end
+
+          it 'is written at level high, if the destination folder is in writable_paths' do
+            Cli::Security.instance.options = {'level' => 'high', 'writable_paths' => [dest]}
+            plugin.send(:action_packages_receive, package_id: 'p1')
+            expect(File.exist?(File.join(dest, 'p1.info.json'))).to(be(true))
+          end
+
+          it 'is not written outside of the destination folder, if the id of the package is a path' do
+            expect { plugin.send(:action_packages_receive, package_id: '../victim') }.to(raise_error(AssertError, /path traversal/))
+            expect(File.exist?(File.join(root, 'victim.info.json'))).to(be(false))
+          end
+        end
       end
     end
   end

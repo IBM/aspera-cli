@@ -107,13 +107,17 @@ module Aspera
 
     private
 
-    # @param object_id [String, Array] identifier or list of identifiers
+    # An identifier is a file name in the folder (see `IdGenerator`): it may come from the user (e.g. `config tokens show <ID>`), so it is checked,
+    # a path (e.g. `../file`) would designate a file outside the folder.
+    # @param object_id [String] Identifier
+    # @return [String] Path of the file of the item
+    # @raise [ParameterError] If the identifier is not a plain file name
     def id_to_filepath(object_id)
       Aspera.assert_type(object_id, String)
+      Environment.plain_filename(object_id, type: ParameterError)
       FileUtils.mkdir_p(@folder)
       Environment.restrict_file_access(@folder)
       return File.join(@folder, "#{object_id}#{FILE_SUFFIX}")
-      # .gsub(/[^a-z]+/,FILE_FIELD_SEPARATOR)
     end
   end
 end

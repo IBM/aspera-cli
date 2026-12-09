@@ -7,6 +7,7 @@ require_relative '../../log'
 require_relative '../../rest'
 require_relative '../../transfer/faux_file'
 require_relative '../../assert'
+require_relative '../../environment'
 require_relative '../../rainbow'
 require 'net/protocol'
 require 'securerandom'
@@ -280,7 +281,8 @@ module Aspera
           file_name =
             if transfer_spec['zip_required'] || transfer_spec['paths'].length > 1
               # it is a zip file if zip is required or there is more than 1 file
-              "#{transfer_spec['download_name']}.zip"
+              # The name comes from the application (e.g. name of a package): a name, not a path
+              "#{Environment.instance.sanitized_filename(transfer_spec['download_name'].to_s)}.zip"
             else
               # it is a plain file if we don't require zip and there is only one file
               File.basename(default_file_name)

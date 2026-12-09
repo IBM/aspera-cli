@@ -206,6 +206,37 @@ RSpec.describe(Aspera::Environment) do
     end
   end
 
+  describe 'path traversal' do
+    it 'accepts a plain file name' do
+      ['file.txt', 'f2', '.hidden', 'a b', '..a', 'a..'].each { |name| expect(described_class.plain_filename(name)).to(eq(name)) }
+      expect(described_class.plain_filename(12)).to(eq('12'))
+    end
+
+    it 'refuses a name that is not a plain file name' do
+      ['', '.', '..', '../x', 'a/b', '/etc/passwd', 'a\\b', "a\0b", nil].each do |name|
+        expect { described_class.plain_filename(name) }.to(raise_error(Aspera::AssertError, /path traversal/), name.inspect)
+      end
+    end
+
+    it 'tells if a path is in a folder' do
+      expect(described_class.inside_folder?('/a/b/c', '/a/b')).to(be(true))
+      expect(described_class.inside_folder?('/a/b', '/a/b')).to(be(true))
+      expect(described_class.inside_folder?('/a/b/c', '/a/b/')).to(be(true))
+      expect(described_class.inside_folder?('/a/bc', '/a/b')).to(be(false))
+      expect(described_class.inside_folder?('/a', '/a/b')).to(be(false))
+      expect(described_class.inside_folder?('/a/b/c', '/')).to(be(true))
+    end
+
+    it 'resolves . and .. before telling if a path is in a folder' do
+      expect(described_class.inside_folder?('/a/b/../c', '/a/b')).to(be(false))
+      expect(described_class.inside_folder?('/a/b/../../x', '/a/b')).to(be(false))
+      expect(described_class.inside_folder?('/a/b/c/../d', '/a/b')).to(be(true))
+      expect(described_class.inside_folder?('/a/b/./c', '/a/b')).to(be(true))
+      expect(described_class.inside_folder?('/a/b/c', '/a/x/../b')).to(be(true))
+      expect(described_class.inside_folder?('/a/b/..', '/a/b')).to(be(false))
+    end
+  end
+
   describe 'helpers' do
     it 'quotes for shell only when needed' do
       expect(described_class.shell_escape_pretty('a=b/c.d')).to(eq('a=b/c.d'))

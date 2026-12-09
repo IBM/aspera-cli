@@ -78,6 +78,31 @@ module Aspera
         return RbConfig::CONFIG['RUBY_PROGRAM_VERSION']
       end
 
+      # Check a name that comes from a remote system (API, archive...) or from the user (e.g. an identifier) before it is used in a local path
+      # (prevents path traversal). Unlike `sanitized_filename`, the name is not changed: it is refused.
+      # @param name [String, #to_s] Name of a file or folder, without path
+      # @param type [Class] Error raised, e.g. `ParameterError` for a name given by the user
+      # @return [String] The name
+      # @raise [AssertError] If the name is empty, is `.` or `..`, or contains `/`, `\` or a NUL character
+      def plain_filename(name, type: AssertError)
+        name = name.to_s
+        Aspera.assert(!name.empty? && !%w[. ..].include?(name) && !name.match?(%r{[/\\\0]}), type: type) { "Invalid file name (path traversal?): #{name.inspect}" }
+        return name
+      end
+
+      # Tell if a path is a folder or below it, to check that a path stays inside an allowed folder (prevents path traversal).
+      # `.` and `..` are resolved (`File.expand_path`, relative paths are relative to the current folder), the files are not accessed.
+      # Symbolic links are not followed: if `path` or `boundary` may contain one, give them as `File.realpath`
+      # (for a path that does not exist yet, the real path of its first existing parent, followed by the missing part).
+      # @param path     [String] Path to check
+      # @param boundary [String] Folder that must contain `path`
+      # @return [Boolean] `true` if `path` is `boundary` or is below it (a sibling sharing the name prefix is not: `/a/bc` is not in `/a/b`)
+      def inside_folder?(path, boundary)
+        path = File.expand_path(path)
+        boundary = File.expand_path(boundary)
+        return path.eql?(boundary) || path.start_with?(boundary.end_with?(File::SEPARATOR) ? boundary : "#{boundary}#{File::SEPARATOR}")
+      end
+
       # Fresh binding: no local variables, `self` is a plain `Object` (not a sandbox).
       # Constants still resolve through the `Aspera` nesting.
       def empty_binding

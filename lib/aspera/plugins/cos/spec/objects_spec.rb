@@ -14,6 +14,9 @@ require 'xmlsimple'
 RSpec.describe('Plugin cos, objects') do
   include Aspera::Cli::TestKit
 
+  # Plugin of the gem: not in a plugin folder (the folder of the bundle would register the plugins of the gem as plugins of a folder, of level low)
+  def plugin_folders = []
+
   let(:endpoint) { 'https://s3.example.com' }
   let(:api_key) { SecureRandom.alphanumeric(40) }
   let(:iam_token) { SecureRandom.alphanumeric(60) }

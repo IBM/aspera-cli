@@ -131,7 +131,8 @@ module Aspera
             server_uri.scheme = SSH_SCHEME
           end
           if server_uri.scheme.eql?(LOCAL_SCHEME)
-            # Using local execution (mostly for testing)
+            # Using local execution (mostly for testing): runs the local `ascmd` on local files
+            Cli::Security.instance.check_level(:low, "URL scheme #{LOCAL_SCHEME}")
             server_transfer_spec['remote_host'] = 'localhost'
             # simulate SSH environment, else ascmd will fail
             ENV['SSH_CLIENT'] = 'local 0 0'
@@ -199,7 +200,7 @@ module Aspera
 
         option :ssh_keys,    description: 'SSH key path list', allowed: Cli::Option::Type::STRING_ARRAY
         option :passphrase,  description: 'SSH private key passphrase'
-        option :ssh_options, description: 'SSH options', schema: SSH_OPTIONS
+        option :ssh_options, description: 'SSH options', schema: SSH_OPTIONS, sent_to: :url
 
         command :health, description: 'Check transfer health'
         command(:upload, description: 'Upload files to server', transfer_paths: :send, action: lambda do |**|

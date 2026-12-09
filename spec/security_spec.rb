@@ -439,6 +439,73 @@ module Aspera
           expect { security.check_credentials_in({'password' => secret}, what: 'o') }.not_to(raise_error)
           expect { security.check_credentials_in('text', what: 'o') }.not_to(raise_error)
         end
+
+        it 'checks a secret of a nested object with the URL of an enclosing object' do
+          expect { security.check_credentials_in({'url' => 'https://elsewhere.example.com', 'auth' => {'password' => secret}}, what: 'o') }
+            .to(raise_error(BadArgument, /o: auth.password: a secret/))
+          expect { security.check_credentials_in({'url' => 'https://node.example.com', 'list' => [{'password' => secret}]}, what: 'o') }.not_to(raise_error)
+          expect { security.check_credentials_in([{'url' => 'https://elsewhere.example.com', 'password' => secret}], what: 'o') }.to(raise_error(BadArgument, /o: 0.password/))
+        end
+
+        it 'checks the other hosts given, with their source' do
+          expect { security.check_credentials_in({'password' => secret}, what: 'o', hosts: [['https://elsewhere.example.com', :cli]]) }.to(raise_error(BadArgument, /o: password/))
+          expect { security.check_credentials_in({'password' => secret}, what: 'o', hosts: [['https://elsewhere.example.com', :env]]) }.not_to(raise_error)
+          expect { security.check_credentials_in({'password' => secret}, what: 'o', hosts: [['https://node.example.com', :cli]]) }.not_to(raise_error)
+        end
+
+        it 'is not checked at level low' do
+          security.options = {'level' => 'low'}
+          expect { security.check_credentials_in({'url' => 'https://elsewhere.example.com', 'password' => secret}, what: 'o') }.not_to(raise_error)
+        end
+
+        # A new `Hash` option with a secret must tell where the secret goes, else the check looks for key `url` only (e.g. `server` of option `smtp` was missed)
+        it 'knows the host of every secret of the schemas of options' do
+          hider = Secret::Hider.instance
+          missing = []
+          walk = lambda do |node, path, host_known|
+            case node
+            when Hash
+              host_known ||= node.key?('x-sent-to') || (node['properties'].is_a?(Hash) && node['properties'].key?('url'))
+              if node['properties'].is_a?(Hash) && !host_known
+                node['properties'].each do |name, property|
+                  next unless property.is_a?(Hash) && Array(property['type']).include?('string') && !property.key?('enum') && hider.secret?(name, 'x')
+                  missing.push("#{path.join('.')}.#{name}")
+                end
+              end
+              node.each { |key, value| walk.call(value, path + [key], host_known) }
+            when Array then node.each_with_index { |value, index| walk.call(value, path + [index], host_known) }
+            end
+          end
+          root = File.expand_path('../lib/aspera', __dir__)
+          files = [File.join(root, 'cli/options.schema.yaml'), *Dir[File.join(root, 'plugins/*/schemas/{options,agent_options}.yaml')]]
+          expect(files.length).to(be > 5)
+          files.each { |file| walk.call(YAML.load_file(file), [File.basename(File.dirname(file))], false) }
+          expect(missing).to(be_empty, "declare x-sent-to (keys that receive the secrets, [] if none) in: #{missing.join(', ')}")
+        end
+
+        # Keys `x-sent-to` of the schema, instead of `url`
+        context 'with the schema of option smtp' do
+          let(:schema) { Schema::Registry.instance.reader(Schema::Registry::SMTP_OPTIONS) }
+
+          before do
+            security.add_configured({'server' => 'smtp.example.com', 'oauth' => {'base_url' => 'https://login.example.com', 'auth' => {'password' => secret}}})
+          end
+
+          it 'refuses the password of the configuration sent to another server' do
+            expect { security.check_credentials_in({'server' => 'smtp.elsewhere.example.com', 'username' => 'u', 'password' => secret}, what: 'option smtp', schema: schema) }
+              .to(raise_error(BadArgument, /option smtp: password: a secret of the configuration cannot be sent/))
+            expect { security.check_credentials_in({'server' => 'smtp.example.com', 'password' => secret}, what: 'option smtp', schema: schema) }.not_to(raise_error)
+          end
+
+          it 'refuses a secret of oauth with another token endpoint, or another server (receives the token)' do
+            value = {'server' => 'smtp.example.com', 'oauth' => {'base_url' => 'https://login.example.com', 'auth' => {'password' => secret}}}
+            expect { security.check_credentials_in(value, what: 'option smtp', schema: schema) }.not_to(raise_error)
+            expect { security.check_credentials_in(value.merge('server' => 'smtp.elsewhere.example.com'), what: 'option smtp', schema: schema) }
+              .to(raise_error(BadArgument, /option smtp: oauth.auth.password/))
+            expect { security.check_credentials_in(value.merge('oauth' => value['oauth'].merge('base_url' => 'https://elsewhere.example.com')), what: 'option smtp', schema: schema) }
+              .to(raise_error(BadArgument, /option smtp: oauth.auth.password/))
+          end
+        end
       end
 
       # Option `ts` merged into the transfer spec of a command

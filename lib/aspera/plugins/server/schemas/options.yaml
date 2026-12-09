@@ -11,6 +11,8 @@ components:
   schemas:
     SshOptions:
       type: object
+      # `passphrase` decrypts the local private keys: not sent (the key signs, the server is option `url`)
+      x-sent-to: []
       description: >-
         Options of the SSH client library `Net::SSH` (method `start`), for the commands executed over SSH (e.g. `browse`, `delete`).
         Refer to https://net-ssh.github.io/net-ssh/Net/SSH.html#method-c-start

@@ -2918,7 +2918,10 @@ At levels `medium` and `high`, a secret of the configuration of the server is se
 For `cos`, option `apikey` is sent to option `identity`, and the token obtained with it to option `endpoint`, which also receives option `crn`: these options are checked instead of `url`.
 The value is checked, whatever the way it is given: `--preset=<%=ph :preset_name%>` with another `--url`, a reference to the secret (`@preset:<%=ph :preset_name%>.password` or `@vault:...`) as value of option `password` with another `--url`, or a preset given as a `Hash` (`--preset=@json:...`) that refers to a secret of the configuration.
 The same URL as the one of the preset, given on the command line, is accepted, and so is a secret given by the client itself.
-The same applies to the keys of an option that is a `Hash` with a key `url` and a secret (a key whose name denotes a secret, for example `password`, `api_key`), for example the parameters of agent `node` of option `transfer` (`--transfer=@preset:<%=ph :preset_name%> --transfer.url=...` is refused), and to the endpoint of `transferd` commands, made of options `url` and `api_key` and of the keys of option `transfer`.
+The same applies to the keys of an option that is a `Hash` with a secret (a key whose name denotes a secret, for example `password`, `api_key`, at any depth) and the host that receives it: key `url`, for example the parameters of agent `node` of option `transfer` (`--transfer=@preset:<%=ph :preset_name%> --transfer.url=...` is refused), and the endpoint of `transferd` commands, made of options `url` and `api_key` and of the keys of option `transfer`.
+For option `smtp`, the host is key `server` (`--preset=<%=ph :preset_name%> --smtp.server=...` is refused when the preset has the password), and, for the secrets of key `oauth`, also its key `base_url`.
+For option `service_credentials` of `cos`, the hosts are its key `endpoints` (the token goes to the storage endpoint found there) and option `identity` (it receives `apikey`).
+For option `ssh_options` of plugin `server`, the host is option `url`.
 And the credentials of the transfer spec of a command (`remote_password`, `token`, `ssh_private_key`, `ssh_private_key_passphrase`), for example the password of a `server` preset or a token of the application, are not sent to another `remote_host` given in option `ts`, unless that host is in the configuration (for example, option `ts` in a preset), or the credentials are given in `ts` with it.
 In the same way, the transfer agent at the `url` of option `transfer` (`node`, `httpgw`, `transferd` with an address other than `:0`, where a daemon may already listen) receives the final transfer spec: the transfer is refused when that `url` is not in the configuration and the transfer spec has a secret that the client does not give in option `ts`: the credentials above, and `content_protection_password`, `password` (node), `http_fallback_proxy.password` (for example, option `ts` in a preset).
 An agent without `url` (for example, the HTTP Gateway of the application, the default `node` preset) and an agent chosen by the command (for example, the node of a transfer between nodes of Aspera on Cloud) are not checked.
@@ -2941,6 +2944,11 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `home` | Configuration folder: its presets, and its folder `plugins` (Ruby code) are used |
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
 | Commands that change the configuration: `config preset set`, `delete`, `unset`, `initialize`, `update`, `ask`, `secure`, `config wizard`, `config initdemo`, `config vault create`, `delete`, `import`, `password` | The presets and the vault are the ones of the operator: changed by a client, a secret of the server could be sent to a host of the client |
+| Command `config open` | Starts the editor on the configuration file |
+| Command `config tokens flush` | Deletes the cache of tokens of the operator (files) |
+| Commands `transferd install`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables and run them, write the files of a system service |
+| Command `node asperabrowser` | Starts the browser, and gives the credentials of the node to the web application of option `asperabrowserurl` |
+| URL scheme `local:` of plugin `server` | Runs `ascmd` on the local host, on local files |
 | Options `vault` and `vault_password` | Secret stores of `@vault:`: a file store is created and written at the path given, other stores connect to the server given |
 | Option `plugin`, keys `folder` and `market` (and deprecated option `plugin_folder`) | Plugins are Ruby code: the folders where they are looked up, and the markets where they are found |
 | Plugins of the folders of option `plugin.folder` (by default, folder `plugins` of the configuration folder) | Ruby code: not loaded at other levels, also if the file was there before |
@@ -2959,6 +2967,7 @@ A sub-option of an option is restricted in the same way: it is marked `x-securit
 At level `high`, a transfer uses an agent that runs on a host that the user controls, not the local host: agent `node`, or agent `transferd` attached to a remote daemon (parameter `url` of a daemon on another host).
 An agent that runs on the local host is refused: `direct` (local `ascp`), a local `transferd` daemon (started by `ascli`, or on a loopback address), `connect` and `desktop` (local applications), and `httpgw` (the files pass through the process).
 These agents read and write local files and run local programs, so they are available at levels `low` and `medium` only.
+For the same reason, commands `preview scan`, `events`, `trevents` and `check` (they run `ffmpeg` and ImageMagick on local copies of the files), and `config documentation` (starts the browser), are available at levels `low` and `medium` only.
 The default agent is `direct`, so a transfer at level `high` without an agent is refused: set option `transfer` to a remote agent, for example `--transfer.agent=node`.
 
 Options are evaluated in the order of the command line: place `--security` before options that use extended values.

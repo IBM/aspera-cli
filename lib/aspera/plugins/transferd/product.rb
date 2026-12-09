@@ -50,7 +50,8 @@ module Aspera
           # @return [String] Path of the folder
           def left_running_folder(config_dir, url)
             # `:` is not allowed in a file name on Windows
-            File.join(config_dir, LEFT_RUNNING_FOLDER, endpoint(url).tr(':', '-'))
+            # The URL comes from the client: a name, not a path (the folder is deleted by `stop_left_running`)
+            File.join(config_dir, LEFT_RUNNING_FOLDER, Environment.plain_filename(endpoint(url).tr(':', '-'), type: ParameterError))
           end
 
           # Stop a daemon left running, and delete its folder.

@@ -594,7 +594,8 @@ module Aspera
             arguments: [{name: :file, type: Hash, mandatory: false, default: nil}]
         end
         # Standalone leaf commands
-        command :asperabrowser, description: 'Open Aspera Browser on this node (the password is optional: it is then entered in the application)'
+        # Starts the browser, and gives the credentials to the web application of option `asperabrowserurl`
+        command :asperabrowser, description: 'Open Aspera Browser on this node (the password is optional: it is then entered in the application)', security: :low
         command :basic_token,   description: 'Generate basic auth token', action: ->(**) { Cli::Result::Text.new(Rest.basic_authorization(options.get_option(:username, mandatory: true), options.get_option(:password, mandatory: true))) }
         command(
           :bearer_token, description: 'Generate bearer token',

@@ -1255,11 +1255,14 @@ How it is enforced, in one place for each kind of feature:
 | Extended value | `Security::EXTENDED_VALUE_LEVELS` | `Security#check_extended_value` |
 | Written file | `Security#writable_path` | `config download`, `TransferAgent#start` (receive) |
 | Secret of the configuration (levels `medium` and `high`) | Name of the option (`Secret::Hider#secret?`), and `sent_to:` of `option` / `Parser#declare` (`Option::Value#sent_to`): options with the URLs that receive it, default `url` | `Parser#check_credential_host` and `Security#check_credential_host`; secret keys of a `Hash` option with key `url`: `Security#check_credentials_in` |
+| Secret in a `Hash` option (levels `medium` and `high`) | Name of the key, at any depth; keys that receive it: `x-sent-to` of its object in the schema (e.g. `server` of `smtp`, `[]`: none), else `url`, with those of the enclosing objects; and `sent_to:` of the option (e.g. `cos` `service_credentials` to `identity`) | `Parser#check_credentials_in` and `Security#check_credentials_in`; a spec requires `x-sent-to` or `url` for each object of an option schema with a secret |
 | Preset | The same options and sub-options, and `Security#check_stored_value` | `PresetActions#check_preset_entry`: a preset is evaluated later, maybe at level `low` |
 
 The level is also the way to extend: a new option, sub-option or command that executes, downloads, or loads code, or writes a file chosen by the user, shall declare `security: :low` (or `x-security: low`).
 A file written by a command shall go through `Security#writable_path`.
 A secret option sent to another URL than option `url` shall declare it with `sent_to:` (`false` when sent to a fixed host or used locally).
+In the schema of a `Hash` option, an object with a secret key and no key `url` shall declare `x-sent-to`: its keys that receive the secret (`[]` when used locally).
+A name or identifier that becomes a local file name (from a server, or an argument) shall go through `Environment.plain_filename`, a path through `Environment.inside_folder?` or `Security#readable_path`/`writable_path`.
 Specs: `security_spec.rb`, `plugin_security_spec.rb`, `preset_actions_spec.rb`.
 
 ### Credential Storage

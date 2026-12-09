@@ -139,14 +139,16 @@ module Aspera
                         {name: :option_names, multiple: true, interactive: true}]
         end
         command(
-          :open, description: 'Open the configuration file in the default editor',
+          # Runs a program (the editor) on the host
+          :open, description: 'Open the configuration file in the default editor', security: :low,
           action: lambda do |**|
             Aspera.assert(!context.presets.config_file.nil?, type: Cli::BadArgument) { 'No configuration file (option config_file)' }
             Environment.instance.open_editor(context.presets.config_file)
             Result::Nothing.new
           end
         )
-        command :documentation, description: 'Open the documentation in the default browser',
+        # Starts the browser
+        command :documentation, description: 'Open the documentation in the default browser', security: :medium,
           arguments: [
             {name: :location, type: Symbol, mandatory: false, default: :github, allowed: %i[github local toc]},
             {name: :section, mandatory: false}
@@ -336,7 +338,8 @@ module Aspera
         # tokens sub-commands
         commands_under :tokens do
           command(
-            :flush, description: 'Delete all cached OAuth tokens',
+            # Deletes files of the operator (the cache of tokens)
+            :flush, description: 'Delete all cached OAuth tokens', security: :low,
             action: lambda do |**|
               Result::ValueList.new(OAuth::Factory.instance.flush_tokens, name: 'file')
             end

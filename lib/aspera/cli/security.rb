@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../assert'
+require_relative '../environment'
 require_relative 'error'
 require_relative '../secret/hider'
 require 'singleton'
@@ -41,7 +42,9 @@ module Aspera
       # Paths of the secrets of a transfer spec: the credentials for its `remote_host`, and the secrets used by the agent
       # (encryption of files, Windows user of the node, password of the HTTP fallback proxy)
       TRANSFER_SECRET_PATHS = [*TRANSFER_CREDENTIAL_PATHS, ['content_protection_password'], ['password'], %w[http_fallback_proxy password]].freeze
-      private_constant :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES, :TRANSFER_CREDENTIAL_PATHS, :TRANSFER_SECRET_PATHS
+      # Keys of an object that receive its secrets, when its schema has no `x-sent-to`, see #check_credentials_in
+      DEFAULT_SENT_TO = %w[url].freeze
+      private_constant :DEFAULT_SENT_TO, :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES, :TRANSFER_CREDENTIAL_PATHS, :TRANSFER_SECRET_PATHS
 
       def initialize
         reset
@@ -193,18 +196,23 @@ module Aspera
           "use the preset that has both the URL and the secret, or give the secret itself (#{where_to_set})"
       end
 
-      # Same as #check_credential_host for the keys of a `Hash`, e.g. the parameters of agent `node` in option `transfer`: key `url` and secret keys (by name, see `Secret::Hider#secret?`).
+      # Same as #check_credential_host for the secret keys (by name, see `Secret::Hider#secret?`) of a `Hash`, at any depth,
+      # e.g. the parameters of agent `node` in option `transfer`, or option `smtp`.
+      # A secret is sent to the hosts of the object that holds it, and of the objects that enclose it (e.g. the token obtained with the secret of `smtp.oauth`
+      # goes to `smtp.server`): the keys named by `x-sent-to` in the schema of the object (e.g. `server` in `SmtpOptions`), else key `url`.
+      # So a client cannot keep the secret of a preset and change only its host (a `Hash` option of the command line is merged with the one of the preset).
       # The provenance of a key is known only by its value, see #add_configured.
-      # @param value [Object] Value of an option, checked if it is a `Hash` with key `url`
-      # @param what  [String] For the error message, e.g. `option transfer`
-      # @raise [BadArgument] If, at level `medium` or `high`, a secret of the configuration is sent to a URL that is not in the configuration
-      def check_credentials_in(value, what:)
-        return unless value.is_a?(Hash)
-        url = value['url'] || value[:url]
-        return unless url.is_a?(String)
-        value.each do |key, secret|
-          next unless Secret::Hider.instance.secret?(key, secret)
-          check_credential_host(what: "#{what}: #{key}", secret: secret, secret_source: nil, url: url, url_source: nil)
+      # @param value  [Object]              Value of an option: a `Hash` or an `Array` is checked
+      # @param what   [String]              For the error message, e.g. `option transfer`
+      # @param schema [Schema::Reader, nil] Schema of the value, for `x-sent-to`
+      # @param hosts  [Array<Array(String, Symbol)>] Other hosts that receive the secrets of the value (e.g. other options), with their source (`Option::Source`)
+      # @raise [BadArgument] If, at level `medium` or `high`, a secret of the configuration is sent to a host that is not in the configuration
+      def check_credentials_in(value, what:, schema: nil, hosts: [])
+        return if level.eql?(:low)
+        each_secret_and_hosts(value, schema, [], hosts) do |path, secret, secret_hosts|
+          secret_hosts.each do |host, host_source|
+            check_credential_host(what: "#{what}: #{path.join('.')}", secret: secret, secret_source: nil, url: host, url_source: host_source)
+          end
         end
       end
 
@@ -251,7 +259,7 @@ module Aspera
         when :low then path
         when :medium
           real_path = File.realpath(path) rescue nil
-          Aspera.assert(!real_path.nil? && @allowed_paths.any? { |allowed| real_path.eql?(allowed) || real_path.start_with?(File.join(allowed, '')) }, type: BadArgument) do
+          Aspera.assert(!real_path.nil? && @allowed_paths.any? { |allowed| Environment.inside_folder?(real_path, allowed) }, type: BadArgument) do
             "no such file in security.allowed_paths: #{path}"
           end
           real_path
@@ -300,13 +308,47 @@ module Aspera
           "writing is refused by security level #{level}: symbolic link to a missing file: #{existing}"
         end
         real_path = File.join(File.realpath(existing), *missing)
-        Aspera.assert(@writable_paths.any? { |allowed| real_path.eql?(allowed) || real_path.start_with?(File.join(allowed, '')) }, type: BadArgument) do
+        Aspera.assert(@writable_paths.any? { |allowed| Environment.inside_folder?(real_path, allowed) }, type: BadArgument) do
           "writing is refused by security level #{level}: not in security.writable_paths: #{path} (#{where_to_set})"
         end
         real_path
       end
 
       private
+
+      # @param value  [Object]              Value or part of it
+      # @param schema [Schema::Reader, nil] Schema of `value`, if known
+      # @param path   [Array]               Keys from the value of the option to `value`
+      # @param hosts  [Array<Array(String, Symbol)>] Hosts of the objects that enclose `value`, with their source (`nil`: in the value)
+      # @yieldparam path   [Array]          Keys of the secret
+      # @yieldparam secret [String]         Value of the secret
+      # @yieldparam hosts  [Array<Array(String, Symbol)>] Hosts that receive it
+      # @return [nil]
+      def each_secret_and_hosts(value, schema, path, hosts, &block)
+        case value
+        when Hash
+          host_keys = schema&.current&.fetch('x-sent-to', nil) || DEFAULT_SENT_TO
+          hosts += host_keys.filter_map { |name| value.find { |key, _| key.to_s.eql?(name) }&.last }.grep(String).map { |host| [host, nil] }
+          value.each do |key, item|
+            if Secret::Hider.instance.secret?(key, item)
+              yield(path + [key], item, hosts)
+            else
+              each_secret_and_hosts(item, sub_schema(schema, 'properties', key.to_s), path + [key], hosts, &block)
+            end
+          end
+        when Array
+          value.each_with_index { |item, index| each_secret_and_hosts(item, sub_schema(schema, 'items'), path + [index], hosts, &block) }
+        end
+        nil
+      end
+
+      # @param schema [Schema::Reader, nil] Schema
+      # @param keys   [Array<String>]       Path in the schema
+      # @return [Schema::Reader, nil] Schema at path, `nil` if not declared
+      def sub_schema(schema, *keys)
+        return if schema.nil? || !schema.current.dig(*keys).is_a?(Hash)
+        schema.dig(*keys)
+      end
 
       # Secrets of a transfer spec that are not the ones of the client: from the transfer spec of the command (not replaced by option `ts`),
       # or read from the configuration (see #add_configured).

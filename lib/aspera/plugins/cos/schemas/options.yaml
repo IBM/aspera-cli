@@ -14,6 +14,9 @@ components:
       description: Service credentials of IBM Cloud Object Storage, as saved from the IBM Cloud console (JSON).
       # Open: the credentials saved from the IBM Cloud console have other fields, not used
       additionalProperties: true
+      # `apikey` is sent to option `identity` (`sent_to` of the option), the token to the storage endpoint found at `endpoints`
+      x-sent-to:
+        - endpoints
       required:
         - apikey
         - resource_instance_id

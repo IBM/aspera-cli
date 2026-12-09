@@ -30,7 +30,7 @@ module Aspera
     # @!attribute schema      [String, nil]          JSON schema name; also derives description when nil
     # @!attribute complete    [Symbol, nil]          Values proposed by shell completion, one of `Complete::KINDS` (e.g. `:file`)
     # @!attribute security    [Symbol, nil]          Most restrictive security level at which the option is available (`:low`: executes code), see `Security`
-    # @!attribute sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option: options with the URLs that receive the secret, see `Option::Value`
+    # @!attribute sent_to     [Symbol, Array<Symbol>, false, nil] For a secret option, or an option with a schema: options with the URLs that receive the secret(s), see `Option::Value`
     # @!attribute help_depth  [Integer, nil]         For an option with a schema: levels of keys listed in help, `nil`: default, see `Option::Value#help_keys`
     # @!attribute origin      [String, nil]          File where the option is declared (e.g. in the folder of a bundle)
     Option = Struct.new(

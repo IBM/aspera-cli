@@ -340,7 +340,7 @@ module Aspera
         end
         option.validate_complete(result) if complete
         check_credential_host(option) if result.is_a?(String)
-        Security.instance.check_credentials_in(result, what: "option #{option_symbol}")
+        check_credentials_in(option, result) if result.is_a?(Hash) || result.is_a?(Array)
         result
       end
 
@@ -359,6 +359,19 @@ module Aspera
             url_source:    url.source
           )
         end
+      end
+
+      # Refuse (at levels medium and high) to send a secret of the server's configuration that is in the value of an option (`Hash`) to a host that is not in its configuration:
+      # keys of the value (`x-sent-to` in the schema of the option, default `url`), and options declared by `sent_to:` (e.g. `cos` `service_credentials` to `identity`).
+      # @param option [Option::Value] the option being read
+      # @param value  [Hash, Array]   its value
+      def check_credentials_in(option, value)
+        hosts = option.sent_to.filter_map do |url_symbol|
+          next unless option_declared?(url_symbol)
+          url = option_def(url_symbol)
+          [url.value, url.source]
+        end
+        Security.instance.check_credentials_in(value, what: "option #{option.option}", schema: option.schema_reader, hosts: hosts)
       end
 
       # Set an option value by name: store value and call the `on_set` callback

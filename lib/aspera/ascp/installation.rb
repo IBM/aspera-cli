@@ -357,13 +357,13 @@ module Aspera
               FileUtils.mkdir_p(File.dirname(dest_file))
               # Check where the file would resolve to (handles existing symlinks in path)
               resolved_dest = File.realpath(File.dirname(dest_file))
-              unless inside_folder?(resolved_dest, install_boundary)
+              unless Environment.inside_folder?(resolved_dest, install_boundary)
                 Log.log.warn { "Rejecting file outside installation directory: #{dest_file} resolves to #{resolved_dest}" }
                 next
               end
             rescue Errno::ENOENT
               # Directory doesn't exist yet, verify the intended path
-              unless inside_folder?(File.expand_path(dest_file), File.expand_path(folder))
+              unless Environment.inside_folder?(dest_file, folder)
                 Log.log.warn { "Rejecting file with path outside installation directory: #{dest_file}" }
                 next
               end
@@ -382,7 +382,7 @@ module Aspera
               File.expand_path(link_target, link_dir)
             end
             # Check if resolved target would be outside installation directory
-            unless inside_folder?(File.expand_path(resolved_target), install_boundary)
+            unless Environment.inside_folder?(resolved_target, install_boundary)
               Log.log.warn { "Rejecting symlink pointing outside installation directory: #{entry_name} -> #{link_target} (resolves to #{resolved_target})" }
               next
             end
@@ -452,13 +452,6 @@ module Aspera
         ensure
           Products::Transferd.sdk_directory = previous
         end
-      end
-
-      # @param path     [String] Path to check
-      # @param boundary [String] Folder that must contain `path`
-      # @return [Boolean] `true` if `path` is `boundary` or is below it (a sibling sharing the name prefix is not)
-      def inside_folder?(path, boundary)
-        path.eql?(boundary) || path.start_with?(boundary.end_with?(File::SEPARATOR) ? boundary : "#{boundary}#{File::SEPARATOR}")
       end
 
       DEFAULT_ASPERA_CONF = <<~END_OF_CONFIG_FILE

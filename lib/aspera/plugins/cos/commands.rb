@@ -28,7 +28,7 @@ module Aspera
         # The API key is sent to the authentication URL, the token obtained with it to the storage endpoint
         option :apikey,              description: 'Storage API key', sent_to: %i[identity endpoint]
         option :crn,                 description: 'Resource instance id (CRN)', sent_to: :endpoint
-        option :service_credentials, description: 'IBM Cloud service credentials', allowed: [Hash, NilClass], schema: SERVICE_CREDENTIALS
+        option :service_credentials, description: 'IBM Cloud service credentials', allowed: [Hash, NilClass], schema: SERVICE_CREDENTIALS, sent_to: :identity
         option :region,              description: 'Storage region'
         option :identity,            description: "Authentication URL (#{Api::IBM_CLOUD_TOKEN_URL})", default: Api::IBM_CLOUD_TOKEN_URL
 

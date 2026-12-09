@@ -229,6 +229,10 @@ components:
           default: {}
     PluginMarket:
       type: object
+      # The token is sent to the repository and to its API
+      x-sent-to:
+        - url
+        - api_url
       description: >-
         A market of plugins: its kind comes from `url`.
         `https://<HOST>/<OWNER>/<REPO>`: repository of github.com, or of GitHub Enterprise Server (API `https://<HOST>/api/v3`).
@@ -268,6 +272,8 @@ components:
     McpServerOptions:
       type: object
       additionalProperties: false
+      # `auth_token` is checked by the server, not sent: `url` is the address where it listens
+      x-sent-to: []
       description: MCP server configuration for the `mcp server` command.
       properties:
         transport:
@@ -378,6 +384,9 @@ components:
     SmtpOptions:
       type: object
       additionalProperties: false
+      # The password, and the token obtained with `oauth`, are sent to `server` (see `Security#check_credentials_in`)
+      x-sent-to:
+        - server
       description: SMTP email server configuration.
       required:
         - server
@@ -434,6 +443,9 @@ components:
           type: object
           # Open: the keys are the parameters of the token creator of `grant_method`, they depend on it
           additionalProperties: true
+          # Secrets of the token creator (e.g. `auth.password`, client secret) are sent to its token endpoint, and the token to `server`
+          x-sent-to:
+            - base_url
           title: 'For `auth` `xoauth2`: parameters of the OAuth token creator'
           description: >-
             For `auth` `xoauth2`: parameters of the OAuth token creator, `grant_method` (e.g. `generic`, `jwt`) and its parameters
@@ -798,6 +810,8 @@ components:
           description: UID of the shared folder where `config vault create` adds records (not needed to read).
     VaultFileOptions:
       type: object
+      # `password` decrypts the local file: not sent
+      x-sent-to: []
       description: Encrypted file secret store. Reference `@vault://<store>/<label>[#<field>]`, field `password` by default.
       additionalProperties: false
       required:

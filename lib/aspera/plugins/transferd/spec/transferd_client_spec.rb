@@ -137,6 +137,9 @@ module Aspera
           expect { run_cli('transferd', 'stop', '--url=:55002', '--security.level=high') { |home| FileUtils.mkdir_p(Aspera::Plugins::Transferd::Product.left_running_folder(home, ':55002')) } }
             .to(raise_error(SystemExit))
           expect(ran).to(be(false))
+        ensure
+          # The level set by the command line stays: specs that follow load bundles, refused at level high
+          Aspera::Cli::Security.instance.reset
         end
       end
 

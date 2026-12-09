@@ -8,6 +8,8 @@ require_relative '../../cli/special_values'
 require_relative '../../nagios'
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../environment'
+require_relative '../../cli/security'
 require_relative '../../oauth/client/json_credentials'
 require_relative '../../transfer/spec'
 require_relative '../../schema/registry'
@@ -626,7 +628,9 @@ module Aspera
           return Cli::Result::Text.new(resp.body) unless dependencies
           disposition = resp['Content-Disposition']
           file_name = disposition && Rest.parse_header(disposition)[:parameters][:filename]
-          file_path = File.join(transfer.destination_folder(Aspera::Transfer::Spec::DIRECTION_RECEIVE), File.basename(file_name || "Workflow_#{workflow_id}.wkf"))
+          # The name comes from the server, the folder from the client
+          file_name = Environment.plain_filename(File.basename(file_name || "Workflow_#{workflow_id}.wkf"))
+          file_path = Cli::Security.instance.writable_path(File.join(transfer.destination_folder(Aspera::Transfer::Spec::DIRECTION_RECEIVE), file_name))
           File.binwrite(file_path, resp.body)
           Cli::Result::Status.new("Saved to: #{file_path}")
         end
