@@ -215,9 +215,14 @@ module Aspera
         def stop
           return if @pid.nil?
           Log.log.debug("Stopping daemon #{@pid}")
-          ::Process.kill(:KILL, @pid)
-          _, status = ::Process.wait2(@pid)
-          Log.log.debug("daemon stopped #{status}")
+          begin
+            ::Process.kill(:KILL, @pid)
+            _, status = ::Process.wait2(@pid)
+            Log.log.debug("daemon stopped #{status}")
+          rescue Errno::ESRCH, Errno::ECHILD
+            # The daemon ended by itself: its files are still deleted
+            Log.log.debug("daemon #{@pid} already ended")
+          end
           @pid = nil
           remove_runtime_dir
           delete_files(logs: !@keep_logs)

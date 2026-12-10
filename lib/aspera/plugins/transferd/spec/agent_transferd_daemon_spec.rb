@@ -154,6 +154,12 @@ RSpec.describe(Aspera::Plugins::Transferd::Product) do
         expect(files_left).to(eq([false, false, false]))
       end
 
+      it 'deletes them when the daemon has already ended' do
+        allow(::Process).to(receive(:kill).with(:KILL, 12_345).and_raise(Errno::ESRCH))
+        daemon.stop
+        expect(files_left).to(eq([false, false, false]))
+      end
+
       it 'keeps its logs if it did not start' do
         daemon.keep_logs = true
         daemon.stop
