@@ -192,6 +192,26 @@ RSpec.describe(Aspera::Environment) do
     end
   end
 
+  describe '.to_utf8' do
+    it 'returns valid UTF-8 strings unchanged' do
+      expect(described_class.to_utf8('hello world')).to(eq('hello world'))
+      expect(described_class.to_utf8("accent: \u00E9\u00E8\u00E0")).to(eq("accent: \u00E9\u00E8\u00E0"))
+    end
+
+    it 'converts Windows-1252 strings to valid UTF-8' do
+      win_str = "Le chemin d\x92acc\xE8s sp\xE9cifi\xE9 n\x92est pas valide.".b
+      converted = described_class.to_utf8(win_str)
+      expect(converted).to(eq('Le chemin d’accès spécifié n’est pas valide.'))
+      expect(converted.encoding).to(eq(Encoding::UTF_8))
+      expect(converted).to(be_valid_encoding)
+    end
+
+    it 'returns non-string objects unchanged' do
+      expect(described_class.to_utf8(123)).to(eq(123))
+      expect(described_class.to_utf8(nil)).to(be_nil)
+    end
+  end
+
   describe '.write_file_restricted' do
     it 'creates the file with restricted access, not only after writing' do
       Dir.mktmpdir do |dir|

@@ -51,6 +51,16 @@ RSpec.describe(Aspera::Ssh) do
       end
     end
 
+    context 'with Windows-1252 stderr from a Windows host' do
+      let(:answer) { {executed: true, stdout: '', stderr: "Le chemin d\x92acc\xE8s sp\xE9cifi\xE9 n\x92est pas valide.\n".b, status: 1} }
+
+      it 'converts stderr to valid UTF-8' do
+        _, error, = ssh.capture('dir')
+        expect(error).to(eq("Le chemin d’accès spécifié n’est pas valide.\n"))
+        expect(error).to(be_valid_encoding)
+      end
+    end
+
     it 'sends the input of the command' do
       expect(ssh.capture('cat', input: 'data')).to(eq(["out\n", '', 0]))
       expect(channel.input).to(eq('data'))

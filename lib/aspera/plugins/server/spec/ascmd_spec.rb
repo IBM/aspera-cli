@@ -163,7 +163,7 @@ RSpec.describe(Aspera::Plugins::Server::AsCmd) do
       {
         'Linux 6.8.0 #1 SMP'                       => {NotFound: [2, 20], AccessDenied: [1, 13, 28_672], Error: [3, 5, 17, 39, -1]},
         'Darwin 27.2.0 Darwin Kernel Version 27.2' => {NotFound: [2, 20], AccessDenied: [1, 13, 28_672], Error: [3, 66]},
-        'Microsoft Windows 10.0 '                  => {NotFound: [2, 3, 267], AccessDenied: [5, 28_672], Error: [1, 13, 20, 145]}
+        'Microsoft Windows 10.0 '                  => {NotFound: [2, 3, 123, 161, 267], AccessDenied: [5, 28_672], Error: [1, 13, 20, 145]}
       }.each do |platform, classes|
         classes.each do |name, codes|
           codes.each do |errno|
@@ -186,6 +186,13 @@ RSpec.describe(Aspera::Plugins::Server::AsCmd) do
 
     it 'decodes errno as signed (-1: error of ascmd itself)' do
       expect { execute(info + error(-1, 'Usage: as_rm <path>'), :rm, %w[/a]) }.to(raise_error(described_class::Error, 'ascmd: Usage: as_rm <path> (-1)'))
+    end
+
+    it 'decodes Windows-1252 error strings from Windows servers into valid UTF-8' do
+      win_err = "Le chemin d\x92acc\xE8s sp\xE9cifi\xE9 n\x92est pas valide.".b
+      expect do
+        execute(info('Microsoft Windows 10.0 ') + error(161, win_err), :ls, %w[/])
+      end.to(raise_error(described_class::NotFound, 'ascmd: Le chemin d’accès spécifié n’est pas valide. (161)'))
     end
 
     it 'reports the commands without reply' do

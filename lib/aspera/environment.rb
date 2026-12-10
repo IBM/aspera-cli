@@ -74,6 +74,17 @@ module Aspera
     ].freeze
 
     class << self
+      # Convert a text string to valid UTF-8, using fallback encoding (default: Windows-1252) if not valid UTF-8.
+      # @param string   [String, Object] text to convert
+      # @param fallback [Encoding]       encoding to try when string is not valid UTF-8 (e.g. Windows-1252)
+      # @return [String, Object] valid UTF-8 string, or original object if not a String
+      def to_utf8(string, fallback: Encoding::Windows_1252)
+        return string unless string.is_a?(String)
+        str = string.dup.force_encoding(Encoding::UTF_8)
+        return str if str.valid_encoding?
+        string.dup.force_encoding(fallback).encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+      end
+
       def ruby_version
         return RbConfig::CONFIG['RUBY_PROGRAM_VERSION']
       end

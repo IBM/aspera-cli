@@ -5,6 +5,7 @@
 
 require_relative 'assert'
 require_relative 'log'
+require_relative 'environment'
 require 'net/ssh'
 require 'delegate'
 
@@ -25,10 +26,13 @@ module Aspera
 
       # Same as `Logger#add`, with severity `WARN` for `PUBLIC_KEY_ERROR` (other messages unchanged)
       def add(severity, message = nil, progname = nil, &block)
-        if severity.eql?(::Logger::ERROR) && message.nil? && block
+        if message.nil? && block
           message = yield
           block = nil
-          severity = ::Logger::WARN if message.to_s.match?(PUBLIC_KEY_ERROR)
+        end
+        if message.is_a?(String)
+          message = Environment.to_utf8(message)
+          severity = ::Logger::WARN if severity.eql?(::Logger::ERROR) && message.match?(PUBLIC_KEY_ERROR)
         end
         super(severity, message, progname, &block)
       end
@@ -147,7 +151,7 @@ module Aspera
         # wait for channel to finish and flush the session
         session.loop
       end
-      [response.join, error.join, exit_code]
+      [response.join, Environment.to_utf8(error.join), exit_code]
     end
   end
 end

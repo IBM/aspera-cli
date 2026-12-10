@@ -6,6 +6,7 @@
 # cspell:ignore errstr fstat zstr zmode zuid zgid zctime zatime zmtime fcount dcount ascmdtypes EDOCROOT
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../environment'
 
 module Aspera
   module Plugins
@@ -124,8 +125,8 @@ module Aspera
         ERRNO_CLASSES = {
           # ENOENT ENOTDIR, EPERM EACCES
           posix:   {NotFound => [2, 20], AccessDenied => [1, 13, AS_EDOCROOT]},
-          # ERROR_FILE_NOT_FOUND ERROR_PATH_NOT_FOUND ERROR_DIRECTORY, ERROR_ACCESS_DENIED
-          windows: {NotFound => [2, 3, 267], AccessDenied => [5, AS_EDOCROOT]},
+          # ERROR_FILE_NOT_FOUND ERROR_PATH_NOT_FOUND ERROR_INVALID_NAME ERROR_BAD_PATHNAME ERROR_DIRECTORY, ERROR_ACCESS_DENIED
+          windows: {NotFound => [2, 3, 123, 161, 267], AccessDenied => [5, AS_EDOCROOT]},
           unknown: {NotFound => [2], AccessDenied => [AS_EDOCROOT]}
         }.freeze
         # Start of field `platform` of the system information on Windows (`as_platform_os`), else the output of `uname`
@@ -350,7 +351,7 @@ module Aspera
         # @return [String, Integer, Time] decoded value
         def decode_value(type, value)
           case type
-          when :zstr then value.unpack1('Z*').force_encoding(Encoding::UTF_8)
+          when :zstr then Environment.to_utf8(value.unpack1('Z*'))
           # signed: errno is -1 for an error of ascmd itself
           when :int32 then decode_number(value, 'l>', 4)
           when :int64 then decode_number(value, 'Q>', 8)
