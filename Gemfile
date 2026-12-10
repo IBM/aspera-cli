@@ -11,6 +11,9 @@ gemspec
 # Platforms other than JRuby: `%i[ruby windows]`, C Ruby (`ruby`: Linux, macOS) and Windows (`windows`).
 # The GitHub dependency graph parses `platforms:` with a single symbol only: the other gems are checked by workflow `audit.yml` (`bundler-audit`)
 
+# `net-ssh` loads `fiddle` on Windows (Pageant) without declaring it: `fiddle` is a bundled gem since Ruby 4.0, Bundler only loads declared gems
+gem 'fiddle', '~> 1.1', platforms: :windows
+
 # Used for development
 group :build do
   gem 'rake', '~> 13.0'

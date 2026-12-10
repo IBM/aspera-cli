@@ -36,6 +36,8 @@ RSpec.configure do |config|
     Aspera::Cli::Security.instance.reset if defined?(Aspera::Cli::Security)
     # Secret values and keys declared, and option `log_secrets`: else a value that is a secret in one example (e.g. `x`) is hidden in the results of another one
     Aspera::Secret::Hider.instance.send(:initialize) if defined?(Aspera::Secret::Hider)
+    # Unicode support forced (option `out`, key `utf8`): else the detection is not run in the next examples
+    Aspera::Environment.unicode = nil if defined?(Aspera::Environment)
   end
   # Specs create parsers with program name `test`: env vars `TEST_*` (e.g. `TEST_INTERACTIVE` of the integration tests) would be taken as options
   config.around do |example|

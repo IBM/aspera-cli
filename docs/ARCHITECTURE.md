@@ -969,7 +969,7 @@ The runner gives each category of error a label and an exit code (`Cli::ExitCode
   - `rest/client_spec.rb`, `secret/hider_spec.rb`, `proxy_auto_config_spec.rb`, `schema_reader_spec.rb`, `string_ext_spec.rb`, `uri_reader_spec.rb`, `temp_file_manager_spec.rb`, `assert_spec.rb`, `environment_spec.rb`, `version_spec.rb`, …
 - Specs of a bundle are in `lib/aspera/plugins/<name>/spec/` (see [Plugin bundles](#plugin-bundles)), e.g. `agent_transfer_status_spec.rb` in `node/spec/` and `desktop/spec/`
 - Live tests requiring a server, tagged `:live` (e.g. `lib/aspera/plugins/server/spec/ascmd_ssh_live_spec.rb`)
-- Examples run in random order (`spec/spec_helper.rb`), so that an example that depends on the state left by another one (singletons, class attributes) is detected: `--seed <SEED>` runs the order of a failed run again, and `--bisect` finds the other example. An example that changes a state of the process restores it; the security level is reset after each example.
+- Examples run in random order (`spec/spec_helper.rb`), so that an example that depends on the state left by another one (singletons, class attributes) is detected: `--seed <SEED>` runs the order of a failed run again, and `--bisect` finds the other example. An example that changes a state of the process restores it; the security level, the secrets declared and the forced Unicode support are reset after each example.
 - Files are read as UTF-8 explicitly where their content matters: the specs pass without a locale (`LANG` not set).
 
 ### CI/CD Integration

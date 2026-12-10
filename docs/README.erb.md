@@ -7078,6 +7078,32 @@ $var="v"
 <%=cmd%> config echo "@json:$(@{ k = $var; x = $true } | ConvertTo-Json -Compress)"
 ```
 
+##### PowerShell: use the output as objects
+
+<%=tool%> can already filter and format its result without any other tool: options [`--out.select`](#option---outselect-selection-of-items), [`--out.fields`](#option---outfields-selection-of-fields) and [`--out.query`](#option---outquery-jmespath-expression) (JMESPath), and `--out.format` (`json`, `csv`, ...).
+For example (PowerShell 5: quote the `@json:` argument as shown above):
+
+```powershell
+<%=cmd%> config echo @json:'[{"name":"a","size":1},{"name":"b","size":5}]' --out.query='[?size > `2`].{name: name, size: size}' --out.format=json
+```
+
+A Windows user may still prefer to process the result with PowerShell, for example to use cmdlets or to combine it with other PowerShell data.
+A PowerShell pipe carries text from a native command: select JSON output, and convert it with `ConvertFrom-Json` to get objects that can be filtered with `Where-Object` and `Select-Object`.
+Option `--out.level=data` removes the messages that are not part of the result, so that the output is valid JSON.
+The parentheses around the conversion make the pipeline receive one object per element in PowerShell 5 and 7.
+
+```powershell
+(<%=cmd%> config echo @json:'[{"name":"a","size":1},{"name":"b","size":5}]' --out.format=json --out.level=data | ConvertFrom-Json) | Where-Object size -gt 2 | Select-Object name, size
+```
+
+```text
+name size
+---- ----
+b       5
+```
+
+For PowerShell 5, use one of the [quoting methods](#powershell-5) for the argument of `@json:`.
+
 #### Extended Value (JSON, Ruby, ...)
 
 Some values provided to <%=tool%> (options, **Command Parameters**) are expected to be [Extended Values](#extended-value-syntax), that is, not a simple `String`, but a composite structure (`Hash`, `Array`).
