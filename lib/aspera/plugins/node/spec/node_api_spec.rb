@@ -187,15 +187,17 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
       expect(api.read_with_pages('users', {'per_page' => 2})).to(eq([1, 2, 3]))
     end
 
-    it 'returns the items read before an error' do
+    it 'raises the error of a page: no partial list, and the spinner is stopped' do
       calls = 0
       allow(api).to(receive(:read)) do
         calls += 1
         raise Aspera::Rest::CallError, 'gone' if calls > 1
         [[1, 2], {}]
       end
-      expect(api.read_with_pages('users', {'per_page' => 2})).to(eq([1, 2]))
-      expect(warnings).to(include('Aspera::Rest::CallError gone'))
+      actions = []
+      allow(Aspera::Rest::Parameters.instance).to(receive(:spinner_cb).and_return(->(_title = nil, action: :spin) { actions << action }))
+      expect { api.read_with_pages('users', {'per_page' => 2}) }.to(raise_error(Aspera::Rest::CallError, 'gone'))
+      expect(actions).to(eq(%i[spin spin fail]))
     end
   end
 end

@@ -609,6 +609,7 @@ module Aspera
         # @param kwargs [Hash] Other parameters for Rest::Client#read
         #
         # @return [Array<Hash>] List of folder entries (files, folders, links)
+        # @raise [Rest::CallError] If a page cannot be read: no partial list is returned
         def read_with_pages(subpath, query = nil, **kwargs)
           items = []
           query ||= {}
@@ -623,12 +624,11 @@ module Aspera
             suffix ||= "/#{http[HEADER_X_TOTAL_COUNT]}" if http[HEADER_X_TOTAL_COUNT]
             query['page'] += 1
           end
-        rescue StandardError => e
-          Log.log.warn { "#{e.class} #{e.message}" }
-          Log.log.debug { (['Backtrace:'] + e.backtrace).join("\n") }
-        ensure
           Rest::Parameters.instance.spinner_cb.call(items.count, action: :success)
-          return items # rubocop:disable Lint/EnsureReturn
+          items
+        rescue StandardError
+          Rest::Parameters.instance.spinner_cb.call(action: :fail)
+          raise
         end
 
         private
