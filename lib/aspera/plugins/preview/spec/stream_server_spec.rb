@@ -11,6 +11,7 @@ require_relative '../../../cli/context'
 require_relative '../../../cli/parser'
 require_relative '../commands'
 require_relative '../stream_servlet'
+require_relative 'server_api'
 require 'json'
 require 'net/http'
 require 'securerandom'
@@ -46,9 +47,9 @@ module Aspera
 
         let(:max_sessions) { 4 }
         let(:idle_sec) { 60 }
-        let(:engine) { StreamEngine.new(docroot: @docroot, max_sessions: max_sessions, threads: 2, idle_sec: idle_sec) }
+        let(:engine) { StreamEngine.new(docroot: @docroot, max_sessions: max_sessions, max_images: 1, threads: 2, idle_sec: idle_sec) }
         let(:server) { WebServerSimple.new(URI.parse('http://127.0.0.1:0')) }
-        let(:http) { Net::HTTP.start(server.uri.hostname, server.uri.port, read_timeout: 60) }
+        let(:http) { Net::HTTP.start(server.uri.hostname, server.uri.port, read_timeout: 60).extend(ServerApi::Checked) }
 
         before do
           allow(TempFileManager.instance).to(receive(:global_temp).and_return(@tmp))

@@ -346,6 +346,8 @@ The mp4 previews above are short extracts, generated in advance.
 The command `server` starts a web server that plays a whole video in a browser, also in formats that browsers do not support (for example MXF or ProRes), without preparation: `ffmpeg` transcodes it while it is watched.
 It does not use the Node API, nor the other options of plugin `preview`.
 
+It also converts images to WebP, so that a browser shows formats that it does not support, or large photos, without download of the original: see [Images](#images-of-the-preview-server).
+
 It is intended to run close to the storage of HSTS, behind a web application that decides who can watch a video:
 
 1. The application opens a session for a video, with the key of the server (`api_key`).
@@ -355,6 +357,7 @@ It is intended to run close to the storage of HSTS, behind a web application tha
 
 > [!NOTE]
 > `ffmpeg` and `ffprobe` are required, with an H.264 encoder (see [Video: FFmpeg](#video-ffmpeg)).
+> ImageMagick is required for images only (see [Image: ImageMagick and `optipng`](#image-imagemagick-and-optipng), `optipng` is not used): it is checked when the server starts, and the log tells if it is missing.
 
 It takes an optional `Hash` argument with the following parameters:
 
@@ -380,15 +383,18 @@ Endpoints:
 |----------|---------------------------|-------------|-------------------------------------------------------------------------------------------------|
 | `POST`   | `/sessions`               | Application | Open a video. Returns `id`, `playlist` (path on this server), and information on the video.     |
 | `DELETE` | `/sessions/{id}`          | Application | Close the session.                                                                              |
+| `POST`   | `/images`                 | Application | Convert an image. Returns the image in WebP, there is no session.                               |
 | `GET`    | `/play/{id}/index.m3u8`   | Browser     | Playlist, and the files it refers to. No key: the random `id` gives the right to play the video. |
 | `GET`    | `/health`                 | Monitoring  | Status of the server.                                                                           |
 
-The body of `POST /sessions` describes the source:
+The file [`server_api.yaml`](https://github.com/IBM/aspera-cli/blob/main/lib/aspera/plugins/preview/schemas/server_api.yaml) describes this API in detail (OpenAPI 3.1): fields, headers, statuses, error codes and limits.
+
+The body of `POST /sessions` and `POST /images` describes the source:
 
 | Type   | Parameters | Access |
 |--------|------------|--------|
 | `file` | `path` | File in the folder `docroot`. Paths leading out of it, also through symbolic links, are rejected. |
-| `ascp` | `path`, `size`, and the parameters `remote_host`, `remote_user`, `ssh_port`, `fasp_port` and `token` of a download transfer spec | Only the parts of the file that are needed are downloaded from HSTS, with one `ascp` session per video. `ascp` must be installed. |
+| `ascp` | `path`, `size`, and the parameters `remote_host`, `remote_user`, `ssh_port`, `fasp_port` and `token` of a download transfer spec | Only the parts of the file that are needed are downloaded from HSTS, with one `ascp` session per video or image. `ascp` must be installed. |
 
 In case of error, the body of the response gives one of these codes:
 
@@ -398,10 +404,10 @@ In case of error, the body of the response gives one of these codes:
 | 400  | `invalid_source`       | The description of the source is not valid.            |
 | 401  | `unauthorized`         | Missing or wrong key.                                  |
 | 404  | `not_found`            | No such file, or no such session.                      |
-| 422  | `format_not_supported` | Not a video, or a format that is not supported.        |
+| 422  | `format_not_supported` | Not a video or an image, or a format that is not supported. |
 | 502  | `source_unavailable`   | The file cannot be read, for example token refused.    |
-| 503  | `engine_busy`          | `max_sessions` videos are already played.              |
-| 504  | `source_too_slow`      | The video could not be opened in about 25 seconds.     |
+| 503  | `engine_busy`          | `max_sessions` videos are already played, or `max_images` images are being converted. |
+| 504  | `source_too_slow`      | The video could not be opened, or the image converted, in about 25 seconds. |
 
 Supported containers: MP4, MOV, MXF, MKV, WebM, AVI, MPEG-TS, MPEG-PS and ASF (WMV).
 A recording without duration (for example a live recording in MKV, WebM or WMV) is refused with `format_not_supported`.
@@ -421,8 +427,31 @@ Transcoding uses a lot of CPU: adapt `max_sessions` and `threads` to the number 
 The transcoded parts are kept in the temporary folder until the end of the session: about 1.4 GB per hour watched.
 
 > [!WARNING]
-> An application that has the key can play any video of `docroot`: it shall check the rights of its users.
+> An application that has the key can play any video, and see any image, of `docroot`: it shall check the rights of its users.
 > When the web page is served from another origin, set `allowed_origin`.
+
+#### Images of the preview server
+
+```shell
+curl -H 'Authorization: Bearer <%=ph :api_key%>' -H 'Content-Type: application/json' -d '{"type":"file","path":"/folder/photo.tif"}' -o photo.webp http://localhost:8080/images
+```
+
+The image is reduced to fit in 2560 x 2560 pixels, never enlarged, and turned as its EXIF orientation tells.
+Colors are converted to sRGB, transparency is kept, and metadata (EXIF, GPS position) are removed.
+Of a file with several images, only the first one is converted; the layers of a PSD are merged.
+Headers `X-Image-Width`, `X-Image-Height` and `X-Image-Codec` describe the original.
+
+Supported formats: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (DNG, CR2, NEF, ARW), when the installed ImageMagick reads them: `magick convert -list format`.
+Other formats, such as SVG and PDF, are always refused.
+
+The images can come from anybody, so ImageMagick (version 6 or 7) runs with restrictions:
+
+- The format is found in the content of the file, not chosen by ImageMagick. The extension is used only for TGA and camera RAW.
+- A security policy, given by the server, allows only these formats, and no external program nor network access.
+  The policy of the system (`policy.xml`) also applies, after this one: it can refuse more formats or lower the limits, but do not allow there the formats that this policy refuses.
+- An image has at most 512 MiB and 120 million pixels, and is converted in about 25 seconds, transfer included.
+
+A conversion uses up to 2 GiB of memory for the largest images (about 10 to 16 bytes per pixel): adapt `max_images` to the memory of the server.
 
 <%=include_commands_for_plugin(:preview)%>
 

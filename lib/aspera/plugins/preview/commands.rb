@@ -508,7 +508,7 @@ module Aspera
             {name: :format, description: 'Preview output format', allowed: Generator::PREVIEW_FORMATS, mandatory: false, default: :png}
           ]
         # Server that listens on the network, reads a local folder, and runs local programs
-        command :server, description: 'Start a web server that plays videos in a browser, transcoded on demand', security: :low,
+        command :server, description: 'Start a web server that plays videos in a browser, transcoded on demand, and converts images', security: :low,
           arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: SERVER_OPTIONS}]
 
         # --- setup ---
@@ -612,7 +612,7 @@ module Aspera
           engine = nil
           WebServerSimple.serve(parameters, StreamServlet, protected: !api_key.nil?, what: 'api_key', type: Cli::BadArgument) do
             Log.log.warn('No api_key: the server opens videos without authentication') if api_key.nil?
-            engine = StreamEngine.new(**parameters.slice(:docroot, :max_sessions, :threads, :idle_sec), agent_options: parameters[:agent].symbolize_keys)
+            engine = StreamEngine.new(**parameters.slice(:docroot, :max_sessions, :max_images, :threads, :idle_sec), agent_options: parameters[:agent].symbolize_keys)
             [engine, parameters.slice(:api_key, :allowed_origin)]
           end
           Cli::Result::Status.new('Preview server terminated')

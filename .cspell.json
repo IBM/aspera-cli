@@ -18,6 +18,7 @@
     "**/*.html",
     "**/*.pptx",
     "**/*.svg",
+    "**/*.icc",
     "spec/fixtures/ascp_logs"
   ],
   "dictionaryDefinitions": [

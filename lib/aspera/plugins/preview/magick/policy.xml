@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Security policy of ImageMagick for the images of `preview server` (see image_converter.rb): only these formats, no program, no network, no file name read in a file. -->
+<!-- In each domain, the last rule that matches a name decides. -->
+<policymap>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read" pattern="{ARW,BMP,CR2,DNG,DPX,EXR,GIF,HEIC,ICC,J2K,JP2,JPEG,NEF,PNG,PSD,TGA,TIFF}"/>
+  <policy domain="coder" rights="read | write" pattern="WEBP"/>
+</policymap>

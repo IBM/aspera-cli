@@ -17,6 +17,7 @@ module Aspera
     module Preview
       # Web API of command `preview server`:
       # - sessions, for the application: `POST /sessions`, `DELETE /sessions/<id>`, with the key of the API
+      # - images, for the application: `POST /images`, with the key of the API, gives the image converted to WebP
       # - HLS, for the browser: `GET /play/<id>/<file>`, the random identifier gives the right to play
       class StreamServlet < WEBrick::HTTPServlet::AbstractServlet
         include ServletHelpers
@@ -73,10 +74,10 @@ module Aspera
         end
 
         def do_POST(request, response)
-          return json_error(response, 404, 'not_found') unless request.path_info.eql?('/sessions')
+          return json_error(response, 404, 'not_found') unless %w[/sessions /images].include?(request.path_info)
           return json_error(response, 401, 'unauthorized') unless authorized?(request)
-          id, session = @engine.open(JSON.parse(request.body.to_s))
-          json_response(response, 201, {id: id, playlist: "/play/#{id}/#{PLAYLIST}", **session.media})
+          spec = JSON.parse(request.body.to_s)
+          request.path_info.eql?('/images') ? send_image(response, spec) : open_session(response, spec)
         rescue StandardError => e
           raise if e.is_a?(WEBrick::HTTPStatus::Status)
           Log.log.warn { "preview refused: #{e.class}: #{e.message}" }
@@ -90,6 +91,22 @@ module Aspera
         end
 
         private
+
+        def open_session(response, spec)
+          id, session = @engine.open(spec)
+          json_response(response, 201, {id: id, playlist: "/play/#{id}/#{PLAYLIST}", **session.media})
+        end
+
+        def send_image(response, spec)
+          image = @engine.image(spec, running: -> { @server.status.eql?(:Running) })
+          response['Content-Type'] = 'image/webp'
+          response['Cache-Control'] = 'private, no-store'
+          response['X-Content-Type-Options'] = 'nosniff'
+          response['X-Image-Width'] = image.width
+          response['X-Image-Height'] = image.height
+          response['X-Image-Codec'] = image.codec
+          response.body = image.data
+        end
 
         def authorized?(request) = @api_key.nil? || OpenSSL.secure_compare(authorization(request, 'Bearer').to_s, @api_key)
       end

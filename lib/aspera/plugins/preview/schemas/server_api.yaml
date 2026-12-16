@@ -1,0 +1,490 @@
+openapi: 3.1.0
+info:
+  title: Preview server API
+  version: 1.0.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  description: |
+    Web API of the server started with command `ascli preview server`.
+
+    - Videos: a web application opens a session with the key of the server, and gives the address of the playlist to its web page.
+      The browser plays it directly from the server (HLS, H.264 and AAC), transcoded by `ffmpeg` while it is watched.
+      The application closes the session, else the server closes it after a time without request of the player (parameter `idle_sec`, 300 seconds by default).
+    - Images: the application sends the same description of a source, and the answer is the image converted to WebP. Nothing is kept, there is no session.
+
+    The server checks the key, not the rights of a user: this is the role of the application.
+
+    ## Limits
+
+    - A video shall be opened, or an image converted, in 24 seconds, else the answer is 504.
+    - Sessions open at the same time: parameter `max_sessions`, 4 by default. Images converted at the same time: parameter `max_images`, 2 by default.
+      When the limit is reached, the answer is 503 at once.
+    - Image: 512 MiB and 120 million pixels at most.
+
+    ## Requests of web pages
+
+    - Header `Origin`, when present, shall be the origin of the server, or the one of parameter `allowed_origin`, else the answer is 403.
+    - When the server listens on a loopback address, header `Host` shall be a loopback name or address, else the answer is 403.
+    - With parameter `allowed_origin`, the answers of `/play` have header `Access-Control-Allow-Origin`.
+      There is no answer to preflight requests (`OPTIONS`): a web page can play a video, it cannot open a session.
+servers:
+  - url: http://localhost:8080
+    description: Default address, see parameter `url` of the command.
+security:
+  - apiKey: []
+tags:
+  - name: Application
+    description: Called by the web application, with the key of the server.
+  - name: Browser
+    description: Called by the player in the web page, without key.
+  - name: Monitoring
+    description: Status of the server.
+paths:
+  /sessions:
+    post:
+      operationId: openSession
+      tags: [Application]
+      summary: Open a video
+      description: |
+        Read the description of the video, and open a session to play it. No part of the video is transcoded yet.
+
+        Containers read: MP4, MOV, MXF, Matroska, WebM, AVI, MPEG-TS, MPEG-PS, ASF (WMV).
+      requestBody:
+        $ref: '#/components/requestBodies/Source'
+      responses:
+        '201':
+          description: Session open.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SourceNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/FormatNotSupported'
+        '502':
+          $ref: '#/components/responses/SourceUnavailable'
+        '503':
+          $ref: '#/components/responses/Busy'
+        '504':
+          $ref: '#/components/responses/TooSlow'
+  /sessions/{id}:
+    delete:
+      operationId: closeSession
+      tags: [Application]
+      summary: Close a session
+      description: Stop the transcoding and the transfer, and delete the temporary files of the session.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '204':
+          description: Session closed. The answer is the same if there is no such session.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /images:
+    post:
+      operationId: convertImage
+      tags: [Application]
+      summary: Convert an image to WebP
+      description: |
+        The image is reduced to fit in 2560 x 2560 pixels, never enlarged, and turned as its EXIF orientation tells.
+        Colors are converted to sRGB, transparency is kept, metadata (EXIF, GPS position...) are removed.
+        Of a file with several images, only the first one is converted; the layers of a PSD are merged.
+
+        Formats read: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (DNG, CR2, NEF, ARW), if the ImageMagick of the server reads them.
+        The format is found in the content of the file. The extension is used only for TGA and camera RAW.
+      requestBody:
+        $ref: '#/components/requestBodies/Source'
+      responses:
+        '200':
+          description: Image converted.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/ContentTypeOptions'
+            X-Image-Width:
+              description: Width of the original image in pixels, once turned.
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+            X-Image-Height:
+              description: Height of the original image in pixels, once turned.
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+            X-Image-Codec:
+              description: Codec of the original image, as named by `ffmpeg`. For camera RAW, name of the format.
+              required: true
+              schema:
+                type: string
+                enum: [mjpeg, png, gif, bmp, webp, tiff, psd, jpeg2000, dpx, exr, targa, hevc, dng, cr2, nef, arw]
+          content:
+            image/webp: {}
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/SourceNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/FormatNotSupported'
+        '502':
+          $ref: '#/components/responses/SourceUnavailable'
+        '503':
+          $ref: '#/components/responses/Busy'
+        '504':
+          $ref: '#/components/responses/TooSlow'
+  /play/{id}/{file}:
+    get:
+      operationId: getMedia
+      tags: [Browser]
+      summary: Get the playlist, or a file of the playlist
+      description: |
+        - `index.m3u8`: playlist (HLS) of the whole video, in segments of 6 seconds
+        - `init.mp4`: first part, common to all segments
+        - `<number>.m4s`: segment, from `0`. The answer waits until it is transcoded, for 60 seconds at most.
+
+        No key: the random identifier of the session gives the right to play the video.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - name: file
+          in: path
+          required: true
+          description: Name of the file.
+          schema:
+            type: string
+            pattern: ^(index\.m3u8|init\.mp4|\d{1,6}\.m4s)$
+          example: index.m3u8
+      responses:
+        '200':
+          description: Playlist, or part of the video.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AllowOrigin'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/ContentTypeOptions'
+          content:
+            application/vnd.apple.mpegurl:
+              schema:
+                type: string
+            video/mp4: {}
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such session (unknown, or closed) or file, or segment that could not be transcoded.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AllowOrigin'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/ContentTypeOptions'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFoundError'
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Monitoring]
+      summary: Get the status of the server
+      security: []
+      responses:
+        '200':
+          description: The server runs.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: |
+        Parameter `api_key` of the command.
+        A server that listens on a loopback address can be started without key: it then accepts all requests.
+  parameters:
+    SessionId:
+      name: id
+      in: path
+      required: true
+      description: Identifier of the session.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9]+$
+  headers:
+    AllowOrigin:
+      description: Value of parameter `allowed_origin`. Absent if it is not set.
+      schema:
+        type: string
+      example: https://shares.example.com
+    CacheControl:
+      description: The answer shall not be stored.
+      required: true
+      schema:
+        type: string
+        const: private, no-store
+    ContentTypeOptions:
+      description: The browser shall not guess another type.
+      required: true
+      schema:
+        type: string
+        const: nosniff
+  requestBodies:
+    Source:
+      description: Where the file is read.
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Source'
+          examples:
+            file:
+              summary: File in the local folder of the server
+              value:
+                type: file
+                path: /folder/video.mxf
+            ascp:
+              summary: File on HSTS
+              value:
+                type: ascp
+                path: /folder/video.mxf
+                size: 1073741824
+                remote_host: hsts.example.com
+                remote_user: xfer
+                ssh_port: 33001
+                fasp_port: 33001
+                token: <TOKEN>
+  responses:
+    InvalidRequest:
+      description: |
+        - `invalid_request`: the body is not JSON.
+        - `invalid_source`: a field of the source is missing, unknown or not valid, or the path is not a file of `docroot`.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [invalid_request, invalid_source]
+    Unauthorized:
+      description: The key is missing, or is not the one of the server.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [unauthorized]
+    Forbidden:
+      description: Header `Origin` or `Host` refused. `error` is a message, not a code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageError'
+    SourceNotFound:
+      description: No such file in `docroot` (source of type `file`). For a source of type `ascp`, the answer is then 502.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/NotFoundError'
+    UnsupportedMediaType:
+      description: Header `Content-Type` is not `application/json`. `error` is a message, not a code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MessageError'
+    FormatNotSupported:
+      description: |
+        The file is not a video or an image of a supported format, or it is empty or damaged.
+        Image: also if the file is too large, has too many pixels, or if ImageMagick is not installed (see the log of the server).
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [format_not_supported]
+    SourceUnavailable:
+      description: The file could not be read, e.g. the transfer failed, or any other failure (see the log of the server).
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [source_unavailable]
+    Busy:
+      description: Maximum number of sessions or images reached, or the server stops. Try again later.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [engine_busy]
+    TooSlow:
+      description: The video could not be opened, or the image converted, in the maximum time.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: string
+                enum: [source_too_slow]
+  schemas:
+    MessageError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Message. The other errors have a stable code, for programs, and their details are only in the log of the server.
+    NotFoundError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [not_found]
+    Session:
+      type: object
+      additionalProperties: false
+      required: [id, playlist, duration, width, height, video_codec, audio]
+      properties:
+        id:
+          type: string
+          description: Random identifier of the session. It gives the right to play the video.
+          pattern: ^[A-Za-z0-9]{40}$
+        playlist:
+          type: string
+          description: Path of the playlist, relative to the address of the server.
+          pattern: ^/play/[A-Za-z0-9]{40}/index\.m3u8$
+        duration:
+          type: number
+          description: Duration of the video in seconds.
+          exclusiveMinimum: 0
+        width:
+          type: integer
+          description: Width of the original video in pixels.
+        height:
+          type: integer
+          description: Height of the original video in pixels. The video played has 720 lines at most.
+        video_codec:
+          type: string
+          description: Video codec of the original, as named by `ffmpeg`.
+          examples:
+            - prores
+        audio:
+          type: boolean
+          description: '`true` if the video has sound.'
+    Source:
+      oneOf:
+        - $ref: '#/components/schemas/FileSource'
+        - $ref: '#/components/schemas/AscpSource'
+      discriminator:
+        propertyName: type
+        mapping:
+          file: '#/components/schemas/FileSource'
+          ascp: '#/components/schemas/AscpSource'
+    FileSource:
+      type: object
+      description: File in the local folder of the server (parameter `docroot`). Refused if the server has no such folder.
+      additionalProperties: false
+      required: [type, path]
+      properties:
+        type:
+          type: string
+          const: file
+        path:
+          type: string
+          description: Path in `docroot`. A path that leads out of it, also through a symbolic link, is refused.
+        size:
+          description: Ignored.
+    AscpSource:
+      type: object
+      description: |
+        File on HSTS, read with `ascp`: one session of `ascp` per video or image.
+        The address and the credentials are fields of the transfer spec of a download, e.g. answered by `POST /files/download_setup` of the Node API.
+      additionalProperties: false
+      required: [type, path, size, remote_host, remote_user]
+      properties:
+        type:
+          type: string
+          const: ascp
+        path:
+          type: string
+          description: Path of the file, as `source` in the transfer spec.
+          minLength: 1
+        size:
+          type: integer
+          description: Size of the file in bytes.
+          minimum: 1
+        remote_host:
+          type: string
+          description: Address of HSTS.
+          pattern: ^(?!-)
+        remote_user:
+          type: string
+          description: Transfer user.
+          pattern: ^(?!-)
+        ssh_port:
+          type: integer
+          description: SSH port (TCP).
+        fasp_port:
+          type: integer
+          description: FASP port (UDP).
+        token:
+          type: string
+          description: Transfer token.
+          pattern: ^(?!-)

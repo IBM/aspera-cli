@@ -42,6 +42,7 @@ drun
 dtmp
 ecdh
 endoflife
+Exif
 ffconcat
 ffprobe
 FILEERROR
@@ -50,6 +51,7 @@ filelock
 FIPS
 fpath
 frontmost
+ftyp
 ftype
 gempack
 gethostname
@@ -61,6 +63,7 @@ gtar
 gzipped
 hardlink
 hmac
+ICCP
 icode
 indx
 inkscape
@@ -91,15 +94,18 @@ luatex
 LZMA
 mainfont
 markdownlint
+Matroska
 mergeable
 mfra
 millis
+mjpeg
 mkdocs
 mkpath
 modelcontextprotocol
 modulemd
 monofont
 moof
+mpegurl
 MSVC
 msys
 multiprocess
@@ -110,6 +116,7 @@ noded
 NOLIC
 nologin
 noninteractive
+nosniff
 noxfer
 nproc
 nupkg
@@ -124,11 +131,14 @@ pandoc
 patchelf
 pbkdf
 persistable
+pids
 Pjns
 PKCS
 PMTU
+policymap
 precalc
 Preprocess
+prores
 proto
 protoc
 protos
@@ -148,6 +158,7 @@ rubyinstaller
 safelisted
 sarif
 scrollbars
+SDPX
 semgrep
 setremotelogin
 shinbox
@@ -177,6 +188,7 @@ venv
 windowszip
 workdir
 WRONLY
+XPDS
 xumlidot
 zipfile
 headerlink

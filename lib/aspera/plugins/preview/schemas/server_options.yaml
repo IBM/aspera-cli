@@ -2,7 +2,7 @@ $schema: https://json-schema.org/draft/2020-12/schema
 $id: https://github.com/IBM/aspera-cli/tree/main/lib/aspera/plugins/preview/schemas/server_options.yaml
 title: Preview server options
 description: >-
-  Parameters of command `preview server`: web server that plays videos in a browser, transcoded on demand.
+  Parameters of command `preview server`: web server that plays videos in a browser, transcoded on demand, and converts images.
 type: object
 additionalProperties: false
 properties:
@@ -35,7 +35,7 @@ properties:
   api_key:
     type: string
     description: >-
-      Key that the application sends to open and close sessions (header `Authorization: Bearer`).
+      Key that the application sends to open and close sessions, and to convert images (header `Authorization: Bearer`).
       Mandatory when `url` is not a loopback address.
       Generate it with `openssl rand -hex 32`: a weak key is refused (see `api_key_min_bits`).
     examples:
@@ -54,7 +54,7 @@ properties:
     type: string
     x-cli-complete: folder
     description: >-
-      Local folder of the videos, e.g. the storage of the transfer server, mounted read-only.
+      Local folder of the videos and images, e.g. the storage of the transfer server, mounted read-only.
       Paths of sources of type `file` are relative to it, and confined in it.
       Without it, only sources of type `ascp` are accepted.
     examples:
@@ -64,11 +64,16 @@ properties:
     minimum: 1
     default: 4
     description: Maximum number of videos played at the same time.
+  max_images:
+    type: integer
+    minimum: 1
+    default: 2
+    description: Maximum number of images converted at the same time.
   threads:
     type: integer
     minimum: 1
     default: 4
-    description: Number of threads of `ffmpeg`, for each video.
+    description: Number of threads of `ffmpeg` for each video, and of ImageMagick for each image.
   idle_sec:
     type: integer
     minimum: 1

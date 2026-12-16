@@ -4064,7 +4064,7 @@ Some commands start a web server, for a specific client:
 | `faspex5 postprocessing` | Faspex 5 web hooks | `secret_token` or `allowed_ips`, see [Faspex 4-style post-processing](#faspex-5-faspex-4-style-post-processing) |
 | `faspex5 gateway`, `aoc gateway` | Faspex 4 client applications | `username` and `password`, see [Faspex 4 Gateway](#faspex-5-faspex-4-gateway) |
 | `node emulator` | Node API clients, for tests | `username` and `password`, see [Node emulator](#node-emulator) |
-| `preview server` | Web application and its browsers, to play videos | `api_key`, see [Video player server](#video-player-server) |
+| `preview server` | Web application and its browsers, to play videos and show images | `api_key`, see [Video player server](#video-player-server) |
 
 By default, the server listens on a loopback address: `localhost`, an address of `127.0.0.0/8`, or `::1`.
 It can be reached only from the same host.
