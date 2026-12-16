@@ -1,0 +1,125 @@
+# frozen_string_literal: true
+
+# SPDX-FileCopyrightText: IBM Corp.
+# SPDX-License-Identifier: Apache-2.0
+
+require_relative '../../assert'
+require_relative '../../log'
+require_relative '../../temp_file_manager'
+require_relative '../../web_server_simple'
+require_relative 'ascp_source'
+require_relative 'file_source'
+require_relative 'source_servlet'
+require_relative 'stream_session'
+require 'fileutils'
+require 'securerandom'
+require 'tmpdir'
+require 'uri'
+
+module Aspera
+  module Plugins
+    module Preview
+      # Sessions of command `preview server`: each one plays one video, transcoded on demand.
+      #
+      # `ffmpeg` reads every source through a web server on the loopback address, with ranges of bytes:
+      # it is the same for all types of source, and `ffmpeg` opens no file itself.
+      class StreamEngine
+        # Maximum number of sessions reached
+        class BusyError < StandardError; end
+
+        TICK_SEC = 1
+        private_constant :TICK_SEC
+
+        # @param docroot       [String, nil] Folder of the sources of type `file`, refused if `nil`
+        # @param max_sessions  [Integer] Maximum number of sessions at the same time
+        # @param threads       [Integer] Number of threads of each `ffmpeg`
+        # @param idle_sec      [Integer] A session without request for that time is closed
+        # @param agent_options [Hash]    Parameters of agent `direct` for the sources of type `ascp`
+        def initialize(max_sessions:, threads:, idle_sec:, docroot: nil, agent_options: {})
+          @docroot = docroot
+          @max_sessions = max_sessions
+          @threads = threads
+          @idle_sec = idle_sec
+          @agent_options = agent_options
+          # id → session, `nil` while the source is opened
+          @sessions = {}
+          @mutex = Mutex.new
+          @source_server = WebServerSimple.new(URI.parse('http://127.0.0.1:0'))
+          @source_server.mount('/', SourceServlet, self)
+          @threads_running = [Thread.new { @source_server.start }, Thread.new { tick }]
+        end
+
+        # @param id [String]
+        # @return [StreamSession, nil]
+        def session(id) = @mutex.synchronize { @sessions[id] }
+
+        # Open a video
+        # @param spec [Hash] `type` (`file` or `ascp`) and `path`, with `ascp`: `size` and parameters of the transfer spec
+        # @return [Array(String, StreamSession)] Identifier, and session
+        # @raise [BusyError, ParameterError, StreamSession::FormatError, Transfer::Error, Errno::ENOENT]
+        def open(spec)
+          id = SecureRandom.alphanumeric(40)
+          @mutex.synchronize do
+            raise BusyError, 'too many sessions' if @sessions.size >= @max_sessions
+            @sessions[id] = nil
+          end
+          folder = Dir.mktmpdir('preview', TempFileManager.instance.global_temp)
+          source = open_source(spec, File.join(folder, 'source'))
+          # A source that cannot be read is not a problem of format
+          source.read(0, 1)
+          session = StreamSession.new(source: source, url: "#{@source_server.uri}/#{id}", folder: folder, threads: @threads)
+          @mutex.synchronize { @sessions[id] = session }
+          session.probe
+          [id, session]
+        rescue StandardError => e
+          close_session(id) unless id.nil?
+          source&.close if session.nil?
+          FileUtils.rm_rf(folder) unless folder.nil?
+          raise StreamSession::FormatError, 'empty file' if e.is_a?(EOFError)
+          raise
+        end
+
+        # @param id [String]
+        # @return [nil]
+        def close_session(id)
+          @mutex.synchronize { @sessions.delete(id) }&.close
+          nil
+        end
+
+        # Close all the sessions
+        # @return [nil]
+        def close
+          @mutex.synchronize { @sessions.keys }.each { |id| close_session(id) }
+          @source_server.shutdown
+          @threads_running.each(&:kill)
+          nil
+        end
+
+        private
+
+        def open_source(spec, folder)
+          Aspera.assert_type(spec, Hash, type: ParameterError)
+          values = spec.except('type', 'path', 'size')
+          case spec['type']
+          when 'file'
+            Aspera.assert(!@docroot.nil? && values.empty?, type: ParameterError) { 'source of type file' }
+            FileSource.new(docroot: @docroot, path: spec['path'])
+          when 'ascp' then AscpSource.new(path: spec['path'], size: spec['size'], transfer_spec: values, folder: folder, agent_options: @agent_options)
+          else raise ParameterError, 'type'
+          end
+        end
+
+        def tick
+          loop do
+            sleep(TICK_SEC)
+            @mutex.synchronize { @sessions.compact }.each do |id, session|
+              session.idle_sec > @idle_sec ? close_session(id) : session.progress
+            rescue StandardError => e
+              Log.log.error { "preview session: #{e.message}" }
+            end
+          end
+        end
+      end
+    end
+  end
+end

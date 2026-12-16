@@ -1,6 +1,7 @@
 name: preview
 title: Preview generation for Aspera access keys
 depends:
+  - direct
   - node
   - xfer
 gems:
@@ -9,4 +10,7 @@ commands: true
 schemas:
   - key: preview
     file: schemas/options.yaml
+    owned: true
+  - key: preview_server
+    file: schemas/server_options.yaml
     owned: true

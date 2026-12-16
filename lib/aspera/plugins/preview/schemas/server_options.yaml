@@ -1,0 +1,81 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://github.com/IBM/aspera-cli/tree/main/lib/aspera/plugins/preview/schemas/server_options.yaml
+title: Preview server options
+description: >-
+  Parameters of command `preview server`: web server that plays videos in a browser, transcoded on demand.
+type: object
+additionalProperties: false
+properties:
+  url:
+    type: string
+    description: >-
+      Address and port the server listens on.
+      Use `https://` with `cert`/`key` for TLS.
+    default: http://localhost:8080
+  cert:
+    type: string
+    x-cli-complete: file
+    description: >-
+      Path to the TLS certificate file.
+      Accepted formats: PEM (`.pem`) or PKCS12 (`.p12` / `.pfx`).
+    examples:
+      - /path/to/cert.pem
+  key:
+    type: string
+    x-cli-complete: file
+    description: Path to the PEM private key file, or the PKCS12 passphrase when `cert` is a `.p12`/`.pfx` file.
+    examples:
+      - /path/to/key.pem
+  chain:
+    type: string
+    x-cli-complete: file
+    description: Path to the PEM certificate chain file (appended as extra chain certificates).
+    examples:
+      - /path/to/chain.pem
+  api_key:
+    type: string
+    description: >-
+      Key that the application sends to open and close sessions (header `Authorization: Bearer`).
+      Mandatory when `url` is not a loopback address.
+      Generate it with `openssl rand -hex 32`: a weak key is refused (see `api_key_min_bits`).
+    examples:
+      - "<API_KEY>"
+  api_key_min_bits:
+    type: integer
+    minimum: 0
+    default: 80
+    description: Minimum estimated strength of `api_key`, in bits (log2 of the number of guesses to find it).
+  allowed_origin:
+    type: string
+    description: Origin of the web page that plays the videos, if it is not served at the same origin as this server (header `Access-Control-Allow-Origin`).
+    examples:
+      - https://shares.example.com
+  docroot:
+    type: string
+    x-cli-complete: folder
+    description: >-
+      Local folder of the videos, e.g. the storage of the transfer server, mounted read-only.
+      Paths of sources of type `file` are relative to it, and confined in it.
+      Without it, only sources of type `ascp` are accepted.
+    examples:
+      - /data/aspera
+  max_sessions:
+    type: integer
+    minimum: 1
+    default: 4
+    description: Maximum number of videos played at the same time.
+  threads:
+    type: integer
+    minimum: 1
+    default: 4
+    description: Number of threads of `ffmpeg`, for each video.
+  idle_sec:
+    type: integer
+    minimum: 1
+    default: 300
+    description: Time in seconds after which a session without request of the player is closed.
+  agent:
+    type: object
+    additionalProperties: true
+    default: {}
+    description: Parameters of the transfer agent `direct`, for sources of type `ascp`.

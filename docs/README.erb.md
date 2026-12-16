@@ -2955,7 +2955,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Plugins of the folders of option `plugin.folder` (by default, folder `plugins` of the configuration folder) | Ruby code: not loaded at other levels, also if the file was there before |
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
-| Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
+| Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway`, `preview server` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
 | Options `insecure`, `ignore_certificate`, `cert_stores`, and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
@@ -4064,6 +4064,7 @@ Some commands start a web server, for a specific client:
 | `faspex5 postprocessing` | Faspex 5 web hooks | `secret_token` or `allowed_ips`, see [Faspex 4-style post-processing](#faspex-5-faspex-4-style-post-processing) |
 | `faspex5 gateway`, `aoc gateway` | Faspex 4 client applications | `username` and `password`, see [Faspex 4 Gateway](#faspex-5-faspex-4-gateway) |
 | `node emulator` | Node API clients, for tests | `username` and `password`, see [Node emulator](#node-emulator) |
+| `preview server` | Web application and its browsers, to play videos | `api_key`, see [Video player server](#video-player-server) |
 
 By default, the server listens on a loopback address: `localhost`, an address of `127.0.0.0/8`, or `::1`.
 It can be reached only from the same host.

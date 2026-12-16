@@ -12,6 +12,7 @@ autoloaded
 binutils
 bootstrapper
 BRTT
+bwdif
 BWMEAS
 choco
 ciphertext
@@ -32,6 +33,7 @@ CWORD
 cyclomatic
 dedup
 dedupe
+deint
 devel
 devkit
 DOCKERHUB
@@ -40,6 +42,7 @@ drun
 dtmp
 ecdh
 endoflife
+ffconcat
 ffprobe
 FILEERROR
 filelists

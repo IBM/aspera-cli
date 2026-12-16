@@ -173,3 +173,27 @@ prev_folder:
     - --log-level=info
     - "--root-url=aspera:"
     - --ts.target_rate_kbps=1000000
+prev_server_start:
+  description: Start in background the server that plays videos in a browser.
+  tags:
+    - background
+  pre: generated_secret(:preview_server)
+  args:
+    - preview
+    - server
+    - '@json:{"url":"http://localhost:12349","api_key":"$(secret :preview_server)","api_key_min_bits":0,"docroot":"$(TMP)"}'
+  post: |
+    wait_listening(12349)
+    health = Net::HTTP.get(URI('http://localhost:12349/health'))
+    raise "unexpected: #{health}" unless health.include?('ok')
+    t.stop_process :prev_server_start
+prev_server_no_key:
+  description: The server does not listen on the network without a key.
+  tags:
+    - must_fail
+    - no_doc
+  expect: api_key is required
+  args:
+    - preview
+    - server
+    - '@json:{"url":"http://0.0.0.0:12349"}'

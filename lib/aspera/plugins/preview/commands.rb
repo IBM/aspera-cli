@@ -48,6 +48,8 @@ module Aspera
         AK_MARKER_FILE = '.aspera_access_key'
         LOG_LIMITER_SEC = 30.0
         REMOTE_ACCESS = 'aspera:'
+        # Schema of the parameters of command `server`
+        SERVER_OPTIONS = 'preview_server'
         private_constant :PREV_GEN_TAG,
           :PREVIEW_FOLDER_SUFFIX,
           :PREVIEW_BASENAME,
@@ -55,7 +57,8 @@ module Aspera
           :DEFAULT_PREVIEWS_FOLDER,
           :AK_MARKER_FILE,
           :LOG_LIMITER_SEC,
-          :REMOTE_ACCESS
+          :REMOTE_ACCESS,
+          :SERVER_OPTIONS
 
         # DSL option declarations
         option :skip_format,        description: 'Skip this preview format',                                                                                                      allowed: Generator::PREVIEW_FORMATS
@@ -504,6 +507,9 @@ module Aspera
             {name: :source_file, description: 'Local file to preview', complete: :file, access: :read},
             {name: :format, description: 'Preview output format', allowed: Generator::PREVIEW_FORMATS, mandatory: false, default: :png}
           ]
+        # Server that listens on the network, reads a local folder, and runs local programs
+        command :server, description: 'Start a web server that plays videos in a browser, transcoded on demand', security: :low,
+          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: SERVER_OPTIONS}]
 
         # --- setup ---
 
@@ -588,6 +594,30 @@ module Aspera
           formatter.display_status(status.data)
           generated_file_path = status.data.delete_prefix(MSG_GEN_TITLE)
           Cli::Result::Image.new(UriReader.file_url(generated_file_path))
+        end
+
+        def action_server(parameters: {}, **)
+          require_relative '../../secret/strength'
+          require_relative '../../web_server_simple'
+          require_relative 'stream_servlet'
+          # missing parameters take the default of the schema
+          defaults = Schema::Registry.instance.reader(SERVER_OPTIONS).current['properties'].filter_map { |name, property| [name.to_sym, property['default']] if property.key?('default') }.to_h
+          parameters = defaults.merge(parameters.symbolize_keys)
+          api_key = parameters[:api_key]
+          Secret::Strength.assert_strong(api_key, name: 'api_key', min_bits: parameters[:api_key_min_bits], type: Cli::BadArgument) unless api_key.nil?
+          Aspera.assert(parameters[:docroot].nil? || File.directory?(parameters[:docroot]), type: Cli::BadArgument) { "docroot: no such folder: #{parameters[:docroot]}" }
+          # Fail now, not when a video is opened
+          %i[ffmpeg ffprobe].each { |tool| Utils.silent_execute(tool, '-version') }
+          Utils.available_h264_encoder
+          engine = nil
+          WebServerSimple.serve(parameters, StreamServlet, protected: !api_key.nil?, what: 'api_key', type: Cli::BadArgument) do
+            Log.log.warn('No api_key: the server opens videos without authentication') if api_key.nil?
+            engine = StreamEngine.new(**parameters.slice(:docroot, :max_sessions, :threads, :idle_sec), agent_options: parameters[:agent].symbolize_keys)
+            [engine, parameters.slice(:api_key, :allowed_origin)]
+          end
+          Cli::Result::Status.new('Preview server terminated')
+        ensure
+          engine&.close
         end
 
         private

@@ -3038,7 +3038,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Plugins of the folders of option `plugin.folder` (by default, folder `plugins` of the configuration folder) | Ruby code: not loaded at other levels, also if the file was there before |
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
-| Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
+| Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway`, `preview server` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
 | Options `insecure`, `ignore_certificate`, `cert_stores`, and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
@@ -4322,6 +4322,7 @@ Some commands start a web server, for a specific client:
 | `faspex5 postprocessing` | Faspex 5 web hooks | `secret_token` or `allowed_ips`, see [Faspex 4-style post-processing](#faspex-5-faspex-4-style-post-processing) |
 | `faspex5 gateway`, `aoc gateway` | Faspex 4 client applications | `username` and `password`, see [Faspex 4 Gateway](#faspex-5-faspex-4-gateway) |
 | `node emulator` | Node API clients, for tests | `username` and `password`, see [Node emulator](#node-emulator) |
+| `preview server` | Web application and its browsers, to play videos | `api_key`, see [Video player server](#video-player-server) |
 
 By default, the server listens on a loopback address: `localhost`, an address of `127.0.0.0/8`, or `::1`.
 It can be reached only from the same host.
@@ -12705,6 +12706,90 @@ Nevertheless, `ascli` may or may not have direct file system access to the acces
 | `aspera:`     | Source files are **downloaded** to a temporary directory, and preview files are **uploaded** to the storage.<br/>Two transfers are performed using Aspera: one download transfer for source files, one upload transfer for preview files. |
 | `file:///<path>` | Files are accessed from the specified path locally. |
 
+### Video player server
+
+The mp4 previews above are short extracts, generated in advance.
+The command `server` starts a web server that plays a whole video in a browser, also in formats that browsers do not support (for example MXF or ProRes), without preparation: `ffmpeg` transcodes it while it is watched.
+It does not use the Node API, nor the other options of plugin `preview`.
+
+It is intended to run close to the storage of HSTS, behind a web application that decides who can watch a video:
+
+1. The application opens a session for a video, with the key of the server (`api_key`).
+1. The server replies with the address of a playlist (HLS).
+1. The application gives this address to its web page, and the browser plays it directly from the server: natively in Safari, or with a library such as `hls.js`.
+1. The application closes the session, else it is closed after `idle_sec` seconds without request.
+
+> [!NOTE]
+> `ffmpeg` and `ffprobe` are required, with an H.264 encoder (see [Video: FFmpeg](#video-ffmpeg)).
+
+It takes an optional `Hash` argument with the following parameters:
+
+| Field | Type | Description |
+| ---------------- | ------- | -------------------------------------------------------------------------------- |
+| `agent` | `Hash` | Parameters of the transfer agent `direct`, for sources of type `ascp`.<br/>Default: `{}`. |
+| `allowed_origin` | `String` | Origin of the web page that plays the videos, if it is not served at the same origin as this server (header `Access-Control-Allow-Origin`).<br/>Example: `https://shares.example.com`. |
+| `api_key` | `String` | Key that the application sends to open and close sessions (header `Authorization: Bearer`). Mandatory when `url` is not a loopback address. Generate it with `openssl rand -hex 32`: a weak key is refused (see `api_key_min_bits`).<br/>Example: `<API_KEY>`. |
+| `api_key_min_bits` | `Integer` | Minimum estimated strength of `api_key`, in bits (log2 of the number of guesses to find it).<br/>Default: `80`. |
+| `cert` | `String` | Path to the TLS certificate file. Accepted formats: PEM (`.pem`) or PKCS12 (`.p12` / `.pfx`).<br/>Example: `/path/to/cert.pem`. |
+| `chain` | `String` | Path to the PEM certificate chain file (appended as extra chain certificates).<br/>Example: `/path/to/chain.pem`. |
+| `docroot` | `String` | Local folder of the videos, e.g. the storage of the transfer server, mounted read-only. Paths of sources of type `file` are relative to it, and confined in it. Without it, only sources of type `ascp` are accepted.<br/>Example: `/data/aspera`. |
+| `idle_sec` | `Integer` | Time in seconds after which a session without request of the player is closed.<br/>Default: `300`. |
+| `key` | `String` | Path to the PEM private key file, or the PKCS12 passphrase when `cert` is a `.p12`/`.pfx` file.<br/>Example: `/path/to/key.pem`. |
+| `max_sessions` | `Integer` | Maximum number of videos played at the same time.<br/>Default: `4`. |
+| `threads` | `Integer` | Number of threads of `ffmpeg`, for each video.<br/>Default: `4`. |
+| `url` | `String` | Address and port the server listens on. Use `https://` with `cert`/`key` for TLS.<br/>Default: `http://localhost:8080`. |
+
+For details on `url` and HTTPS, see [Web service](#web-service).
+
+Start the server, it runs until interrupted:
+
+```shell
+ascli preview server @json:'{"url":"http://localhost:8080","api_key":"<API_KEY>","docroot":"/data/aspera"}'
+```
+
+Then, open a session:
+
+```shell
+curl -H 'Authorization: Bearer <API_KEY>' -H 'Content-Type: application/json' -d '{"type":"file","path":"/folder/video.mxf"}' http://localhost:8080/sessions
+```
+
+Endpoints:
+
+| Verb     | Path                      | Client      | Action                                                                                          |
+|----------|---------------------------|-------------|-------------------------------------------------------------------------------------------------|
+| `POST`   | `/sessions`               | Application | Open a video. Returns `id`, `playlist` (path on this server), and information on the video.     |
+| `DELETE` | `/sessions/{id}`          | Application | Close the session.                                                                              |
+| `GET`    | `/play/{id}/index.m3u8`   | Browser     | Playlist, and the files it refers to. No key: the random `id` gives the right to play the video. |
+| `GET`    | `/health`                 | Monitoring  | Status of the server.                                                                           |
+
+The body of `POST /sessions` describes the source:
+
+| Type   | Parameters | Access |
+|--------|------------|--------|
+| `file` | `path` | File in the folder `docroot`. Paths leading out of it, also through symbolic links, are rejected. |
+| `ascp` | `path`, `size`, and the parameters `remote_host`, `remote_user`, `ssh_port`, `fasp_port` and `token` of a download transfer spec | Only the parts of the file that are needed are downloaded from HSTS, with one `ascp` session per video. `ascp` must be installed. |
+
+In case of error, the body of the response gives one of these codes:
+
+| HTTP | Code                   | Cause                                                  |
+|------|------------------------|--------------------------------------------------------|
+| 400  | `invalid_request`      | The body is not JSON.                                  |
+| 400  | `invalid_source`       | The description of the source is not valid.            |
+| 401  | `unauthorized`         | Missing or wrong key.                                  |
+| 404  | `not_found`            | No such file, or no such session.                      |
+| 422  | `format_not_supported` | Not a video, or a format that is not supported.        |
+| 502  | `source_unavailable`   | The file cannot be read, for example token refused.    |
+| 503  | `engine_busy`          | `max_sessions` videos are already played.              |
+
+Supported containers: MP4, MOV, MXF, MKV, WebM, AVI, MPEG-TS, MPEG-PS and ASF (WMV).
+The video is transcoded to H.264 (720 lines at most) and AAC stereo.
+Transcoding uses a lot of CPU: adapt `max_sessions` and `threads` to the number of cores.
+The transcoded parts are kept in the temporary folder until the end of the session: about 1.4 GB per hour watched.
+
+> [!WARNING]
+> An application that has the key can play any video of `docroot`: it shall check the rights of its users.
+> When the web page is served from another origin, set `allowed_origin`.
+
 ### Tested commands for `preview`
 
 > [!NOTE]
@@ -12715,6 +12800,7 @@ check --skip-types=office
 events --once-only=yes --skip-types=office --log-level=info
 scan %id:1 --skip-types=office --log-level=info --root-url=aspera: --ts.target_rate_kbps=1000000
 scan --skip-types=office --log-level=info --skip-folders=/special/folder
+server @json:'{"url":"http://localhost:12349","api_key":"<PASSWORD>","api_key_min_bits":0,"docroot":"/data"}'
 show /etc/hosts --base=test
 show my_docx --base=test
 show my_mpg --base=test --video-png-conv=animated

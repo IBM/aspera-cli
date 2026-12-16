@@ -70,6 +70,7 @@ mgmtmess
 mimemagic
 Minitar
 minrate
+mkfifo
 mnemo
 msgclass
 mswin
@@ -79,6 +80,7 @@ newenv
 newevent
 nocov
 noecho
+nonblock
 nprocessors
 nsec
 optparse
@@ -86,11 +88,14 @@ Ossl
 peeraddr
 pgroup
 popen
+pread
 procs
 progname
 Protobuf
 psym
+pwrite
 rakelib
+rdonly
 rdwr
 readlines
 readuntil

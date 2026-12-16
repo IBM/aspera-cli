@@ -340,5 +340,76 @@ Nevertheless, <%=tool%> may or may not have direct file system access to the acc
 | `aspera:`     | Source files are **downloaded** to a temporary directory, and preview files are **uploaded** to the storage.<%=br%>Two transfers are performed using Aspera: one download transfer for source files, one upload transfer for preview files. |
 | `file:///<path>` | Files are accessed from the specified path locally. |
 
+### Video player server
+
+The mp4 previews above are short extracts, generated in advance.
+The command `server` starts a web server that plays a whole video in a browser, also in formats that browsers do not support (for example MXF or ProRes), without preparation: `ffmpeg` transcodes it while it is watched.
+It does not use the Node API, nor the other options of plugin `preview`.
+
+It is intended to run close to the storage of HSTS, behind a web application that decides who can watch a video:
+
+1. The application opens a session for a video, with the key of the server (`api_key`).
+1. The server replies with the address of a playlist (HLS).
+1. The application gives this address to its web page, and the browser plays it directly from the server: natively in Safari, or with a library such as `hls.js`.
+1. The application closes the session, else it is closed after `idle_sec` seconds without request.
+
+> [!NOTE]
+> `ffmpeg` and `ffprobe` are required, with an H.264 encoder (see [Video: FFmpeg](#video-ffmpeg)).
+
+It takes an optional `Hash` argument with the following parameters:
+
+<%=schema_to_table('preview_server')%>
+
+For details on `url` and HTTPS, see [Web service](#web-service).
+
+Start the server, it runs until interrupted:
+
+```shell
+<%=cmd%> preview server @json:'{"url":"http://localhost:8080","api_key":"<%=ph :api_key%>","docroot":"/data/aspera"}'
+```
+
+Then, open a session:
+
+```shell
+curl -H 'Authorization: Bearer <%=ph :api_key%>' -H 'Content-Type: application/json' -d '{"type":"file","path":"/folder/video.mxf"}' http://localhost:8080/sessions
+```
+
+Endpoints:
+
+| Verb     | Path                      | Client      | Action                                                                                          |
+|----------|---------------------------|-------------|-------------------------------------------------------------------------------------------------|
+| `POST`   | `/sessions`               | Application | Open a video. Returns `id`, `playlist` (path on this server), and information on the video.     |
+| `DELETE` | `/sessions/{id}`          | Application | Close the session.                                                                              |
+| `GET`    | `/play/{id}/index.m3u8`   | Browser     | Playlist, and the files it refers to. No key: the random `id` gives the right to play the video. |
+| `GET`    | `/health`                 | Monitoring  | Status of the server.                                                                           |
+
+The body of `POST /sessions` describes the source:
+
+| Type   | Parameters | Access |
+|--------|------------|--------|
+| `file` | `path` | File in the folder `docroot`. Paths leading out of it, also through symbolic links, are rejected. |
+| `ascp` | `path`, `size`, and the parameters `remote_host`, `remote_user`, `ssh_port`, `fasp_port` and `token` of a download transfer spec | Only the parts of the file that are needed are downloaded from HSTS, with one `ascp` session per video. `ascp` must be installed. |
+
+In case of error, the body of the response gives one of these codes:
+
+| HTTP | Code                   | Cause                                                  |
+|------|------------------------|--------------------------------------------------------|
+| 400  | `invalid_request`      | The body is not JSON.                                  |
+| 400  | `invalid_source`       | The description of the source is not valid.            |
+| 401  | `unauthorized`         | Missing or wrong key.                                  |
+| 404  | `not_found`            | No such file, or no such session.                      |
+| 422  | `format_not_supported` | Not a video, or a format that is not supported.        |
+| 502  | `source_unavailable`   | The file cannot be read, for example token refused.    |
+| 503  | `engine_busy`          | `max_sessions` videos are already played.              |
+
+Supported containers: MP4, MOV, MXF, MKV, WebM, AVI, MPEG-TS, MPEG-PS and ASF (WMV).
+The video is transcoded to H.264 (720 lines at most) and AAC stereo.
+Transcoding uses a lot of CPU: adapt `max_sessions` and `threads` to the number of cores.
+The transcoded parts are kept in the temporary folder until the end of the session: about 1.4 GB per hour watched.
+
+> [!WARNING]
+> An application that has the key can play any video of `docroot`: it shall check the rights of its users.
+> When the web page is served from another origin, set `allowed_origin`.
+
 <%=include_commands_for_plugin(:preview)%>
 
