@@ -37,6 +37,7 @@ Released: [Place date of release here]
 
 ### Issues Fixed
 
+* `cos node`: transfers failed some days after the first one (`Provided refresh token is expired`): the delegated token of IBM Cloud, whose answer has no expiration, was reused from the cache for up to 30 days. A new one is now requested by each command, and it is not cached.
 * An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration, written only if a command changes it: it was renamed `<FILE>.pre<VERSION>.manual_conversion_needed` and the command failed (`/dev/null`: `Errno::EPERM`).
 * OAuth token cache: a token that can still be refreshed is kept until its refresh token expires (`refresh_expires_in` given by the server), else `token_cache_max_age` after it was obtained, now 30 days by default; a token without refresh token is deleted when it expires. A cached token was deleted 30 minutes after it was obtained, with its refresh token: e.g. with `shares --auth=web`, the browser login was asked again after 30 minutes, although the session lasts 24 hours (also `faspex5`, `aoc` with `--auth=web`). `token_cache_max_age` in the default preset of a plugin is taken into account (it was ignored).
 * `config tokens list`: the information decoded from the token is shown, e.g. `exp` and `sub` of a JWT (it was not).

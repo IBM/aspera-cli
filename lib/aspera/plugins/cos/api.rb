@@ -71,7 +71,8 @@ module Aspera
           generate_token
         end
 
-        # potentially call this if delegated token is expired
+        # A new token for each use, never the cached one: the answer does not say when this token expires (after some days),
+        # and only the transfer server finds out, at the start of the transfer
         def generate_token
           # OAuth API to get delegated token
           delegated_oauth = OAuth::Factory.instance.create(
@@ -84,7 +85,8 @@ module Aspera
             receiver_client_ids: 'aspera_ats'
           )
           # get delegated token to be placed in rest call header and in transfer tags
-          @storage_credentials['token'][TOKEN_FIELD] = delegated_oauth.token
+          @storage_credentials['token'][TOKEN_FIELD] = delegated_oauth.renew_token
+          delegated_oauth.forget_token
           headers['X-Aspera-Storage-Credentials'] = JSON.generate(@storage_credentials)
         end
       end
