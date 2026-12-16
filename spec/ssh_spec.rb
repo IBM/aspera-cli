@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+# cspell:ignore d’accès spécifié valide cifi
 # Execution of a command over SSH: `capture` (outputs and exit status, whatever the status) and `execute` (standard output, error if the status is not 0),
 # with a fake session of `Net::SSH`.
 

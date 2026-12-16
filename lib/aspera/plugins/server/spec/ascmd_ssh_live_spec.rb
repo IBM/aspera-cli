@@ -12,6 +12,7 @@ require_relative '../ascmd'
 require_relative '../../../ssh'
 require 'uri'
 require 'openssl'
+require 'securerandom'
 
 # Examples tagged `:live` need the server of the test configuration (default server).
 # The configuration is read only when such an example runs, so that `--tag ~live` works without a configuration.
@@ -50,7 +51,8 @@ end
 
 # main folder relative to docroot and server executor
 PATH_FOLDER_MAIN = '/'
-TEST_RUN_ID = rand(1000).to_s
+# Not `rand`: it gives the same value for the same seed of rspec, and the files left by a failed run would be found
+TEST_RUN_ID = SecureRandom.hex(4)
 PATH_FOLDER_TINY = File.join(PATH_FOLDER_MAIN, 'aspera-test-dir-tiny')
 PATH_FOLDER_DEST = File.join(PATH_FOLDER_MAIN, 'Upload')
 PATH_FOLDER_NEW = File.join(PATH_FOLDER_DEST, "new_folder-#{TEST_RUN_ID}")
@@ -61,7 +63,8 @@ PATH_FILE_COPY = File.join(PATH_FOLDER_DEST, "#{NAME_FILE1}.copy1-#{TEST_RUN_ID}
 PATH_FILE_RENAMED = File.join(PATH_FOLDER_DEST, "#{NAME_FILE1}.renamed-#{TEST_RUN_ID}")
 puts "Openssl version: #{OpenSSL::OPENSSL_VERSION}"
 
-RSpec.describe(Aspera::Plugins::Server::AsCmd, :live) do
+# Order of the file: the examples are steps on the same files of the server (create, rename, delete)
+RSpec.describe(Aspera::Plugins::Server::AsCmd, :live, order: :defined) do
   let(:ascmd) { Aspera::Plugins::Server::AsCmd.new(Aspera::Ssh.new(ssh_url.host, server_info['username'], **ssh_options)) }
   #    ['du','/Users/xfer'],
   #    ['df','/'],

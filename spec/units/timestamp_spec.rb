@@ -10,7 +10,8 @@ RSpec.describe(Aspera::Units::Timestamp) do
   # Local time zone with daylight saving time, to check that a summer date is not read with the winter offset
   around do |example|
     saved = ENV.fetch('TZ', nil)
-    ENV['TZ'] = 'Europe/Paris'
+    # Windows does not know the names of the IANA database: it needs the POSIX form (which JRuby reads without daylight saving time)
+    ENV['TZ'] = Gem.win_platform? ? 'CET-1CEST' : 'Europe/Paris'
     example.run
   ensure
     ENV['TZ'] = saved

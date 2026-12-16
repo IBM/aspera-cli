@@ -140,7 +140,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'uploads the file as a multipart form' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         allow(orchestrator).to(receive(:call_ao).and_return({'workflow' => {'id' => 1}}))
         result = orchestrator.action_workflows_import(file_path: path)
         expect(orchestrator).to(have_received(:call_ao).with(
@@ -155,7 +155,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'sends the folder, publication and sub-workflow options' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         allow(orchestrator).to(receive(:call_ao).and_return({'workflow' => {'id' => 1}}))
         file_fields = [['import_file', "---\n", {filename: 'wf.yml'}], ['import_file_name', 'wf.yml']]
         {
@@ -172,7 +172,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'raises an error when plugins cannot be enabled' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         allow(orchestrator).to(receive(:call_ao).and_return({'plugins' => ['Missing'], 'missing_deps' => ['gem_x']}))
         expect { orchestrator.action_workflows_import(file_path: path) }
           .to(raise_error(Aspera::Cli::Error, 'Plugins could not be enabled: Missing (missing dependencies: gem_x)'))
@@ -182,7 +182,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'raises an error when dependencies are not packed' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         dependencies = {'SubWorkflow__1' => [{'entity' => 'Workflow', 'id_key' => 'id', 'id_value' => 12}]}
         allow(orchestrator).to(receive(:call_ao).and_return({'dependencies' => dependencies, 'file' => path, 'workflow' => {}}))
         expect { orchestrator.action_workflows_import(file_path: path) }
@@ -314,7 +314,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'checks templates and inputs with the plugin specifications' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         allow(Aspera::Plugins::Orchestrator::WorkflowChecker).to(receive(:check).and_call_original)
         orchestrator.action_workflows_check_import(file_path: path)
         expect(Aspera::Plugins::Orchestrator::WorkflowChecker).to(have_received(:check).with(hash_including(file_name: 'wf.yml', specs: specs)))
@@ -324,7 +324,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'warns when the plugin specifications cannot be read' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         allow(orchestrator).to(receive(:plugin_specs).and_raise(StandardError, 'offline'))
         result = orchestrator.action_workflows_check_import(file_path: path)
         expect(result.data.last).to(include('severity' => 'warning', 'code' => 'plugins.specs_unavailable'))
@@ -335,7 +335,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'reports a valid file and an invalid file' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         result = orchestrator.action_workflows_check_import(file_path: path)
         expect(result).to(be_a(Aspera::Cli::Result::ObjectList))
         expect(result.data.first.keys).to(include('severity', 'code', 'message'))
@@ -345,7 +345,7 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
     it 'does not call Orchestrator' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'wf.yml')
-        File.write(path, "---\n")
+        File.binwrite(path, "---\n")
         allow(orchestrator).to(receive(:call_ao))
         orchestrator.action_workflows_check_import(file_path: path)
         expect(orchestrator).not_to(have_received(:call_ao))

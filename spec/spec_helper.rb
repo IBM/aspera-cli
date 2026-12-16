@@ -38,6 +38,8 @@ RSpec.configure do |config|
     Aspera::Secret::Hider.instance.send(:initialize) if defined?(Aspera::Secret::Hider)
     # Unicode support forced (option `out`, key `utf8`): else the detection is not run in the next examples
     Aspera::Environment.unicode = nil if defined?(Aspera::Environment)
+    # REST settings and callbacks set by a `Runner` (e.g. `spinner_cb`): else the next examples call the formatter, maybe a double, of an ended example
+    Aspera::Rest::Parameters.instance.send(:initialize) if defined?(Aspera::Rest::Parameters)
   end
   # Specs create parsers with program name `test`: env vars `TEST_*` (e.g. `TEST_INTERACTIVE` of the integration tests) would be taken as options
   config.around do |example|

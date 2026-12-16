@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+# cspell:ignore d’accès spécifié valide cifi
 require_relative '../lib/aspera/environment'
 require 'bundler/setup'
 require 'tmpdir'
