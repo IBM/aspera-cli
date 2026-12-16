@@ -4,6 +4,7 @@ name: Gem Audit
 # against the Ruby advisory database (the GitHub dependency graph does not parse gems with a list in platforms:)
 on:
   push:
+    branches: ["main"]
     paths:
       - "Gemfile"
       - "**/*.gemspec"

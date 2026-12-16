@@ -10,8 +10,18 @@
   },
   "packageRules": [
     {
-      "matchPackageNames": ["ruby/setup-ruby"],
+      "description": "One weekly pull request for all GitHub Actions: each change of test.yml runs the unit tests",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "groupName": "GitHub Actions",
       "schedule": ["before 6am on monday"]
+    },
+    {
+      "description": "Job market of test.yml runs on the minimum Ruby of ascli (RUBY_MINIMUM_VERSION): not a version to update",
+      "matchManagers": ["github-actions"],
+      "matchDepNames": ["ruby"],
+      "matchCurrentValue": "3.3",
+      "enabled": false
     },
     {
       "description": "constraints.ruby is the minimum Ruby of ascli (RUBY_MINIMUM_VERSION): gem versions requiring a newer Ruby are skipped, it is not a version to update",

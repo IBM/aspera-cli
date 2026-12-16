@@ -1,8 +1,10 @@
 name: Tests
 
 # Trigger tests only on changes of code, or of files read by the specs and RuboCop (not documentation)
+# Branches other than main are tested by their pull request: not twice
 on:
   push:
+    branches: ["main"]
     paths:
       - "lib/**"
       - "spec/**"
@@ -45,6 +47,11 @@ on:
 permissions:
   contents: read
 
+# A new commit in a pull request cancels the run of the previous one; other runs (main, release) have their own group: never cancelled
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     name: RuboCop
@@ -69,7 +76,8 @@ jobs:
       BUNDLE_WITHOUT: optional:special
     strategy:
       matrix:
-        ruby: ["3.3", "3.4", "4.0", "jruby"]
+        # JRuby takes about 10 times longer: only on main and for a release, not in pull requests
+        ruby: ${{ fromJSON(github.event_name == 'pull_request' && '["3.3", "3.4", "4.0"]' || '["3.3", "3.4", "4.0", "jruby"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

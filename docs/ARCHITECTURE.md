@@ -976,7 +976,7 @@ The runner gives each category of error a label and an exit code (`Cli::ExitCode
 
 GitHub Actions workflows (`.github/workflows/`):
 
-- `test.yml`: RuboCop (whole repository); unit tests (`rspec spec/`, no live tests) on a matrix of Ruby versions and JRuby on Linux, and on Windows with the Ruby of `.ruby-version`; compatibility of the public market of plugins (if configured); smoke tests with a transfer server (not for the release workflow)
+- `test.yml`: RuboCop (whole repository); unit tests (`rspec spec/`, no live tests) on a matrix of Ruby versions on Linux (and JRuby, slow: only on `main` and for a release, not in pull requests), and on Windows with the Ruby of `.ruby-version`; compatibility of the public market of plugins (if configured); smoke tests with a transfer server (not for the release workflow)
 - `doc.yml`: the generated documentation committed (manual, plugin API, agent skill) is the one generated from its sources (`rake --build-all doc:md doc:plugin_api doc:skill`, then no difference)
 - Security scanning (CodeQL)
 - Release, deploy, certificate renewal
