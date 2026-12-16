@@ -400,7 +400,7 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [id, playlist, duration, width, height, video_codec, audio]
+      required: [id, playlist, duration, width, height, video_codec, audio, audio_tracks]
       properties:
         id:
           type: string
@@ -428,6 +428,68 @@ components:
         audio:
           type: boolean
           description: '`true` if the video has sound.'
+        bit_rate:
+          type: integer
+          description: Bit rate of the whole file (video and sound) in bits per second. Absent if not known, like the next ones.
+          minimum: 1
+        frame_rate:
+          type: number
+          description: Number of frames per second, rounded to 3 decimals.
+          exclusiveMinimum: 0
+          examples:
+            - 23.976
+        interlaced:
+          type: boolean
+          description: '`true` if the video is interlaced, `false` if it is progressive.'
+        pixel_format:
+          type: string
+          description: 'Pixel format, as named by `ffmpeg`: chroma subsampling and number of bits.'
+          examples:
+            - yuv422p10le
+        color_primaries:
+          type: string
+          description: Color primaries, as named by `ffmpeg`.
+          examples:
+            - bt2020
+        color_transfer:
+          type: string
+          description: 'Transfer characteristics, as named by `ffmpeg`: `smpte2084` (PQ) and `arib-std-b67` (HLG) are HDR.'
+          examples:
+            - smpte2084
+        timecode:
+          type: string
+          description: Time code of the first frame. The last separator is `;` or `.` for drop frame.
+          pattern: ^\d{2}:\d{2}:\d{2}[:;.]\d{2,3}$
+          examples:
+            - '10:00:00:00'
+        audio_tracks:
+          type: array
+          description: Audio tracks of the original, in the order of the file. Only the first one is played.
+          items:
+            $ref: '#/components/schemas/AudioTrack'
+    AudioTrack:
+      type: object
+      description: What is not known is absent.
+      additionalProperties: false
+      properties:
+        codec:
+          type: string
+          description: Audio codec, as named by `ffmpeg`.
+          examples:
+            - pcm_s24le
+        channels:
+          type: integer
+          description: Number of channels.
+          minimum: 1
+        sample_rate:
+          type: integer
+          description: Number of samples per second.
+          minimum: 1
+        language:
+          type: string
+          description: Language, as written in the file (usually ISO 639).
+          examples:
+            - eng
     Source:
       oneOf:
         - $ref: '#/components/schemas/FileSource'

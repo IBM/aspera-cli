@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../../log'
+require_relative 'media_info'
 require_relative 'utils'
 require 'fileutils'
 require 'json'
@@ -36,7 +37,7 @@ module Aspera
 
         # @return [#read, #size, #close] Where the bytes of the video come from
         attr_reader :source
-        # @return [Hash] `duration`, `width`, `height`, `video_codec`, `audio`
+        # @return [Hash] Description of the video, see `MediaInfo`
         attr_reader :media
 
         # @param source  [#read, #size, #close]
@@ -67,7 +68,7 @@ module Aspera
         def probe(timeout_sec)
           output = File.join(@folder, 'probe.json')
           pid = Utils.execute(
-            :ffprobe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height', '-of', 'json', *INPUT_OPTIONS, '-i', @url,
+            :ffprobe, '-v', 'error', '-show_entries', MediaInfo::ENTRIES, '-of', 'json', *INPUT_OPTIONS, '-i', @url,
             mode: :background, in: :close, out: output, err: File::NULL
           )
           waiter = ::Process.detach(pid)
@@ -77,16 +78,8 @@ module Aspera
             raise SlowError, 'description of the video not read in time'
           end
           info = waiter.value.success? ? JSON.parse(File.read(output)) : {}
-          video = info['streams']&.find { |stream| stream['codec_type'].eql?('video') }
-          duration = info.dig('format', 'duration').to_f
-          raise FormatError, 'no video, or no duration' if video.nil? || !duration.positive?
-          @media = {
-            duration:    duration,
-            width:       video['width'],
-            height:      video['height'],
-            video_codec: video['codec_name'],
-            audio:       info['streams'].any? { |stream| stream['codec_type'].eql?('audio') }
-          }
+          @media = MediaInfo.from_ffprobe(info)
+          raise FormatError, 'no video, or no duration' if @media.nil?
           nil
         end
 

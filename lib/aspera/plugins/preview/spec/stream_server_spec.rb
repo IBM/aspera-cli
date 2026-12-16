@@ -32,7 +32,7 @@ module Aspera
           @outside = File.join(@tmp, 'outside.mxf')
           system(
             'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25', '-f', 'lavfi', '-i', 'sine', '-t', '40',
-            '-c:v', 'mpeg2video', '-c:a', 'pcm_s16le', '-ar', '48000', @outside, exception: true
+            '-c:v', 'mpeg2video', '-c:a', 'pcm_s16le', '-ar', '48000', '-timecode', '01:02:03:04', @outside, exception: true
           )
           FileUtils.cp(@outside, File.join(@docroot, 'a b.mxf'))
           File.symlink(@outside, File.join(@docroot, 'link.mxf'))
@@ -82,6 +82,8 @@ module Aspera
           expect(response.code).to(eq('201'))
           session = JSON.parse(response.body)
           expect(session).to(include('width' => 640, 'height' => 360, 'video_codec' => 'mpeg2video', 'audio' => true, 'duration' => be_within(0.1).of(40)))
+          expect(session).to(include('bit_rate' => be > 100_000, 'frame_rate' => 25.0, 'pixel_format' => 'yuv420p', 'timecode' => '01:02:03:04'))
+          expect(session['audio_tracks']).to(eq([{'codec' => 'pcm_s16le', 'channels' => 1, 'sample_rate' => 48_000}]))
           base = session['playlist'].delete_suffix('index.m3u8')
           playlist = http.get(session['playlist'], {'Origin' => page_origin})
           expect(playlist['Access-Control-Allow-Origin']).to(eq(page_origin))

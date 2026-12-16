@@ -55,7 +55,7 @@ Highlights:
 * `faspex5`:
   * New commands `admin events_purge_policies list|show|modify` (retention policies of application events) and `admin events purge` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
 * `preview`:
-  * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick. A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
+  * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. The application also gets the technical details of the video (codec, bit rate, frame rate, color, time code, audio tracks). It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick. A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
 * `shares`:
   * New patch of Shares `docs/shares/zz_oauth2_token_lifetimes.rb`: the session of `--auth=web` lasts as long as a command is executed at least once every 15 days (24 hours without it). See the manual.
 * `transferd`:
