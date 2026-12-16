@@ -25,7 +25,8 @@ RSpec.describe(Aspera::Ascp::LogLocations) do
   def write(path, content, mtime: nil)
     path = File.join(@dir, path)
     FileUtils.mkdir_p(File.dirname(path))
-    File.write(path, content)
+    # Binary: on Windows, text mode writes CR LF for each LF, also in compressed content
+    File.binwrite(path, content)
     File.utime(mtime, mtime, path) if mtime
     path
   end

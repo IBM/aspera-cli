@@ -80,9 +80,9 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
 
-      - name: Run unit tests (no server required)
+      - name: Run unit tests (no server required), all failures reported (.rspec stops at the first one)
         run: |
-          bundle exec rspec spec/ --tag "~live" --tag "~powershell"
+          bundle exec rspec spec/ --no-fail-fast --tag "~live" --tag "~powershell"
 
   # Unit tests on Windows, with the Ruby of .ruby-version: paths, drive letters, commands run without a POSIX shell
   unit-windows:
@@ -103,8 +103,8 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Run unit tests (no server required)
-        run: bundle exec rspec spec/ --tag "~live" --tag "~powershell"
+      - name: Run unit tests (no server required), all failures reported (.rspec stops at the first one)
+        run: bundle exec rspec spec/ --no-fail-fast --tag "~live" --tag "~powershell"
 
   # Compatibility of the public market of plugins with this engine: index and specs of its bundles (rake test:market).
   # Repository variable PUBLIC_MARKET_URL: Git URL of the market; not set: skipped. The IBM market (github.ibm.com) is tested locally before a release.
