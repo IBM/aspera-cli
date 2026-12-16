@@ -12821,6 +12821,8 @@ Colors are converted to sRGB, transparency is kept, and metadata (EXIF, GPS posi
 Of a file with several images, only the first one is converted; the layers of a PSD are merged.
 Headers `X-Image-Width`, `X-Image-Height` and `X-Image-Codec` describe the original.
 
+Not available on Windows: an error is returned, and the log of the server tells why.
+
 Supported formats: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (DNG, CR2, NEF, ARW), when the installed ImageMagick reads them: `magick convert -list format`.
 Other formats, such as SVG and PDF, are always refused.
 

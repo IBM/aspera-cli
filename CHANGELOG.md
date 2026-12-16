@@ -55,7 +55,7 @@ Highlights:
 * `faspex5`:
   * New commands `admin events_purge_policies list|show|modify` (retention policies of application events) and `admin events purge` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
 * `preview`:
-  * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. The application also gets the technical details of the video (codec, bit rate, frame rate, color, time code, audio tracks). It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick. A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
+  * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. The application also gets the technical details of the video (codec, bit rate, frame rate, color, time code, audio tracks). It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick (not on Windows). A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
 * `shares`:
   * New patch of Shares `docs/shares/zz_oauth2_token_lifetimes.rb`: the session of `--auth=web` lasts as long as a command is executed at least once every 15 days (24 hours without it). See the manual.
 * `transferd`:
@@ -128,6 +128,7 @@ Highlights:
   * An error of the API is reported also with HTTP code 200 (default of Orchestrator), it was shown as a result. The reason why a work order is not started or failed is given (`status_details`, was empty).
 * `preview`:
   * `scan`, `events`, `trevents` (remote Node API access): the name and the identifier of a file returned by the Node API must be a plain file name: a name with `../` made the cleanup delete a file outside of the temporary folder, and an identifier with `../` designated a preview folder outside of it.
+  * `scan`, `events`, `trevents` on Windows: option `root_url` accepts a local folder with a drive (e.g. `file:///D:/storage`): it was refused (`not local storage`).
   * `scan` of the storage root (default path) deletes the previews of the files that no longer exist (they were kept).
   * `events`, `trevents`: only a file or folder that no longer exists is skipped, any other error of the Node API is raised (it was silently taken as a deleted file).
 * `server`:

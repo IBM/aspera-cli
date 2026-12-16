@@ -65,8 +65,13 @@ module Aspera
         private_constant :SIGNATURES, :RAW_EXTENSIONS, :TGA_HEADER, :DPX_TRANSFER, :DPX_LOGARITHMIC, :QUARTER_TURNS, :MAX_FILE_SIZE, :MAX_SIDE, :LIMITS, :CONFIG_FILES, :QUALITY, :CHUNK_SIZE, :POLL_SEC, :MAX_LOG_SIZE
 
         class << self
-          # @return [Boolean] `true` if ImageMagick is installed, else the reason is in the log
+          # @return [Boolean] `true` if images can be converted, else the reason is in the log
           def available?
+            if Environment.instance.os.eql?(Environment::OS_WINDOWS)
+              # ImageMagick converted formats that the security policy of this plugin refuses (seen on Windows Server, reason not known)
+              Log.log.warn('Images are not converted on Windows: the security policy of ImageMagick is not applied')
+              return false
+            end
             Utils.silent_execute(:magick, 'convert', '-version')
             true
           rescue StandardError => e

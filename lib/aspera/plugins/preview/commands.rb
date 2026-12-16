@@ -538,8 +538,8 @@ module Aspera
               'Please create it in the storage root, or specify an alternate name.' if @previews_folder_entry.nil?
           else
             @local_storage_root = UriReader.file_path(option_root_url)
-            # TODO: Windows could have "C:" ?
-            Aspera.assert(@local_storage_root.start_with?('/'), type: Cli::BadArgument) { "not local storage: #{@local_storage_root}" }
+            # On Windows, an absolute path has a drive, e.g. `D:/storage`
+            Aspera.assert(@local_storage_root.start_with?('/') || File.absolute_path?(@local_storage_root), type: Cli::BadArgument) { "not local storage: #{@local_storage_root}" }
             Aspera.assert(File.directory?(@local_storage_root), type: Cli::Error) { "Local storage root folder #{@local_storage_root} does not exist." }
             # The root (option `root_url`) and the previews folder (option `previews_folder`) can be chosen by the client:
             # files are read in the root, and written (previews, marker) or deleted (previews of deleted files) in the previews folder, see Security

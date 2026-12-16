@@ -104,6 +104,10 @@ module Aspera
           end
         end
 
+        it 'refuses a relative path as local storage' do
+          expect { execute('scan', '%id:d1', "--root-url=#{UriReader.file_url('storage')}") }.to(raise_error(Cli::BadArgument, /not local storage: storage/))
+        end
+
         describe 'local storage and security level' do
           let(:events) { [] }
           let(:security) { Cli::Security.instance }

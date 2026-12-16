@@ -97,7 +97,7 @@ module Aspera
         # @raise [BusyError, ParameterError, StreamSession::FormatError, StreamSession::SlowError, Transfer::Error, Errno::ENOENT]
         def image(spec, running: -> { true })
           limit = now + OPEN_TIMEOUT_SEC
-          Aspera.assert(@images_available, type: StreamSession::FormatError) { 'ImageMagick is not installed' }
+          Aspera.assert(@images_available, type: StreamSession::FormatError) { 'images are not converted by this server (reason in its log)' }
           check = lambda do
             raise StreamSession::SlowError, 'image not converted in time' if now > limit
             raise BusyError, 'the server stops' unless running.call

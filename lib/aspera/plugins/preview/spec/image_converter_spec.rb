@@ -77,6 +77,7 @@ module Aspera
         end
 
         before(:all) do
+          skip('images are not converted on Windows') if Gem.win_platform?
           skip('requires ImageMagick') unless magick('-version')
           @tmp = Dir.mktmpdir
           @docroot = File.join(@tmp, 'root')
@@ -327,11 +328,18 @@ module Aspera
           end
         end
 
+        it 'does not convert images on Windows, and tells why in the log' do
+          allow(Environment.instance).to(receive(:os).and_return(Environment::OS_WINDOWS))
+          allow(Log.log).to(receive(:warn))
+          expect(described_class.available?).to(be(false))
+          expect(Log.log).to(have_received(:warn).with(/not converted on Windows/))
+        end
+
         it 'answers an error, and tells why in the log, when ImageMagick is not installed' do
           allow(Utils).to(receive(:silent_execute).with(:magick, any_args).and_raise(Errno::ENOENT, 'magick'))
           expect(Log.log).to(receive(:warn)) { |&block| expect(block.call).to(match(/ImageMagick cannot be executed.*No such file/)) }
           other = StreamEngine.new(docroot: @docroot, max_sessions: 1, max_images: 1, threads: 1, idle_sec: 60)
-          expect { other.image({'type' => 'file', 'path' => '/photo.jpg'}) }.to(raise_error(StreamSession::FormatError, /not installed/))
+          expect { other.image({'type' => 'file', 'path' => '/photo.jpg'}) }.to(raise_error(StreamSession::FormatError, /not converted by this server/))
           expect(closed).to(be_empty)
         ensure
           other&.close
