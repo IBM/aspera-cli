@@ -7784,7 +7784,7 @@ ascli config echo "@json:$(@{ k = $var; x = $true } | ConvertTo-Json -Compress)"
 
 ##### PowerShell: Use the output as objects
 
-`ascli` can already filter and format its result without any other tool: options [`--out.select`](#option---outselect-selection-of-items), [`--out.fields`](#option---outfields-selection-of-fields) and [`--out.query`](#option---outquery-jmespath-expression) (JMESPath), and `--out.format` (`json`, `csv`, ...).
+`ascli` can already filter and format its result without any other tool: options `--out.select`, `--out.fields` and `--out.query` (JMESPath), and `--out.format` (`json`, `csv`, ...).
 For example (PowerShell 5: quote the `@json:` argument as shown above):
 
 ```powershell

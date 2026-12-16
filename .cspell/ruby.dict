@@ -9,6 +9,7 @@ binmode
 binread
 binwrite
 bsearch
+builtins
 bwcap
 byteindex
 byteoffset
@@ -66,6 +67,7 @@ ljust
 lockminrate
 lockpolicy
 lstrip
+mday
 mgmt
 mgmtmess
 mimemagic
@@ -106,6 +108,7 @@ resolv
 rindex
 rmagick
 rpartition
+rstrip
 RUBYDOC
 servlet
 servlets
@@ -123,6 +126,7 @@ tmpdir
 Tmpname
 typeflag
 ucrt
+undump
 unmarshal
 unpermitted
 uptodate
@@ -136,6 +140,7 @@ wnohang
 xdigit
 xmlsimple
 xoauth
+yday
 yieldparam
 yieldreturn
 Zvby

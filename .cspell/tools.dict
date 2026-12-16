@@ -22,6 +22,7 @@ CMDLINE
 cmds
 codefont
 codehilite
+codeload
 codeql
 compdef
 compinit
@@ -134,6 +135,7 @@ persistable
 pids
 Pjns
 PKCS
+pkill
 PMTU
 policymap
 precalc
@@ -171,6 +173,7 @@ soname
 squashfs
 SSEAR
 subshell
+substr
 superfences
 systemsetup
 tamatebako
