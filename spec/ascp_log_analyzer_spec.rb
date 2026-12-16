@@ -7,6 +7,7 @@
 # Unit tests for Aspera::Ascp::LogAnalyzer: analysis of `ascp` log files.
 
 require_relative '../lib/aspera/ascp/log_analyzer'
+require_relative '../lib/aspera/cli/security'
 require 'bundler/setup'
 require 'tmpdir'
 require 'zlib'
@@ -702,6 +703,26 @@ RSpec.describe(Aspera::Ascp::LogAnalyzer) do
         expect(analyzer.public_send(table).to_s.gsub(packed, plain)).to(eq(expected.public_send(table).to_s))
       end
       expect(described_class::Records.list(:sessions, [packed])).to(eq(described_class::Records.list(:sessions, [plain])))
+    end
+  end
+
+  it 'reads a log file with the line endings of Windows, plain or compressed, like the same log with LF' do
+    Dir.mktmpdir do |dir|
+      unix = File.join(dir, 'unix.log')
+      File.binwrite(unix, ascp_log)
+      plain = File.join(dir, 'windows.log')
+      File.binwrite(plain, ascp_log.gsub("\n", "\r\n"))
+      packed = File.join(dir, 'windows.log.gz')
+      write_gzip(packed, ascp_log.gsub("\n", "\r\n"))
+      expected = described_class.new.add(unix)
+      tables = %i[summary sessions diagnostics snapshots peers]
+      [plain, packed].each do |file|
+        analyzer = described_class.new.add(file)
+        tables.each do |table|
+          expect(analyzer.public_send(table).to_s.gsub(file, unix)).to(eq(expected.public_send(table).to_s))
+        end
+        expect(described_class::Records.list(:sessions, [file])).to(eq(described_class::Records.list(:sessions, [unix])))
+      end
     end
   end
 

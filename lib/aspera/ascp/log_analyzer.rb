@@ -103,8 +103,8 @@ module Aspera
         # Read the lines of a log file: plain, or compressed with gzip (detected with its first bytes)
         # @param path     [String, StandardInput] Log file, or the standard input
         # @param encoding [Encoding] Encoding of lines
-        # @yieldparam line [String]
-        def read_lines(path, encoding, &block)
+        # @yieldparam line [String] Ended by LF, also if the file has the line endings of Windows (CR LF)
+        def read_lines(path, encoding)
           io =
             case path
             when StandardInput then StringIO.new(path.read)
@@ -115,7 +115,7 @@ module Aspera
           io.rewind
           io = Zlib::GzipReader.new(io, external_encoding: encoding) if gzip
           io.set_encoding(encoding) unless gzip
-          io.each_line(&block)
+          io.each_line { |line| yield(line.end_with?("\r\n") ? line.chomp << "\n" : line) }
         ensure
           io&.close
         end

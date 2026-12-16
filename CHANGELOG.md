@@ -111,6 +111,7 @@ Highlights:
 * `mcp`:
   * `server`: the options of a command (e.g. `--log.level`, `--ui.mode`, `--parser`, `--node-api`) changed the settings of the next commands, also of other clients: they are set back when the command ends. The server runs one command at a time.
 * `config`:
+  * `ascp logs` (also `server logs`): log files with the line endings of Windows (CR LF) are read as the others: the role and the user of a session were wrong (e.g. `server` instead of `client`).
   * `tokens list`: the information decoded from the token is shown, e.g. `exp` and `sub` of a JWT (it was not).
   * `tokens show <ID>`: an identifier with a path (e.g. `../<FILE>`) read a `.txt` file outside of the cache folder: it is refused.
 * `aoc`:
