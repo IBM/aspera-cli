@@ -75,9 +75,9 @@ jobs:
     env:
       BUNDLE_WITHOUT: optional:special
     strategy:
+      fail-fast: false
       matrix:
-        # JRuby takes about 10 times longer: only on main and for a release, not in pull requests
-        ruby: ${{ fromJSON(github.event_name == 'pull_request' && '["3.3", "3.4", "4.0"]' || '["3.3", "3.4", "4.0", "jruby"]') }}
+        ruby: ["3.3", "3.4", "4.0"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -92,12 +92,42 @@ jobs:
         run: |
           bundle exec rspec spec/ --no-fail-fast --tag "~live" --tag "~powershell"
 
-  # Unit tests on Windows, with the Ruby of .ruby-version: paths, drive letters, commands run without a POSIX shell
-  unit-windows:
-    name: unit (windows)
-    runs-on: windows-latest
-    # An example that waits forever does not use the 6 hours of the default
+  # JRuby takes about 10 times longer: in parts run at the same time (build/lib/spec_shard.rb), only on main and for a release, not in pull requests
+  unit-jruby:
+    name: unit (jruby ${{ matrix.part }})
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      BUNDLE_WITHOUT: optional:special
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up JRuby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: jruby
+          bundler-cache: true
+
+      - name: Run a part of the unit tests (no server required), all failures reported
+        run: bundle exec ruby build/lib/spec_shard.rb ${{ matrix.part }} --no-fail-fast --tag "~live" --tag "~powershell"
+
+  # Unit tests on Windows, with the Ruby of .ruby-version: paths, drive letters, commands run without a POSIX shell.
+  # In parts run at the same time (build/lib/spec_shard.rb): processes are slow to start on Windows.
+  unit-windows:
+    name: unit (windows ${{ matrix.part }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    # An example that waits forever does not use the 6 hours of the default
+    timeout-minutes: 30
     env:
       BUNDLE_WITHOUT: optional:special
     steps:
@@ -113,8 +143,8 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Run unit tests (no server required), all failures reported (.rspec stops at the first one)
-        run: bundle exec rspec spec/ --no-fail-fast --tag "~live" --tag "~powershell"
+      - name: Run a part of the unit tests (no server required), all failures reported
+        run: bundle exec ruby build/lib/spec_shard.rb ${{ matrix.part }} --no-fail-fast --tag "~live" --tag "~powershell"
 
   # Compatibility of the public market of plugins with this engine: index and specs of its bundles (rake test:market).
   # Repository variable PUBLIC_MARKET_URL: Git URL of the market; not set: skipped. The IBM market (github.ibm.com) is tested locally before a release.

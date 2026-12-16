@@ -233,6 +233,7 @@ module Aspera
           expect(convert('/photo.jpg', 'Origin' => 'https://other.example.com').code).to(eq('403'))
           expect(refused('/photo.jpg', type: 'other')).to(eq(%w[400 invalid_source]))
           expect(refused('/none.jpg')).to(eq(%w[404 not_found]))
+          File.binwrite(File.join(@tmp, 'result.webp'), '')
           expect(refused('/../result.webp')).to(eq(%w[400 invalid_source]))
         end
 

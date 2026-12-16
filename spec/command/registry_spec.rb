@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+require_relative '../../lib/aspera/cli/parser'
 require_relative '../../lib/aspera/cli/command/registry'
 require_relative '../../lib/aspera/cli/command'
 

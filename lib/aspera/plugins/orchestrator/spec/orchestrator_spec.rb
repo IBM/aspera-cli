@@ -5,6 +5,7 @@
 
 require 'spec_helper'
 require_relative '../commands'
+require_relative '../workflow_checker'
 require_relative '../../../cli/parser'
 require_relative '../../../cli/context'
 require_relative '../../xfer/transfer_agent'

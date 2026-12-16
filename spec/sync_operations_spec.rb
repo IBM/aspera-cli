@@ -143,6 +143,8 @@ RSpec.describe(Aspera::Sync::Operations) do
 
   describe '.args_to_conf' do
     it 'converts preserve time and scp-like remote' do
+      # -t: on Windows, also the creation time
+      allow(Aspera::Environment.instance).to(receive(:os).and_return(Aspera::Environment::OS_LINUX))
       expect(described_class.args_to_conf(%w[-t --name=s1 -r user@host:/path])).to(eq({
         'preserve_modification_time' => true,
         'name'                       => 's1',

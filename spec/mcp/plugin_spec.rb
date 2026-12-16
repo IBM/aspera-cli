@@ -60,6 +60,7 @@ end
 
 require_relative '../../lib/aspera/cli/plugins/factory'
 require_relative '../../lib/aspera/cli/plugins/mcp'
+require_relative '../../lib/aspera/cli/mcp/tool'
 require_relative '../../lib/aspera/schema/validator'
 require_relative '../../lib/aspera/oauth/server/pkce'
 require_relative '../bundle_registry_helper'

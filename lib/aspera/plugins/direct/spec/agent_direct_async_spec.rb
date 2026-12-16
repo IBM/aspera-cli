@@ -12,7 +12,8 @@ require 'bundler/setup'
 require 'rbconfig'
 require 'tmpdir'
 
-RSpec.describe(Aspera::Plugins::Direct::Agent) do
+# The fake `async` is a script with a shebang, interrupted by a signal: not on Windows
+RSpec.describe(Aspera::Plugins::Direct::Agent, if: !Gem.win_platform?) do
   let(:agent) { described_class.new(spawn_timeout_sec: 10) }
 
   around(:each) do |example|
