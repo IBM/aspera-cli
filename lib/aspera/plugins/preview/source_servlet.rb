@@ -11,7 +11,9 @@ module Aspera
       # Gives the sources of the sessions to `ffmpeg`, with ranges of bytes, on the loopback address (see `StreamEngine`)
       class SourceServlet < WEBrick::HTTPServlet::AbstractServlet
         CHUNK_SIZE = 1024 * 1024
-        private_constant :CHUNK_SIZE
+        # Time for `ffmpeg` to close the connection when it has what it needs
+        CLOSING_SEC = 0.05
+        private_constant :CHUNK_SIZE, :CLOSING_SEC
 
         # @param server [WEBrick::HTTPServer]
         # @param engine [StreamEngine]
@@ -41,9 +43,12 @@ module Aspera
 
         def copy(source, position, last, output)
           while position <= last
-            data = source.read(position, [CHUNK_SIZE, last - position + 1].min)
+            length = [CHUNK_SIZE, last - position + 1].min
+            data = source.read(position, length)
             output.write(data)
             position += data.bytesize
+            # `ffmpeg` asks up to the end of the file, reads a little, and closes: the next part, maybe slow to get, is then not needed
+            break if data.bytesize < length && output.wait_readable(CLOSING_SEC)
           end
         end
       end

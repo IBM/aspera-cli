@@ -28,7 +28,9 @@ module Aspera
         class BusyError < StandardError; end
 
         TICK_SEC = 1
-        private_constant :TICK_SEC
+        # Maximum time to open a video: the application waits for the answer, for 30 seconds typically
+        OPEN_TIMEOUT_SEC = 24
+        private_constant :TICK_SEC, :OPEN_TIMEOUT_SEC
 
         # @param docroot       [String, nil] Folder of the sources of type `file`, refused if `nil`
         # @param max_sessions  [Integer] Maximum number of sessions at the same time
@@ -56,8 +58,9 @@ module Aspera
         # Open a video
         # @param spec [Hash] `type` (`file` or `ascp`) and `path`, with `ascp`: `size` and parameters of the transfer spec
         # @return [Array(String, StreamSession)] Identifier, and session
-        # @raise [BusyError, ParameterError, StreamSession::FormatError, Transfer::Error, Errno::ENOENT]
+        # @raise [BusyError, ParameterError, StreamSession::FormatError, StreamSession::SlowError, Transfer::Error, Errno::ENOENT]
         def open(spec)
+          limit = now + OPEN_TIMEOUT_SEC
           id = SecureRandom.alphanumeric(40)
           @mutex.synchronize do
             raise BusyError, 'too many sessions' if @sessions.size >= @max_sessions
@@ -69,7 +72,7 @@ module Aspera
           source.read(0, 1)
           session = StreamSession.new(source: source, url: "#{@source_server.uri}/#{id}", folder: folder, threads: @threads)
           @mutex.synchronize { @sessions[id] = session }
-          session.probe
+          session.probe(limit - now)
           [id, session]
         rescue StandardError => e
           close_session(id) unless id.nil?
@@ -96,6 +99,8 @@ module Aspera
         end
 
         private
+
+        def now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
 
         def open_source(spec, folder)
           Aspera.assert_type(spec, Hash, type: ParameterError)

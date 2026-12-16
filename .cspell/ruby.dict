@@ -22,6 +22,7 @@ createpath
 datapoint
 delegators
 diffie
+divmod
 eaddrinuse
 eaddrnotavail
 Elapsedusec
@@ -98,6 +99,7 @@ rakelib
 rdonly
 rdwr
 readlines
+readpartial
 readuntil
 realpath
 resolv

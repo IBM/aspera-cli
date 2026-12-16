@@ -62,6 +62,7 @@ gzipped
 hardlink
 hmac
 icode
+indx
 inkscape
 instana
 introspectable
@@ -91,12 +92,14 @@ LZMA
 mainfont
 markdownlint
 mergeable
+mfra
 millis
 mkdocs
 mkpath
 modelcontextprotocol
 modulemd
 monofont
+moof
 MSVC
 msys
 multiprocess
@@ -149,6 +152,7 @@ semgrep
 setremotelogin
 shinbox
 sigstore
+SMPTE
 snapdb
 snapmeta
 soffice

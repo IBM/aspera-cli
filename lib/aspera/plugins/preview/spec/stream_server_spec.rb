@@ -122,6 +122,16 @@ module Aspera
           expect(http.get('/health').code).to(eq('200'))
         end
 
+        it 'tells when a video takes too long to open' do
+          session = StreamSession.new(source: nil, url: "#{server.uri}/none", folder: @tmp, threads: 1)
+          expect { session.probe(0) }.to(raise_error(StreamSession::SlowError))
+          allow(StreamSession).to(receive(:new).and_wrap_original do |original, **parameters|
+            original.call(**parameters).tap { |video| allow(video).to(receive(:probe).and_raise(StreamSession::SlowError)) }
+          end)
+          response = open_video({type: 'file', path: '/a b.mxf'}, key: api_key)
+          expect([response.code, JSON.parse(response.body)]).to(eq(['504', {'error' => 'source_too_slow'}]))
+        end
+
         context 'with one session' do
           let(:max_sessions) { 1 }
 
@@ -147,6 +157,41 @@ module Aspera
         end
       end
 
+      RSpec.describe(SourceServlet) do
+        # Gives parts of 100 bytes
+        let(:source) { instance_double(AscpSource, size: 1000) }
+        let(:reads) { [] }
+        let(:server) { WebServerSimple.new(URI.parse('http://127.0.0.1:0')) }
+
+        before do
+          allow(source).to(receive(:read)) do |offset, length|
+            reads.push(offset)
+            'x' * [length, 100].min
+          end
+          server.mount('/', described_class, instance_double(StreamEngine, session: instance_double(StreamSession, source: source)))
+          @thread = Thread.new { server.start }
+        end
+
+        after do
+          server.shutdown
+          @thread.join
+        end
+
+        it 'gives all the parts to a client that reads on' do
+          response = Net::HTTP.get_response(URI.parse("#{server.uri}/id"), {'Range' => 'bytes=100-'})
+          expect([response.code, response.body.size, reads]).to(eq(['206', 900, (1..9).map { |number| number * 100 }]))
+        end
+
+        it 'reads no other part for a client that has closed its connection' do
+          TCPSocket.open(server.uri.hostname, server.uri.port) do |socket|
+            socket.write("GET /id HTTP/1.1\r\nHost: #{server.uri.hostname}\r\nRange: bytes=100-\r\n\r\n")
+            socket.readpartial(10)
+          end
+          sleep(0.3)
+          expect(reads).to(eq([100]))
+        end
+      end
+
       RSpec.describe(AscpSource) do
         block = 8 * 1024 * 1024
         size = (2 * block) + 100
@@ -158,6 +203,8 @@ module Aspera
         let(:folder) { File.join(Dir.mktmpdir, 'source') }
         let(:thread) { Thread.new { sleep } }
         let(:failing) { [] }
+        # of the file, else each byte is the number of its block
+        let(:content) { nil }
 
         before do
           callback = nil
@@ -180,7 +227,8 @@ module Aspera
               # the destination is relative to the one of the session
               file_path = File.join(@transfer_spec['destination_root'], command['destination'])
               next callback.call({'Type' => 'FILEERROR', 'File' => file_path, 'Description' => 'No such file'}) if failing.include?(first)
-              File.open(file_path, 'wb') { |file| file.pwrite((first / block).to_s * (last - first), first) }
+              data = content ? content.byteslice(first, last - first) : (first / block).to_s * (last - first)
+              File.open(file_path, 'wb') { |file| file.pwrite(data, first) }
               callback.call({'Type' => 'STOP', 'File' => file_path})
             end
           end
@@ -190,16 +238,80 @@ module Aspera
 
         def source(**) = described_class.new(path: '/a.mov', size: 1, transfer_spec: {}, folder: folder, **)
 
-        it 'reads blocks received by one persistent session, asked once and in advance' do
+        def asked = commands.filter_map { |command| command['file_bytes']&.split(':')&.map(&:to_i) }
+
+        it 'reads blocks received by one persistent session, asked once' do
           ascp = source(size: size, transfer_spec: spec)
           expect(@transfer_spec).to(include('keepalive' => true, 'direction' => 'receive', 'remote_host' => 'hsts.example.com'))
           expect(ascp.read(block - 2, 10)).to(eq('00'))
-          expect(commands.map { |command| command['file_bytes'] }).to(eq(["0:#{block}", "#{block}:#{2 * block}", "#{2 * block}:#{size}"]))
+          expect(asked).to(eq([[0, block], [block, 2 * block], [2 * block, size]]))
           expect(ascp.read(2 * block, 1000)).to(eq('2' * 100))
           expect(commands.size).to(eq(3))
           ascp.close
           expect(commands.last).to(eq({'type' => 'DONE', 'operation' => 'Shutdown'}))
           expect(File.exist?(folder)).to(be(false))
+        end
+
+        it 'asks both ends first, the next blocks in advance, and fewer blocks after a jump' do
+          ascp = source(size: 20 * block, transfer_spec: spec)
+          blocks = -> { asked.map { |first, _last| first / block } }
+          expect(blocks.call).to(eq([0, 19, 1]))
+          ascp.read(10 * block, 10)
+          expect(blocks.call[3..]).to(eq([10, 11]))
+          # in sequence: same block, then next block
+          ascp.read((10 * block) + 10, 10)
+          expect(blocks.call[5..]).to(eq([12, 13, 14]))
+          ascp.read(11 * block, 10)
+          expect(blocks.call[8..]).to(eq([15]))
+          ascp.close
+        end
+
+        it 'keeps a limited number of blocks, and both ends' do
+          ascp = source(size: 100 * block, transfer_spec: spec)
+          60.times { |index| ascp.read((index + 1) * block, 1) }
+          files = Dir.children(folder)
+          expect(files.size).to(be_between(48, 53))
+          expect(files).to(include('block0', 'block99', 'block60'))
+          expect(files).not_to(include('block1'))
+          ascp.close
+        end
+
+        context 'with a MXF' do
+          partitions = [0, 20_000_000, 30_000_000, 40_000_000]
+          let(:content) do
+            data = "\0".b * 50_000_000
+            key = ['060e2b34020501010d01020101020400'].pack('H*')
+            partitions.each { |offset| data[offset, 20] = key + [offset].pack('N') }
+            data + ['060e2b34020501010d0102010111010030'].pack('H*') + partitions.map { |offset| [1, offset].pack('NQ>') }.join + [69].pack('N')
+          end
+
+          it 'asks all the partitions at once, and reads them without their blocks' do
+            ascp = source(size: content.bytesize, transfer_spec: spec)
+            commands_at_opening = commands.size
+            expect(asked.map(&:first).last(4)).to(eq(partitions.reverse))
+            [30_000_000, 20_000_000].each { |offset| expect(ascp.read(offset + 16, 4).unpack1('N')).to(eq(offset)) }
+            # the read stops at the end of the part received
+            expect(ascp.read(20_000_000, 1_000_000).bytesize).to(eq(32 * 1024))
+            expect(commands.size).to(eq(commands_at_opening))
+            expect(ascp.read(20_000_000 + (32 * 1024), 10)).to(eq("\0" * 10))
+            expect(commands.size).to(be > commands_at_opening)
+            ascp.close
+          end
+
+          it 'reads the block when a partition is not received' do
+            failing.push(20_000_000)
+            ascp = source(size: content.bytesize, transfer_spec: spec)
+            expect(ascp.read(20_000_016, 4).unpack1('N')).to(eq(20_000_000))
+            ascp.close
+          end
+
+          it 'plays a file whose end is not received' do
+            failing.push(5 * block)
+            ascp = source(size: content.bytesize, transfer_spec: spec)
+            expect(asked.map(&:first)).to(eq([0, 5 * block, block]))
+            expect(ascp.read(0, 1).bytesize).to(eq(1))
+            ascp.close
+          end
         end
 
         it 'fails when ascp reports an error on the file' do
@@ -210,10 +322,10 @@ module Aspera
         end
 
         it 'fails when ascp ends' do
-          ascp = source(size: size, transfer_spec: spec)
+          ascp = source(size: 10 * block, transfer_spec: spec)
           allow(agent).to(receive(:send_command))
           thread.kill
-          expect { ascp.read(0, 10) }.to(raise_error(Transfer::Error, /ended/))
+          expect { ascp.read(5 * block, 10) }.to(raise_error(Transfer::Error, /ended/))
           ascp.close
         end
 

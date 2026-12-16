@@ -16,6 +16,8 @@ module Aspera
       class StreamSession
         # The file is not a video that `ffmpeg` reads
         class FormatError < StandardError; end
+        # The description of the video takes too long to read
+        class SlowError < StandardError; end
 
         SEGMENT_SEC = 6
         # `ffmpeg` is paused when it is that number of segments ahead of the player
@@ -23,14 +25,14 @@ module Aspera
         # A segment that close is waited for, a farther one restarts `ffmpeg` there
         NEAR = 3
         SEGMENT_TIMEOUT_SEC = 60
-        PROBE_TIMEOUT_SEC = 30
         POLL_SEC = 0.02
         INIT_FILE = 'init.mp4'
         # - containers of videos only: `ffmpeg` follows the paths found in a playlist, also if it is named `.mp4`
         # - no local file
-        INPUT_OPTIONS = ['-protocol_whitelist', 'http,tcp', '-format_whitelist', 'mov,mp4,mxf,matroska,webm,avi,mpegts,mpeg,asf'].freeze
+        # - fixed receive buffer: `ffmpeg` reads the data up to a position that is closer than this size, and the system can grow it to several MB
+        INPUT_OPTIONS = ['-protocol_whitelist', 'http,tcp', '-recv_buffer_size', 128 * 1024, '-format_whitelist', 'mov,mp4,mxf,matroska,webm,avi,mpegts,mpeg,asf'].freeze
         VIDEO_FILTER = "bwdif=deint=interlaced,scale=-2:'min(720,ih)',format=yuv420p"
-        private_constant :SEGMENT_SEC, :AHEAD, :NEAR, :SEGMENT_TIMEOUT_SEC, :PROBE_TIMEOUT_SEC, :POLL_SEC, :INIT_FILE, :INPUT_OPTIONS, :VIDEO_FILTER
+        private_constant :SEGMENT_SEC, :AHEAD, :NEAR, :SEGMENT_TIMEOUT_SEC, :POLL_SEC, :INIT_FILE, :INPUT_OPTIONS, :VIDEO_FILTER
 
         # @return [#read, #size, #close] Where the bytes of the video come from
         attr_reader :source
@@ -58,18 +60,21 @@ module Aspera
         end
 
         # Read the description of the video
+        # @param timeout_sec [Float] Maximum time
         # @raise [FormatError] if it is not a video
+        # @raise [SlowError] if it takes too long
         # @return [nil]
-        def probe
+        def probe(timeout_sec)
           output = File.join(@folder, 'probe.json')
           pid = Utils.execute(
             :ffprobe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,codec_name,width,height', '-of', 'json', *INPUT_OPTIONS, '-i', @url,
             mode: :background, in: :close, out: output, err: File::NULL
           )
           waiter = ::Process.detach(pid)
-          if waiter.join(PROBE_TIMEOUT_SEC).nil?
+          if waiter.join([timeout_sec, 0].max).nil?
             ::Process.kill(:KILL, pid)
             waiter.join
+            raise SlowError, 'description of the video not read in time'
           end
           info = waiter.value.success? ? JSON.parse(File.read(output)) : {}
           video = info['streams']&.find { |stream| stream['codec_type'].eql?('video') }

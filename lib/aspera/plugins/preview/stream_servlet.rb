@@ -26,6 +26,7 @@ module Aspera
         ERRORS = {
           StreamEngine::BusyError    => [503, 'engine_busy'],
           StreamSession::FormatError => [422, 'format_not_supported'],
+          StreamSession::SlowError   => [504, 'source_too_slow'],
           ParameterError             => [400, 'invalid_source'],
           JSON::ParserError          => [400, 'invalid_request'],
           Errno::ENOENT              => [404, 'not_found'],

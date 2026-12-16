@@ -401,8 +401,21 @@ In case of error, the body of the response gives one of these codes:
 | 422  | `format_not_supported` | Not a video, or a format that is not supported.        |
 | 502  | `source_unavailable`   | The file cannot be read, for example token refused.    |
 | 503  | `engine_busy`          | `max_sessions` videos are already played.              |
+| 504  | `source_too_slow`      | The video could not be opened in about 25 seconds.     |
 
 Supported containers: MP4, MOV, MXF, MKV, WebM, AVI, MPEG-TS, MPEG-PS and ASF (WMV).
+A recording without duration (for example a live recording in MKV, WebM or WMV) is refused with `format_not_supported`.
+
+With a source of type `ascp`, a video opens in a few seconds, and so does a jump to another time, also for a video of several hours.
+Exceptions, because the file does not have the index that gives the position of its parts:
+
+| File                                                       | Long video, with `ascp`                    |
+|------------------------------------------------------------|--------------------------------------------|
+| Fragmented MP4 or MOV without index (`sidx` or `mfra`)     | May not open in time (`source_too_slow`)   |
+| MXF with many partitions, without Random Index Pack        | May not open in time (`source_too_slow`)   |
+| MKV or WebM without cues                                   | Opens, but a jump can take minutes or fail |
+| MPEG-PS                                                    | Opens, a jump takes about 10 seconds       |
+
 The video is transcoded to H.264 (720 lines at most) and AAC stereo.
 Transcoding uses a lot of CPU: adapt `max_sessions` and `threads` to the number of cores.
 The transcoded parts are kept in the temporary folder until the end of the session: about 1.4 GB per hour watched.
