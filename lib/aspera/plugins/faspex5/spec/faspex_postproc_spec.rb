@@ -17,6 +17,7 @@ RSpec.describe(Aspera::Plugins::Faspex5::Faspex4PostProcServlet) do
   let(:script_folder) { Dir.mktmpdir('postproc') }
   # File written by the script when it is executed
   let(:marker) { File.join(script_folder, 'marker') }
+  let(:script_name) { Gem.win_platform? ? 'marker.bat' : 'marker.sh' }
   let(:parameters) { {root: '/processing', script_folder: script_folder} }
   # Minimal stand-in for WEBrick::HTTPRequest
   let(:request_class) do
@@ -40,8 +41,8 @@ RSpec.describe(Aspera::Plugins::Faspex5::Faspex4PostProcServlet) do
   end
 
   before do
-    script = File.join(script_folder, 'marker.sh')
-    File.write(script, "#!/bin/sh\nprintf '%s' \"$faspex_pkg_name\" > '#{marker}'\n")
+    script = File.join(script_folder, script_name)
+    File.write(script, Gem.win_platform? ? "@<nul set /p =\"%faspex_pkg_name%\" > \"#{marker.tr('/', '\\')}\"\n@exit /b 0\n" : "#!/bin/sh\nprintf '%s' \"$faspex_pkg_name\" > '#{marker}'\n")
     File.chmod(0o700, script)
     allow(Aspera::Log.log).to(receive(:warn))
   end
@@ -51,7 +52,7 @@ RSpec.describe(Aspera::Plugins::Faspex5::Faspex4PostProcServlet) do
   # Send a webhook request to the servlet, as Faspex does: JSON body, parameters in URL
   # @param headers [Hash] Headers added to, or replacing, the ones of Faspex
   # @return [Object] response of the servlet
-  def post(query_string = nil, script: 'marker.sh', client_ip: '127.0.0.1', body: {faspex_pkg_name: 'executed'}.to_json, headers: {})
+  def post(query_string = nil, script: script_name, client_ip: '127.0.0.1', body: {faspex_pkg_name: 'executed'}.to_json, headers: {})
     res = response_class.new
     headers = {'Host' => 'localhost:8080', 'Content-Type' => 'application/json', **headers}
     servlet.do_POST(request_class.new("/processing/#{script}", query_string, body, client_ip, headers), res)
@@ -65,7 +66,8 @@ RSpec.describe(Aspera::Plugins::Faspex5::Faspex4PostProcServlet) do
     expect(File.read(marker)).to(eq('executed'))
   end
 
-  describe 'environment of the script' do
+  # Shell script
+  describe 'environment of the script', if: !Gem.win_platform? do
     before do
       script = File.join(script_folder, 'env.sh')
       File.write(script, "#!/bin/sh\nprintf '%s\\n' \"$faspex_metadata_fields\" \"$PATH\" \"${LD_PRELOAD-unset}\" > '#{marker}'\n")

@@ -691,7 +691,8 @@ RSpec.describe(Aspera::Ascp::LogAnalyzer) do
   it 'reads a log file compressed with gzip, like the same plain log' do
     Dir.mktmpdir do |dir|
       plain = File.join(dir, 'aspera.log')
-      File.write(plain, ascp_log)
+      # same line endings as the compressed file, also on Windows
+      File.binwrite(plain, ascp_log)
       packed = File.join(dir, 'aspera.log-20260110.gz')
       write_gzip(packed, ascp_log)
       expected = described_class.new.add(plain)

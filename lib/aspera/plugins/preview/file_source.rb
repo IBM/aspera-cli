@@ -22,8 +22,11 @@ module Aspera
           Aspera.assert(path.is_a?(String) && !path.include?("\0"), type: ParameterError) { 'path' }
           docroot = File.realpath(docroot)
           full_path = File.join(docroot, path)
-          # `NONBLOCK`: the opening of a named pipe would wait
-          @file = File.open(full_path, File::RDONLY | File::NONBLOCK | File::BINARY)
+          # `NONBLOCK`: the opening of a named pipe would wait.
+          # Not on Windows: no named pipe in a folder, and the value of the constant is the one of `WRONLY` (`IOError: not opened for reading`)
+          flags = File::RDONLY | File::BINARY
+          flags |= File::NONBLOCK unless Environment.instance.os.eql?(Environment::OS_WINDOWS)
+          @file = File.open(full_path, flags)
           # Checked on the opened file: a folder replaced by a link between a check and the opening would lead outside
           real_path = File.realpath(full_path)
           stat = @file.stat

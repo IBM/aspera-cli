@@ -88,6 +88,8 @@ jobs:
   unit-windows:
     name: unit (windows)
     runs-on: windows-latest
+    # An example that waits forever does not use the 6 hours of the default
+    timeout-minutes: 60
     env:
       BUNDLE_WITHOUT: optional:special
     steps:

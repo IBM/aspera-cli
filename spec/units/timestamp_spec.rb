@@ -43,7 +43,7 @@ RSpec.describe(Aspera::Units::Timestamp) do
 
     it 'parses an absolute date in local time, unless a time zone is given' do
       expect(parse('2026-11-01 08:30:00')).to(eq(Time.local(2026, 11, 1, 8, 30, 0)))
-      expect(parse('2026-07-01 12:00').utc_offset).to(eq(7200))
+      expect(parse('2026-07-01 12:00').utc_offset).to(eq(Time.local(2026, 7, 1, 12).utc_offset))
       expect(parse('2026-07-01T12:00:00Z')).to(eq(Time.utc(2026, 7, 1, 12, 0, 0)))
       expect(parse('2026-07-01T12:00:00+05:00')).to(eq(Time.utc(2026, 7, 1, 7, 0, 0)))
       expect(parse('12:30')).to(eq(Time.local(2026, 11, 27, 12, 30, 0)))

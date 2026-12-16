@@ -271,7 +271,8 @@ module Aspera
           ascp = source(size: 100 * block, transfer_spec: spec)
           60.times { |index| ascp.read((index + 1) * block, 1) }
           files = Dir.children(folder)
-          expect(files.size).to(be_between(48, 53))
+          # 48 blocks kept, of which the 4 asked in advance are maybe not yet received
+          expect(files.size).to(be_between(44, 53))
           expect(files).to(include('block0', 'block99', 'block60'))
           expect(files).not_to(include('block1'))
           ascp.close

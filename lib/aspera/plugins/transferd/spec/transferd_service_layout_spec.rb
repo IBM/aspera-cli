@@ -10,7 +10,8 @@ require 'etc'
 require 'fileutils'
 require 'json'
 
-RSpec.describe(Aspera::Plugins::Transferd::Service) do
+# The service requires Linux: paths, users and modes of POSIX
+RSpec.describe(Aspera::Plugins::Transferd::Service, if: !Gem.win_platform?) do
   let(:root) { Dir.mktmpdir('transferd_layout') }
   let(:prefix) { File.join(root, 'opt/transferd') }
   let(:current) { File.join(prefix, 'current') }

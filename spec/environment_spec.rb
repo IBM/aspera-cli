@@ -10,6 +10,15 @@ require 'tmpdir'
 require 'securerandom'
 
 RSpec.describe(Aspera::Environment) do
+  # The OS and CPU simulated are not left to the next examples
+  around do |example|
+    saved = RbConfig::CONFIG.slice('host_os', 'host_cpu')
+    example.run
+  ensure
+    RbConfig::CONFIG.merge!(saved)
+    described_class.instance.initialize_fields
+  end
+
   it 'works for OSes' do
     RbConfig::CONFIG['host_os'] = 'mswin'
     Aspera::Environment.instance.initialize_fields

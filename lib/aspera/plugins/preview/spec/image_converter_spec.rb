@@ -268,7 +268,8 @@ module Aspera
               original.call(*arguments)
             end)
             first = Thread.new { convert('/photo.jpg').code }
-            reading.pop
+            # else this would wait forever when the image is refused before its format is read
+            expect(reading.pop(timeout: 30)).to(be(true))
             expect(refused('/photo.jpg')).to(eq(%w[503 engine_busy]))
             2.times { go.push(true) }
             expect(first.value).to(eq('200'))
@@ -276,7 +277,8 @@ module Aspera
           end
         end
 
-        context 'with a conversion that does not end' do
+        # Shell script, and `ps`
+        context 'with a conversion that does not end', if: !Gem.win_platform? do
           let(:pid_file) { File.join(@tmp, 'pids') }
 
           before do

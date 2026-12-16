@@ -81,7 +81,7 @@ RSpec.describe(Aspera::Ascp::LogLocations) do
 
   it 'finds ascp of PATH that is not an installed product' do
     write('other/var/log/aspera-scp-transfer.0.log', ascp_line)
-    write('other/bin/ascp', '')
+    write(File.join('other/bin', Aspera::Environment.instance.exe_file('ascp')), '')
     allow(ENV).to(receive(:fetch).with('PATH', '').and_return(File.join(@dir, 'other', 'bin')))
     rows = described_class.find([], defaults: [])
     expect(rows.map { |row| row['source'] }).to(eq([described_class::PATH_SOURCE]))

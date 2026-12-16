@@ -48,7 +48,7 @@ RSpec.describe(Aspera::Secret::Store) do
       end
     end
 
-    it 'keeps the mode of the vault file, replaced atomically, without temporary file' do
+    it 'keeps the mode of the vault file, replaced atomically, without temporary file', if: !Gem.win_platform? do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'vault.bin')
         vault = described_class.new(file: path, password: vault_password)
@@ -64,7 +64,7 @@ RSpec.describe(Aspera::Secret::Store) do
       end
     end
 
-    it 'keeps the owner of the vault file and of its lock file, when changed by root', if: Process.uid.zero? do
+    it 'keeps the owner of the vault file and of its lock file, when changed by root', if: Process.uid.zero? && !Gem.win_platform? do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'vault.bin')
         vault = described_class.new(file: path, password: vault_password)
