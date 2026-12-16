@@ -565,7 +565,7 @@ The following table summarizes Ruby version life cycles and `ascli` support stat
 | 4.0 | 2029-03-31 | 2029-09-30 | **Supported (Tested & Packaged)** |
 | 3.4 | 2028-03-31 | 2028-09-30 | **Supported (Future minimum)** |
 | 3.3 | 2027-03-31 | 2027-09-30 | **Supported (Current minimum)** |
-| 3.2 | 2026-03-31 | 2026-09-30 | End of Support |
+| 3.2 | 2026-04-01 | 2026-10-01 | End of Support |
 | 3.1 | 2025-03-26 | 2025-09-26 | End of Support |
 | 3.0 | 2024-04-23 | 2024-10-23 | End of Support |
 
@@ -859,6 +859,7 @@ See [Gemfile](../Gemfile):
 
 | name | version | comment |
 | ---------------------- | --------- | -------------------------------------------------------------------------------- |
+| fiddle | ~> 1.1 | (windows) |
 | rake | ~> 13.0 |  |
 | debug | ~> 1.11 | (no jruby) |
 | grpc-tools | ~> 1.67 |  |
@@ -886,6 +887,7 @@ See [Gemfile](../Gemfile):
 Install like this:
 
 ```shell
+gem install fiddle -v '~> 1.1'
 gem install rake -v '~> 13.0'
 gem install debug -v '~> 1.11'
 gem install grpc-tools -v '~> 1.67'
@@ -7779,7 +7781,7 @@ $var="v"
 ascli config echo "@json:$(@{ k = $var; x = $true } | ConvertTo-Json -Compress)"
 ```
 
-##### PowerShell: use the output as objects
+##### PowerShell: Use the output as objects
 
 `ascli` can already filter and format its result without any other tool: options [`--out.select`](#option---outselect-selection-of-items), [`--out.fields`](#option---outfields-selection-of-fields) and [`--out.query`](#option---outquery-jmespath-expression) (JMESPath), and `--out.format` (`json`, `csv`, ...).
 For example (PowerShell 5: quote the `@json:` argument as shown above):
