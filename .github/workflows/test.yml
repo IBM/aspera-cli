@@ -100,6 +100,8 @@ jobs:
     timeout-minutes: 60
     env:
       BUNDLE_WITHOUT: optional:special
+      # Faster start of JRuby, also of the `ascli` processes started by the specs (most of the time of this job)
+      JRUBY_OPTS: --dev
     strategy:
       fail-fast: false
       matrix:

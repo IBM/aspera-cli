@@ -7,6 +7,7 @@
 # Shell completion scripts displayed by `config completion <shell>`, and the commands they call.
 # The Bash and PowerShell scripts are executed with `bash` and `pwsh`, if available.
 
+require_relative '../lib/aspera/cli/process_settings'
 require_relative '../lib/aspera/cli/runner'
 require_relative '../lib/aspera/cli/plugins/config'
 require 'fileutils'
@@ -40,17 +41,48 @@ module Aspera
 
       after(:all) { FileUtils.remove_entry(@home) }
 
-      # @param command [String] sub-command of `config completion`
-      # @param words   [Array<String>] words given after `--`
-      # @param env     [Hash] environment variables
+      # Runs in the process of the spec: a process for each call is slow, mainly with JRuby and on Windows.
+      # @param command     [String] sub-command of `config completion`
+      # @param words       [Array<String>] words given after `--`
+      # @param env         [Hash] environment variables, for a new process
+      # @param new_process [Boolean] `true` to execute `ascli` in a new process, as a shell does
       # @return [Array<String>] lines of output
-      def run_completion(command, *words, env: {})
-        cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Info::CMD_NAME), 'config', 'completion', command]
-        cmd += ['--', *words] unless words.empty?
+      def run_completion(command, *words, env: {}, new_process: !env.empty?)
+        args = ['config', 'completion', command]
+        args += ['--', *words] unless words.empty?
+        output = new_process ? completion_output_of_process(args, env) : completion_output(args)
+        output.lines.map(&:chomp)
+      end
+
+      # @return [String] output of `ascli` in a new process
+      def completion_output_of_process(args, env)
+        cmd = [RbConfig.ruby, "-I#{source_root}/lib", File.join(source_root, 'bin', Info::CMD_NAME), *args]
         output, status = Open3.capture2e(UTF8_LOCALE.merge('ASCLI_HOME' => @home).merge(env), *cmd, binmode: true)
         output.force_encoding(Encoding::UTF_8)
         expect(status.exitstatus).to(eq(0), output)
-        output.lines.map(&:chomp)
+        output
+      end
+
+      # @return [String] output of `ascli` in this process, with the environment and the settings of a new one
+      def completion_output(args)
+        prefix = "#{Info::CMD_NAME.upcase}_"
+        replaced = ENV.to_h.select { |name, _| name.start_with?(prefix) }.transform_values { nil }.merge(UTF8_LOCALE)
+        saved = replaced.to_h { |name, _| [name, ENV.fetch(name, nil)] }
+        program_name = $PROGRAM_NAME
+        output = StringIO.new
+        ProcessSettings.preserve do
+          ENV.update(replaced)
+          $PROGRAM_NAME = Info::CMD_NAME
+          $stdout = output
+          Runner.new(args, main_folder: @home).run
+        rescue SystemExit => e
+          # completion exits once the words are displayed
+          raise "exit code #{e.status}: #{output.string}" unless e.success?
+        end
+        output.string
+      ensure
+        $PROGRAM_NAME = program_name
+        ENV.update(saved)
       end
 
       # Execute the block with `ascli` of this source tree in `PATH`, as called by completion scripts

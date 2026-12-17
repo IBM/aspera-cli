@@ -10,20 +10,29 @@ module SpecShard
   TOP = File.expand_path('../..', __dir__)
   # Loads the specs of the plugin bundles for `rspec spec/`: here they are listed one by one
   BUNDLE_LOADER = 'spec/plugin_bundle_specs_spec.rb'
-  # Duration in seconds of the slowest files (most of them start processes), to balance the parts: an old value only makes a part longer
+  # Duration in seconds, with JRuby (the slowest), of the slowest files (most of them start processes), to balance the parts: an old value only makes a part longer
   SECONDS = {
-    'spec/completion_spec.rb'                                         => 71,
-    'spec/market_install_command_spec.rb'                             => 43,
-    'spec/rest/client_spec.rb'                                        => 21,
-    'spec/plugin_api_contract_spec.rb'                                => 20,
-    'spec/exit_code_spec.rb'                                          => 13,
-    'lib/aspera/plugins/xfer/spec/config_agents_jobs_spec.rb'         => 13,
-    'lib/aspera/plugins/preview/spec/stream_server_spec.rb'           => 9,
-    'lib/aspera/plugins/preview/spec/image_converter_spec.rb'         => 7,
-    'lib/aspera/plugins/transferd/spec/transferd_service_cli_spec.rb' => 6,
-    'spec/mcp/tool_spec.rb'                                           => 6,
-    'spec/option_conflict_spec.rb'                                    => 5,
-    'spec/plugin_skeleton_spec.rb'                                    => 5
+    'spec/market_install_command_spec.rb'                                  => 147,
+    'spec/plugin_api_contract_spec.rb'                                     => 82,
+    'spec/completion_spec.rb'                                              => 77,
+    'spec/exit_code_spec.rb'                                               => 54,
+    'lib/aspera/plugins/transferd/spec/transferd_service_cli_spec.rb'      => 24,
+    'spec/rest/client_spec.rb'                                             => 22,
+    'lib/aspera/plugins/xfer/spec/config_agents_jobs_spec.rb'              => 20,
+    'spec/option_conflict_spec.rb'                                         => 18,
+    'spec/plugin_skeleton_spec.rb'                                         => 18,
+    'spec/mcp/tool_spec.rb'                                                => 14,
+    'spec/gem_folder_spec.rb'                                              => 11,
+    'spec/plugin_folder_spec.rb'                                           => 11,
+    'lib/aspera/plugins/transferd/spec/transferd_service_commands_spec.rb' => 11,
+    'lib/aspera/plugins/preview/spec/stream_server_spec.rb'                => 8,
+    'lib/aspera/plugins/xfer/spec/bundle_spec.rb'                          => 8,
+    'spec/vault_manager_spec.rb'                                           => 8,
+    'lib/aspera/plugins/preview/spec/image_converter_spec.rb'              => 6,
+    'spec/inflate_spec.rb'                                                 => 6,
+    'spec/credential_host_spec.rb'                                         => 5,
+    'spec/runner_spec.rb'                                                  => 5,
+    'spec/secret/reference_encrypted_file_spec.rb'                         => 5
   }.freeze
   DEFAULT_SECONDS = 0.4
   private_constant :SECONDS, :DEFAULT_SECONDS
