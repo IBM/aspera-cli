@@ -57,6 +57,9 @@ cons_cur_list_ex:
     - list
     - --query.filter=(transfer_name contain aoc)
 cons_xfer_id:
+  $comment: Lists the last 24 hours, shares_upload makes a transfer on a node monitored by Console
+  depends_on:
+    - shares_upload
   tags:
     - save_output
     - no_doc
@@ -67,6 +70,12 @@ cons_xfer_id:
     - list
     - --fields=id
     - --format=csv
+  harness:
+    poll:
+      interval: 5
+      max: 60
+      until: "@"
+      show: last
 cons_cur_show_one:
   depends_on:
     - cons_xfer_id
