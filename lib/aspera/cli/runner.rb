@@ -491,6 +491,11 @@ module Aspera
         # Create command line manager with arguments
         @context.options = Parser.new(Info::CMD_NAME, @argv)
         ExtendedValue.instance.on(EXTEND_ARGS, description: 'Structure from next arguments: <path>=<value>..., then end marker') { |v| @context.options.args_as_extended(v) }
+        # The first options (display, logs) are evaluated before the configuration is loaded: refused there, else the value is kept as text.
+        # Replaced in `Bootstrapper#setup_extended_value_handlers`
+        %i[preset vault].each do |name|
+          ExtendedValue.instance.on(name) { |_| raise BadArgument, 'not supported for this option: it is evaluated before the configuration is loaded' }
+        end
         @context.formatter.declare_options(@context.options)
         # Compare $0 with expected name
         current_prog_name = File.basename($PROGRAM_NAME)

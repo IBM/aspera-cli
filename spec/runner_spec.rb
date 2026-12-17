@@ -353,6 +353,23 @@ module Aspera
           end
         end
 
+        describe '#run_with_result: @preset: and @vault: in options evaluated before the configuration is loaded' do
+          before { File.write(File.join(home, 'config.yaml'), {'config' => {'version' => Cli::VERSION}, 'mine' => {'field' => 'a'}}.to_yaml) }
+
+          def echo(*argv) = Runner.new(['config', 'echo', '@json:{"a":1}'] + argv).run_with_result
+
+          ['--out.fields=@preset:mine.field', "--out.query=@extend:'@preset:mine.field@'", '--out.fields=@vault:label.password'].each do |option|
+            it "refuses #{option}, not kept as text" do
+              expect { echo(option) }.to(raise_error(BadArgument, /not supported for this option: it is evaluated before the configuration/))
+            end
+          end
+
+          it 'evaluates them in the other options and in arguments, also after a refused command' do
+            expect { echo('--out.fields=@preset:mine.field') }.to(raise_error(BadArgument))
+            expect(Runner.new(['config', 'echo', '@preset:mine.field', '--secret=@preset:mine.field']).run_with_result.data).to(eq('a'))
+          end
+        end
+
         describe '#show_usage' do
           it 'displays the help and exits with success' do
             runner = Runner.new([])

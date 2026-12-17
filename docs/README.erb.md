@@ -2511,6 +2511,9 @@ It expects a `@` to close the embedded [Extended Value](#extended-value-syntax) 
 A value inserted by `extend` is not evaluated again: `@extend:@file:<%=ph :path%>@` inserts the content of the file as is.
 If the text on the right of `@extend:` is a single [Extended Value](#extended-value-syntax) without closing `@` (for example `@extend:@file:<%=ph :path%>`), it is decoded first, and embedded values in the result are then evaluated.
 
+> [!NOTE]
+> `@preset:` and `@vault:` are not supported on the command line for global options evaluated before the configuration is loaded, for example options `out` and `log`: an error is displayed.
+
 Example: a JSON file whose values are read from the [vault](#secret-vault):
 
 ```json

@@ -73,6 +73,7 @@ Highlights:
   * `--out.fields`: a field is displayed once, at the position where it is named (e.g. `b,DEF` displayed `b` twice; `DEF,b` moves `b` to the end).
   * `--out.fields` with formats other than `table` and `csv` (`json`, `yaml`...): it applies also to a single object (it was ignored), and `DEF` is all the fields (e.g. `DEF,-a` gave `[null]`).
   * `--out.fields` and `--out.select` on the results of some commands (e.g. `config plugins list`, `config plugins show`): `--select.plugin=aoc` selected nothing, and `--fields=source --format=json` gave `{}`.
+  * `@preset:` and `@vault:` on the command line in a display option (e.g. `--out.fields=@preset:<NAME>.<KEY>`): refused with an error. The value was kept as text, e.g. the result was empty, without an error.
   * `--out=help`: the default of `level` is `info` with format `table`, else `data` (was shown as `data`).
   * An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration: it was renamed and the command failed.
   * Option `lock_port`: when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (it also reported `unprocessed values`, with exit code 2).
