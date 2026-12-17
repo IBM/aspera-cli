@@ -182,6 +182,15 @@ For example, for a public link to post a package:
 <%=cmd%> faspex5 packages send --url='https://faspex5.example.com/?context=<%=ph :context%>'
 ```
 
+The public link to receive a package is sent by email to the recipient.
+An administrator, or the recipient of the package, can also get the value of `context` of this link:
+
+```shell
+<%=cmd%> faspex5 packages show <%=ph :package_id%> --query.get_package_download_link=true --out.fields=pkg_download_context --out.secrets=yes
+```
+
+The package can be received only once it is released by the server, usually within a minute after the upload: `download_availability` is then `full`.
+
 ### Faspex 5 bootstrap authentication
 
 For `boot` method: (will be removed in future)

@@ -466,7 +466,7 @@ class DocHelper
     [/\$\(TMP\)$/, '.'],
     [/\$\(\(?t\.saved_output( :|\(')([^)']+_id)'?.*\)/, DocMarkup.ph(:id)],
     [/\$\(t\.saved_output( :|\(')([^)']+)'?.*\)/, ->(m) { DocMarkup.ph(m[2]) }],
-    [/@preset:([^_]+)_[^ ]+\.url/, 'https://\1.example.com/path'],
+    [/@preset:([^_]+)_[^ ]+\.url@?/, 'https://\1.example.com/path'],
     # Value of a preset field: placeholder or example, see `preset_value`
     [/(@file:)?@preset:(?:[a-z0-9_]+|\$\([a-z_]+\)[a-z0-9_]*)\.([a-z0-9_]+)@?/, ->(m) { preset_value(m[2], file: !m[1].nil?) }],
     [/my_link_([a-z_]+)/, 'https://app.example.com/\1_path'],

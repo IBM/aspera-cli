@@ -11004,6 +11004,15 @@ For example, for a public link to post a package:
 ascli faspex5 packages send --url='https://faspex5.example.com/?context=<CONTEXT>'
 ```
 
+The public link to receive a package is sent by email to the recipient.
+An administrator, or the recipient of the package, can also get the value of `context` of this link:
+
+```shell
+ascli faspex5 packages show <PACKAGE_ID> --query.get_package_download_link=true --out.fields=pkg_download_context --out.secrets=yes
+```
+
+The package can be received only once it is released by the server, usually within a minute after the upload: `download_availability` is then `full`.
+
 ### Faspex 5 bootstrap authentication
 
 For `boot` method: (will be removed in future)
@@ -11070,7 +11079,7 @@ gateway @: url=https://localhost:12346/aspera/faspex
 health --url=https://f5.example.com/path
 invitation list
 invitations create @: email_address=aspera.user1+u@gmail.com
-packages browse --url=<PUBLIC_LINK_RECV_FR_USER> /
+packages browse --url='https://f5.example.com/path?context=<F5_PUB_LINK_CONTEXT>' /
 packages browse <ID> --query.recursive=true
 packages delete <ID>
 packages list --box=ALL
@@ -11080,8 +11089,8 @@ packages list --box=outbox --fields=DEF,sender.email,recipients.0.recipient_type
 packages list --query=@json:'{"mailbox":"inbox","status":"completed"}'
 packages receive --box=my_shared_box_name <ID> --to-folder=.
 packages receive --box=my_workgroup --group-type=workgroups <ID> --to-folder=.
-packages receive --url=<PUBLIC_LINK_RECV_FR_USER> --to-folder=.
-packages receive --url=<PUBLIC_LINK_RECV_FR_USER> ALL --to-folder=.
+packages receive --url='https://f5.example.com/path?context=<F5_PUB_LINK_CONTEXT>' --to-folder=.
+packages receive --url='https://f5.example.com/path?context=<F5_PUB_LINK_CONTEXT>' ALL --to-folder=.
 packages receive <ID> --to-folder=. --ts.content_protection_password=<PASSWORD>
 packages receive <ID> <F5_PACK_FIRST_FILE> --to-folder=. --ts.content_protection_password=<PASSWORD>
 packages receive ALL --once-only=yes --to-folder=.
@@ -11098,6 +11107,7 @@ packages send @json:'{"title":"test_webhook_ascli","recipients":["my_shared_box_
 packages show --box=my_shared_box_name <ID>
 packages show --box=my_workgroup --group-type=workgroups <ID>
 packages show <ID>
+packages show <ID> --query.get_package_download_link=true --out.fields=pkg_download_context --out.secrets=yes --out.level=data
 packages status <F5_PACK_SEND_SHARED> @list:,failed,completed
 packages status <ID>
 postprocessing @: url=https://localhost:8553/asclihook script_folder=/path/to/scripts cert=.../localhost.p12 key=<PASSWORD>
