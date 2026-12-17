@@ -438,10 +438,13 @@ module Aspera
 
       # Check the next pending positional arguments, without consuming them
       # @param values [Array<String>] values to compare with, in order
+      # @param abbreviated [Boolean] `true` to also accept the beginning of each value, as for commands
       # @return [Boolean] true if the next pending positional arguments are values
-      def next_arguments?(values)
+      def next_arguments?(values, abbreviated: false)
         ensure_parsed
-        @command_line.pending_arguments.first(values.length).eql?(values)
+        arguments = @command_line.pending_arguments.first(values.length)
+        return arguments.eql?(values) unless abbreviated
+        arguments.length.eql?(values.length) && values.zip(arguments).all? { |value, argument| !argument.empty? && value.start_with?(argument) }
       end
 
       # @return [String, nil] Next positional argument, not consumed; `nil` if none

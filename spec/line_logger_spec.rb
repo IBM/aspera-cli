@@ -104,6 +104,30 @@ RSpec.describe(Aspera::LineLogger) do
     expect(logged[6]).to(end_with('\",\"id\":\"i1\"}"'))
   end
 
+  it 'logs as read a binary body, not valid UTF-8' do
+    body = "\xFF\xD8\xFF\xE0\x00\x10JFIF\xFE".b
+    logger = described_class.new(:trace2)
+    lines = [
+      %Q(-> "HTTP/1.1 200 OK\\r\\n"), %Q(-> "Content-Type: image/jpeg\\r\\n"), %Q(-> "Content-Length: #{body.bytesize}\\r\\n"), %Q(-> "\\r\\n"),
+      "reading #{body.bytesize} bytes...", "-> #{body.dump}", "read #{body.bytesize} bytes", 'Conn keep-alive'
+    ]
+    lines.each { |line| logger << "#{line}\n" }
+    expect(output.string.lines.map(&:chomp)).to(eq(lines))
+  end
+
+  it 'hides a secret of a body where a character is cut between two reads, and keeps the bytes of the character' do
+    secret = SecureRandom.alphanumeric(40)
+    body = %Q({"name":"é","client_secret":"#{secret}"}).b
+    cut = body.index("\xC3".b) + 1
+    logger = described_class.new(:trace2)
+    [
+      %Q(-> "HTTP/1.1 200 OK\\r\\n"), %Q(-> "Content-Type: application/json\\r\\n"), %Q(-> "Content-Length: #{body.bytesize}\\r\\n"), %Q(-> "\\r\\n"),
+      "reading #{body.bytesize} bytes...", "-> #{body.byteslice(0, cut).dump}", "-> #{body.byteslice(cut..).dump}", "read #{body.bytesize} bytes", 'Conn keep-alive'
+    ].each { |line| logger << "#{line}\n" }
+    expect(output.string).not_to(include(secret))
+    expect(output.string).to(include('\xC3"', '-> "\xA9'))
+  end
+
   it 'hides the token of a signed link in an HTML body cut across reads, and keeps the rest of the link' do
     # Fictitious signed link: `.../Xb.<TOKEN>/<FILE>`, the token cut between two reads
     token = "#{SecureRandom.urlsafe_base64(42)}x7Q"

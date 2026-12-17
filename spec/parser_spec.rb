@@ -581,6 +581,10 @@ module Aspera
           expect(opts.next_arguments?(%w[a b c d])).to(be(false))
           expect(opts.get_next_argument('first')).to(eq('a'))
           expect(build_parser(%w[a]).next_arguments?([])).to(be(true))
+          expect(build_parser(%w[pre upd name]).next_arguments?(%w[preset update])).to(be(false))
+          expect(build_parser(%w[pre upd name]).next_arguments?(%w[preset update], abbreviated: true)).to(be(true))
+          expect(build_parser(%w[pre set name]).next_arguments?(%w[preset update], abbreviated: true)).to(be(false))
+          expect(build_parser(%w[pre]).next_arguments?(%w[preset update], abbreviated: true)).to(be(false))
         end
 
         it 'stores the value and calls the on_set callback with it' do

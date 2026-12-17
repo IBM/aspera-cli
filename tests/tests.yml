@@ -2407,6 +2407,7 @@ tcos_obj_delete_prefix_not_empty:
   tags:
     - must_fail
     - no_doc
+  expect: "is not empty: option recursive"
   args:
     - cos
     - delete

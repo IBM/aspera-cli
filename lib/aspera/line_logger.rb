@@ -99,6 +99,8 @@ module Aspera
     def response_line(match)
       text = undump(match[:data])
       return if text.nil?
+      # Binary body (not kept), e.g. an image: not valid UTF-8, refused by `match?`
+      text = text.scrub
       if text.match?(STATUS_LINE)
         @state = :headers
         @headers = {}

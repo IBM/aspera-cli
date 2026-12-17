@@ -111,7 +111,9 @@ module Aspera
         end
         # Before anything is done for the command: a long option that the command cannot declare (e.g. mistyped) is refused, not ignored by the command.
         # Options declared during the command (by a plugin it uses, a service) are checked after it (see `run`). With help, the command is not executed.
-        @context.options.refuse_unknown_options { command_plugin.class.declarable_option_names.merge(@context.service_option_names) } unless @option_help
+        # Not for the deprecated `config preset update`: its options after the command are values of the preset.
+        deprecated_preset_update = command_sym.eql?(COMMAND_CONFIG) && @context.options.next_arguments?(%w[preset update], abbreviated: true)
+        @context.options.refuse_unknown_options { command_plugin.class.declarable_option_names.merge(@context.service_option_names) } unless @option_help || deprecated_preset_update
         # Another instance holds a lock: the command is not executed, its arguments and options are not processed (not an error, see `run`)
         @locked_out = !acquire_locks
         execute_command = !@locked_out

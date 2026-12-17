@@ -7,7 +7,7 @@ require_relative '../../assert'
 require_relative '../../rest'
 require_relative '../../rest/error_analyzer'
 require 'base64'
-require 'cgi'
+require 'cgi/escape'
 require 'digest'
 require 'xmlsimple'
 

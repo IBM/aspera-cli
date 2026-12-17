@@ -157,7 +157,7 @@ The following keys are supported in each test entry:
 | `pre`         | `String` | Ruby code to run before the test.                |
 | `post`        | `String` | Ruby code to run after the test.                 |
 | `stdin`       | `String` | Standard input to the command.                   |
-| `expect`      | `String` | Expected stdout (or stderr for must_fail).       |
+| `expect`      | `String` | Expected stdout (stderr or stdout for must_fail).|
 | `template`    | `String` | Member of this template (see below).             |
 | `instantiate` | `String` | Instance of this template (see below).           |
 
@@ -195,7 +195,7 @@ A grouping tag shall be used by at least 2 tests (the tests of the plugin with t
 | Tag           | Description                                                       |
 |---------------|-------------------------------------------------------------------|
 | `no_doc`      | Do not include in generated documentation.                        |
-| `must_fail`   | Test is expected to fail (non-zero exit); `expect` matches stderr.|
+| `must_fail`   | Test is expected to fail (non-zero exit); `expect` is part of stderr or stdout.|
 | `cleanup`     | If it fails, ignore it (used for cleanup steps).                  |
 | `flaky`       | Known unstable test; failure is tolerated.                        |
 | `save_output` | Save command output to a file named after the test case.          |
@@ -455,11 +455,17 @@ Enable it with the environment variable `ENABLE_COVERAGE`:
 
 ```bash
 bundle exec rake test:run ENABLE_COVERAGE=1
+bundle exec rake spec ENABLE_COVERAGE=1
 ```
 
+Both suites are counted: integration tests (`test:run`) and unit tests (`spec`, and the processes started by the specs).
+The coverage of each suite is displayed, and the total: lines executed by at least one of them.
+The files of the specs are not counted as code to cover.
+The coverage of integration tests is the one to watch for the behavior with real servers: a unit test may execute a line with simulated answers only.
+
 Each tested process stores only its own result in `tmp/coverage/parts`.
-The report is generated at the end of `test:run`, also when a test fails.
-To generate it during a run, or after `rake spec`:
+The report is generated at the end of `test:run`, also when a test fails, and at the end of `spec` when it passes.
+To generate it during a run:
 
 ```bash
 bundle exec rake test:coverage
@@ -468,7 +474,7 @@ bundle exec rake test:coverage
 Open [tmp/coverage/index.html](tmp/coverage/index.html) to view the report: line and branch coverage.
 Results older than one day are removed: coverage accumulates over several runs (e.g. `"test:run[next 10]"`) within that delay.
 
-When all test cases are completed (passed or skipped), the coverage badge file [docs/coverage.json](../docs/coverage.json) is also updated.
+When all test cases are completed (passed or skipped) and all unit tests have passed, in any order, the coverage badge file [docs/coverage.json](../docs/coverage.json) is also updated with the total.
 Commit it: the coverage badge of the top [README.md](../README.md) reads it through [shields.io](https://shields.io/badges/endpoint-badge).
 It is not updated after a partial run, to avoid publishing a lower coverage.
 

@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require 'bundler/setup'
-# start coverage (if enabled) before any library is loaded
+# start coverage (if enabled) before any library is loaded, as suite `unit` (see `Aspera::Coverage::UNIT`)
+ENV['ENABLE_COVERAGE'] = 'unit' if ENV.key?('ENABLE_COVERAGE')
 require_relative '../lib/aspera/coverage'
 require 'stringio'
 

@@ -838,7 +838,7 @@ f5_adm_evt_app:
     - --preset=f5_admin
     - faspex5
     - admin
-    - event
+    - events
     - application
     - --query=@json:@extend:{"event_type[]":["login_success"],"created_at_start":"@date:now-1h@"}
 f5_adm_evt_web:
@@ -846,7 +846,7 @@ f5_adm_evt_web:
     - --preset=f5_admin
     - faspex5
     - admin
-    - event
+    - events
     - webhook
 f5_adm_evt_purge:
   description: Delete failed login events older than 5 years.
@@ -856,6 +856,7 @@ f5_adm_evt_purge:
     - admin
     - events
     - purge
+    - once
     - '@json:{"event_types":["login_failed"],"duration":1825}'
 f5_adm_evt_purge_bad:
   description: Faspex refuses an unknown event type.
@@ -869,6 +870,7 @@ f5_adm_evt_purge_bad:
     - admin
     - events
     - purge
+    - once
     - '@json:{"event_types":["no_such_event"],"duration":30}'
 f5_adm_evt_pol_list:
   description: List retention policies of login events.
@@ -876,7 +878,9 @@ f5_adm_evt_pol_list:
     - --preset=f5_admin
     - faspex5
     - admin
-    - events_purge_policies
+    - events
+    - purge
+    - policies
     - list
     - --query=@json:{"q":"login"}
 f5_adm_evt_pol_show:
@@ -884,7 +888,9 @@ f5_adm_evt_pol_show:
     - --preset=f5_admin
     - faspex5
     - admin
-    - events_purge_policies
+    - events
+    - purge
+    - policies
     - show
     - "%event_type:login_success"
 f5_adm_evt_pol_modify:
@@ -893,7 +899,9 @@ f5_adm_evt_pol_modify:
     - --preset=f5_admin
     - faspex5
     - admin
-    - events_purge_policies
+    - events
+    - purge
+    - policies
     - modify
     - "%event_type:login_failed"
     - '@json:{"active":true,"duration":365}'
@@ -906,7 +914,9 @@ f5_adm_evt_pol_show_bad:
     - --preset=f5_admin
     - faspex5
     - admin
-    - events_purge_policies
+    - events
+    - purge
+    - policies
     - show
     - "%event_type:no_such_event"
 f5_adm_sh_invite:

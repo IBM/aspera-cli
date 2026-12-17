@@ -433,6 +433,7 @@ module Aspera
           email_notifications: {id_as_arg: 'type', query_component: API_SCHEMA},
           # Retention policy of application events, one per event type: `%event_type:<type>` looks up in the full list
           events_purge_policies: {
+            command_path:    %i[events purge policies],
             commands:        %i[show modify],
             display_fields:  %w[id event_type active duration],
             res_id_query:    {},
@@ -472,6 +473,16 @@ module Aspera
           workgroups:          {res_id_query: {'all': true}, query_component: API_SCHEMA, body_component: API_SCHEMA}
         }.freeze
         private_constant :RESOURCE_CONFIG
+
+        class << self
+          private
+
+          # @param res [Symbol] Admin resource
+          # @return [Array<Symbol>] Command of the resource, under `admin`: its name, else `command_path` of its configuration
+          def admin_command_path(res)
+            RESOURCE_CONFIG.dig(res, :command_path) || [res]
+          end
+        end
 
         # Resolve a RESOURCE_CONFIG value that may be a Proc (evaluated in instance context).
         def resource_config_value(cfg, key)
@@ -606,6 +617,9 @@ module Aspera
           command :configuration, description: 'Manage Faspex 5 configuration'
           command :smtp,          description: 'Manage SMTP configuration'
           command :events,        description: 'List or purge events'
+          commands_under :events do
+            command :purge, description: 'Purge application events: once, or with retention policies'
+          end
           command(
             :clean_deleted, description: 'Clean deleted packages',
             arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}}],
@@ -621,8 +635,12 @@ module Aspera
             entity_path  = cfg[:entity] || res.to_s
             crud_ops     = ((cfg[:commands] || Operations::ALL) - %i[list]) & Operations::ALL
 
-            command res, description: "Manage #{entity_noun(res, singular: false)}"
-            commands_under res do
+            *parent, name = admin_command_path(res)
+
+            commands_under parent do
+              command name, description: "Manage #{entity_noun(res, singular: false)}"
+            end
+            commands_under [*parent, name] do
               # List is handled with Faspex 5 pagination (item_list_with_total)
               unless is_singleton
                 list_kwargs = {description: operation_description(:list, entity_noun(entity_path))}
@@ -644,8 +662,8 @@ module Aspera
               )
 
               # Extra commands (e.g. browse, reset_password, next)
-              extra.each do |name, attrs|
-                command name, **attrs
+              extra.each do |extra_name, attrs|
+                command extra_name, **attrs
               end
             end
           end
@@ -771,8 +789,11 @@ module Aspera
               Cli::Result::ObjectList.new(list, total: total)
             end
           )
+        end
+
+        commands_under %i[admin events purge] do
           command(
-            :purge, description: 'Delete application events of given types older than a number of days',
+            :once, description: 'Delete application events of given types older than a number of days',
             arguments: [{name: :parameters, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'application_events/purge_once.post')}],
             action: ->(parameters:, **) { Cli::Result::SingleObject.new(api_v5.create('application_events/purge_once', parameters)) }
           )
@@ -780,7 +801,7 @@ module Aspera
 
         # admin > <resource> > list
         Api::ADMIN_RESOURCES.each do |res|
-          define_action_method([:admin, res, :list]) do |**|
+          define_action_method([:admin, *admin_command_path(res), :list]) do |**|
             args = res_exec_args(res)
             # Special case: email_notifications list returns a fixed value list
             next Cli::Result::ValueList.new(Api::EMAIL_NOTIF_LIST, name: 'email_id') if res.eql?(:email_notifications)

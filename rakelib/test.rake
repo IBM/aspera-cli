@@ -28,6 +28,13 @@ using Rainbow
 begin
   require 'rspec/core/rake_task'
   RSpec::Core::RakeTask.new
+  # Only when the specs have passed
+  Rake::Task['spec'].enhance do
+    next unless ENV.key?('ENABLE_COVERAGE')
+    # Not a selection of specs
+    coverage_module.unit_completed if ENV['SPEC'].nil? && ENV['SPEC_OPTS'].nil?
+    Rake::Task['test:coverage'].invoke
+  end
 rescue LoadError
   # rspec not available (e.g., in production/deploy environment)
 end
@@ -386,6 +393,15 @@ def percent_completed
   ((completed * 100.0) / ALL_TESTS.size).round(1)
 end
 
+# @return [Module] `Aspera::Coverage`, loaded without starting the coverage of Rake itself. The variable is kept for tests started afterwards.
+def coverage_module
+  saved = ENV.delete('ENABLE_COVERAGE')
+  require_relative '../lib/aspera/coverage'
+  Aspera::Coverage
+ensure
+  ENV['ENABLE_COVERAGE'] = saved if saved
+end
+
 # Set description of target when selectors are available
 def selector_desc(description)
   desc("#{description}: all, by names, or by tags (space-sep)")
@@ -417,21 +433,18 @@ namespace :test do
     Rake::Task['test:coverage'].invoke if ENV.key?('ENABLE_COVERAGE')
   end
 
-  desc 'Generate coverage report (tmp/coverage) from results of tests run with ENABLE_COVERAGE, and badge when all tests completed'
+  desc 'Generate coverage report (tmp/coverage) from results of test:run and spec with ENABLE_COVERAGE, and badge when both completed'
   task :coverage do
-    # Do not start coverage of Rake itself, but keep the variable for tests started afterwards
-    saved = ENV.delete('ENABLE_COVERAGE')
-    begin
-      require_relative '../lib/aspera/coverage'
-    ensure
-      ENV['ENABLE_COVERAGE'] = saved if saved
-    end
-    percent = Aspera::Coverage.report
-    next log.warn('No coverage result') if percent.nil?
+    coverage = coverage_module
+    percents = coverage.report
+    next log.warn('No coverage result') if percents.nil?
+    summary = "Coverage #{percents[:total].round(1)}% (integration: #{percents[:integration].round(1)}%, unit: #{percents[:unit].round(1)}%)"
     # A partial run would publish a lower coverage
-    next log.info("Coverage #{percent.round(1)}%: badge not updated, tests completed: #{percent_completed}%") unless percent_completed.eql?(100.0)
-    Aspera::Coverage.write_badge(percent)
-    log.info("Coverage #{percent.round(1)}%: badge updated: #{Aspera::Coverage::BADGE}")
+    unless percent_completed.eql?(100.0) && coverage.unit_completed?
+      next log.info("#{summary}: badge not updated, integration tests completed: #{percent_completed}%, unit tests completed: #{coverage.unit_completed? ? 'yes' : 'no'}")
+    end
+    coverage.write_badge(percents[:total])
+    log.info("#{summary}: badge updated: #{coverage::BADGE}")
   end
 
   selector_desc 'Skip tests'
@@ -633,6 +646,8 @@ namespace TEST_CASE_NS do
       if tags[:must_fail] || tags[:cleanup]
         run_options[:err] = t.err_file.to_s
         log.info("err: #{run_options[:err]}")
+        # The error may be the result itself, e.g. format `nagios`
+        run_options[:out] ||= t.out_file.to_s if tags[:must_fail] && !tags[:background]
       end
       # Loop for `break` (a test that waits for a value uses option `poll`)
       loop do
@@ -690,9 +705,16 @@ namespace TEST_CASE_NS do
           raise
         end
         if tags[:must_fail]
-          stderr = t.err_file.read
-          raise "Missing :expect: #{stderr}" unless info[:expect]
-          raise "Expected message not found in stderr: #{info[:expect]}\nHave: #{stderr}" unless stderr.include?(info[:expect])
+          outputs = [t.err_file, t.out_file].select(&:exist?).map(&:read)
+          reason =
+            if !info[:expect] then "Missing :expect: #{outputs.join}"
+            elsif outputs.none? { |output| output.include?(info[:expect]) } then "Expected message not found in stderr or stdout: #{info[:expect]}\nHave: #{outputs.join}"
+            end
+          unless reason.nil?
+            log.error("[FAIL] #{name} : #{reason}")
+            save_state
+            raise reason
+          end
         end
         log.info("[FAIL] #{name} #{expected_fails.join(' ')}")
         STATES[name] = 'passed'

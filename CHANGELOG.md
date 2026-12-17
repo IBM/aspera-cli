@@ -53,7 +53,7 @@ Highlights:
 * `cos`:
   * New commands on the objects of a bucket: `bucket list`, `ls` (alias `browse`), `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete`, with the names and arguments of the commands of a node. New option `recursive`, for `delete` and `rename` of a prefix that is not empty. See the manual, section "Operations, objects" of `cos`.
 * `faspex5`:
-  * New commands `admin events_purge_policies list|show|modify` (retention policies of application events) and `admin events purge` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
+  * New commands `admin events purge policies list|show|modify` (retention policies of application events) and `admin events purge once` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
 * `preview`:
   * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. The application also gets the technical details of the video (codec, bit rate, frame rate, color, time code, audio tracks). It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick (not on Windows). A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
 * `shares`:

@@ -565,13 +565,13 @@ In the web UI: **Admin** &rarr; **Activity** &rarr; **Application events** &rarr
 To list the retention policies:
 
 ```shell
-<%=cmd%> faspex5 admin events_purge_policies list
+<%=cmd%> faspex5 admin events purge policies list
 ```
 
 To change the retention policy of an event type, e.g. keep successful logins for 90 days:
 
 ```shell
-<%=cmd%> faspex5 admin events_purge_policies modify %event_type:login_success @json:'{"active":true,"duration":90}'
+<%=cmd%> faspex5 admin events purge policies modify %event_type:login_success @json:'{"active":true,"duration":90}'
 ```
 
 `duration` is in days (1 to 1825), and `active` turns the policy on or off.
@@ -579,11 +579,11 @@ To change the retention policy of an event type, e.g. keep successful logins for
 To delete events of some types older than a number of days, once (in the web UI: **Free up space**):
 
 ```shell
-<%=cmd%> faspex5 admin events purge @json:'{"event_types":["login_success","login_failed"],"duration":90}'
+<%=cmd%> faspex5 admin events purge once @json:'{"event_types":["login_success","login_failed"],"duration":90}'
 ```
 
 The result is the number of events deleted for each type.
-The event types are the ones of the retention policies: `<%=cmd%> faspex5 admin events_purge_policies list --fields=event_type`.
+The event types are the ones of the retention policies: `<%=cmd%> faspex5 admin events purge policies list --fields=event_type`.
 
 ### Faspex 5: Admin: Unlock user
 

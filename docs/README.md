@@ -11036,12 +11036,12 @@ admin distribution_lists delete %name:test4
 admin distribution_lists list --query.type=global
 admin email_notifications list
 admin email_notifications show welcome_email
-admin event application --query=@json:@extend:'{"event_type[]":["login_success"],"created_at_start":"@date:now-1h@"}'
-admin event webhook
-admin events purge @json:'{"event_types":["login_failed"],"duration":1825}'
-admin events_purge_policies list --query=@json:'{"q":"login"}'
-admin events_purge_policies modify %event_type:login_failed @json:'{"active":true,"duration":365}'
-admin events_purge_policies show %event_type:login_success
+admin events application --query=@json:@extend:'{"event_type[]":["login_success"],"created_at_start":"@date:now-1h@"}'
+admin events purge once @json:'{"event_types":["login_failed"],"duration":1825}'
+admin events purge policies list --query=@json:'{"q":"login"}'
+admin events purge policies modify %event_type:login_failed @json:'{"active":true,"duration":365}'
+admin events purge policies show %event_type:login_success
+admin events webhook
 admin jobs list --query=@json:'{"job_type":"email","status":"failed"}' --fields=id,error_desc
 admin metadata_profiles list
 admin node browse %name:Local
@@ -11478,13 +11478,13 @@ In the web UI: **Admin** &rarr; **Activity** &rarr; **Application events** &rarr
 To list the retention policies:
 
 ```shell
-ascli faspex5 admin events_purge_policies list
+ascli faspex5 admin events purge policies list
 ```
 
 To change the retention policy of an event type, e.g. keep successful logins for 90 days:
 
 ```shell
-ascli faspex5 admin events_purge_policies modify %event_type:login_success @json:'{"active":true,"duration":90}'
+ascli faspex5 admin events purge policies modify %event_type:login_success @json:'{"active":true,"duration":90}'
 ```
 
 `duration` is in days (1 to 1825), and `active` turns the policy on or off.
@@ -11492,11 +11492,11 @@ ascli faspex5 admin events_purge_policies modify %event_type:login_success @json
 To delete events of some types older than a number of days, once (in the web UI: **Free up space**):
 
 ```shell
-ascli faspex5 admin events purge @json:'{"event_types":["login_success","login_failed"],"duration":90}'
+ascli faspex5 admin events purge once @json:'{"event_types":["login_success","login_failed"],"duration":90}'
 ```
 
 The result is the number of events deleted for each type.
-The event types are the ones of the retention policies: `ascli faspex5 admin events_purge_policies list --fields=event_type`.
+The event types are the ones of the retention policies: `ascli faspex5 admin events purge policies list --fields=event_type`.
 
 ### Faspex 5: Admin: Unlock user
 
