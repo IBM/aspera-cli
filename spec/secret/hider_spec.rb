@@ -361,6 +361,8 @@ RSpec.describe(Aspera::Secret::Hider) do
     it 'finds the URLs of a large text in linear time: long words, many schemes without URL, a scheme longer than 32 characters' do
       token = "#{SecureRandom.urlsafe_base64(42)}x7Q"
       link = "https://dl.example.com/d/Xb.#{token}/file.pdf"
+      # JRuby is slower (1.7 s seen in CI); a search in quadratic time takes much longer than both limits
+      max_seconds = defined?(JRUBY_VERSION) ? 5 : 1
       [
         'a.a-a+' * 180_000, 'a://' * 270_000, "#{'a' * 1_048_576}://x", "#{'a' * 33}://host/#{token}", ' ://x (://) é://x 1a://x',
         # many `://` not after a scheme, in what would be the rest of a URL: the rest is not read again at each one
@@ -370,7 +372,7 @@ RSpec.describe(Aspera::Secret::Hider) do
         expect(hider.hide_serialized_secrets(text)).to(be(text))
         text = "#{text} #{link}"
         expect(hider.hide_serialized_secrets(text)).to(eq(text.sub("Xb.#{token}", '🔑')))
-        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to(be < 1)
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to(be < max_seconds)
       end
     end
 
