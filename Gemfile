@@ -31,7 +31,7 @@ group :development do
   gem 'rubocop-shopify', '~> 3.1'
   gem 'simplecov', '~> 1.3'
   gem 'solargraph', '~> 0.48', platforms: %i[ruby windows]
-  gem 'ferrum', '~> 0.22.0', platforms: %i[ruby windows]
+  gem 'ferrum', '~> 1.0.0', platforms: %i[ruby windows]
 end
 
 # Optional dependency gems for runtime that can cause problems (native part to compile) but seldom used
