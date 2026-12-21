@@ -47,6 +47,11 @@ class DocHelper
   SHORT_LINK = 'https://aspera.pub/MyShOrTlInK'
   # URL query parameters whose value is replaced with a placeholder in the template configuration
   SECRET_QUERIES = %w[token passcode context].freeze
+  # Errors of a link check that may not happen again: the link is fetched once more
+  LINK_NETWORK_ERRORS = [
+    Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout,
+    Errno::ECONNRESET, Errno::ECONNREFUSED, Errno::EPIPE, EOFError, OpenSSL::SSL::SSLError
+  ].freeze
   # Preset fields shown as placeholder (`ph`) in doc: secrets, links containing a secret, identifiers
   PLACEHOLDER_FIELDS = /secret|pass|private_key|api_?key|access_key|token|cred|_link_|_id\z/
   class << self
@@ -583,14 +588,12 @@ class DocHelper
   # Remote links are fetched, local links must exist, anchors and ERB links are skipped
   # @param file_path [String] Path of markdown file
   # @param folder [Pathname, nil] Folder that local links are relative to, default: the folder of the file
+  # @param errors [Array<String>] Invalid links are added to it
   # @return [void]
-  # @raise [RuntimeError] If a local file does not exist
-  def check_links_file(file_path, folder: nil)
-    require 'uri'
-    require 'net/http'
+  def check_links_file(file_path, errors, folder: nil)
     file_folder = folder || Pathname.new(file_path).parent
     File.open(file_path) do |file|
-      file.each_line do |line|
+      file.each_line.with_index(1) do |line, line_number|
         line.scan(/(?:\[(.*?)\]\((.*?)\))/) do |match|
           link_text = match[0]
           link_url = match[1]
@@ -599,15 +602,36 @@ class DocHelper
           next if link_url.eql?('docs/Manual.pdf')
           next if link_url.start_with?('https://cloud.ibm.com/')
           if link_url.start_with?('https://', 'http://')
-            Aspera::Log.log.info("Checking: #{link_url}")
-            Aspera::Rest::Client.new(base_url: link_url, redirect_max: 5).call(operation: 'GET')
+            error = check_remote_link(link_url)
+            errors.push("#{file_path}:#{line_number}: #{link_url}: #{error}") unless error.nil?
             next
           end
-          file_path = Pathname.new(link_url)
-          file_path = file_folder / file_path unless file_path.absolute?
-          raise "Invalid link: no such file: #{file_path} (#{link_text})" unless file_path.exist?
+          local_path = Pathname.new(link_url)
+          local_path = file_folder / local_path unless local_path.absolute?
+          errors.push("#{file_path}:#{line_number}: no such file: #{local_path} (#{link_text})") unless local_path.exist?
         end
       end
+    end
+  end
+
+  # Fetch a remote link, once more after a network error (e.g. connection reset by the site)
+  # @param url [String] URL to fetch
+  # @return [String, nil] Error message, or `nil` if the link is valid
+  def check_remote_link(url)
+    Aspera::Log.log.info("Checking: #{url}")
+    attempts = 0
+    begin
+      attempts += 1
+      Aspera::Rest::Client.new(base_url: url, redirect_max: 5).call(operation: 'GET')
+      nil
+    rescue *LINK_NETWORK_ERRORS => e
+      if attempts < 2
+        sleep(2)
+        retry
+      end
+      "#{e.class}: #{e.message}"
+    rescue StandardError => e
+      "#{e.class}: #{e.message}"
     end
   end
 
@@ -627,9 +651,12 @@ class DocHelper
 
   # Check links of the template `README.erb.md`, see `check_links_file`
   # @return [void]
+  # @raise [RuntimeError] With the list of invalid links, after all links are checked
   def check_links_manual
-    check_links_file(@paths[:template])
-    Paths::TOP.glob(Paths::BUNDLE_MANUAL_GLOB).each { |f| check_links_file(f, folder: Paths::DOC) }
+    errors = []
+    check_links_file(@paths[:template], errors)
+    Paths::TOP.glob(Paths::BUNDLE_MANUAL_GLOB).each { |f| check_links_file(f, errors, folder: Paths::DOC) }
+    raise "Invalid links (#{errors.length}):\n#{errors.join("\n")}" unless errors.empty?
   end
 
   # Generate README.md from README.erb.md
