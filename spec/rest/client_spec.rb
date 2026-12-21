@@ -38,6 +38,40 @@ RSpec.describe(Aspera::Rest) do
     expect(Aspera::Rest.parse_header('application/json; charset=utf-8; version="1.0"')).to(eq({type: 'application/json', parameters: {charset: 'utf-8', version: '1.0'}}))
   end
 
+  it 'parses header with ; and escaped quotes inside a quoted value' do
+    expect(Aspera::Rest.parse_header('attachment; filename="a;b \"c\".txt"; size=3')).to(eq({type: 'attachment', parameters: {filename: 'a;b "c".txt', size: '3'}}))
+  end
+
+  describe 'file name of Content-Disposition' do
+    it 'takes filename* (RFC 8187) before filename' do
+      expect(Aspera::Rest.disposition_filename("attachment; filename=\"sign\xE9.pdf\"; filename*=UTF-8''sign%C3%A9%20v1.pdf".b)).to(eq("sign\u00E9 v1.pdf"))
+      expect(Aspera::Rest.disposition_filename("attachment; filename*=iso-8859-1'fr'sign%E9.pdf")).to(eq("sign\u00E9.pdf"))
+    end
+
+    it 'takes a filename that is not valid UTF-8 as ISO-8859-1' do
+      name = Aspera::Rest.disposition_filename("attachment;filename=\"Accord sign\xE9.pdf\"".b)
+      expect(name).to(eq("Accord sign\u00E9.pdf"))
+      expect(name.encoding).to(eq(Encoding::UTF_8))
+    end
+
+    it 'keeps a filename in UTF-8' do
+      expect(Aspera::Rest.disposition_filename("attachment; filename=\"sign\u00E9.pdf\"")).to(eq("sign\u00E9.pdf"))
+    end
+
+    it 'gives no folder, and nothing for an absent or unusable name' do
+      expect(Aspera::Rest.disposition_filename('attachment; filename="../../evil.txt"')).to(eq('evil.txt'))
+      expect(Aspera::Rest.disposition_filename('attachment; filename=..\\..\\evil.txt')).to(eq('evil.txt'))
+      expect(Aspera::Rest.disposition_filename("attachment; filename*=UTF-8''..%2F..%2Fx.txt")).to(eq('x.txt'))
+      [nil, 'attachment', 'attachment; filename=""', 'attachment; filename="."', 'attachment; filename=".."'].each do |header|
+        expect(Aspera::Rest.disposition_filename(header)).to(be_nil, header.inspect)
+      end
+    end
+
+    it 'falls back to filename when filename* cannot be decoded' do
+      expect(Aspera::Rest.disposition_filename("attachment; filename=\"plain.txt\"; filename*=bogus-charset''x%E9.txt")).to(eq('plain.txt'))
+    end
+  end
+
   it 'detects JSON media types' do
     %w[application/json application/vnd.api+json application/problem+json application/x-javascript].each do |mime|
       expect(Aspera::Mime.json?(mime)).to(be(true), mime)

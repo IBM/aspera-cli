@@ -458,13 +458,10 @@ module Aspera
         Log.log.debug('before write file')
         target_file = save_to
         # override user's path to path in header (only for file path, not for stream)
-        if target_file.is_a?(String) && !response['Content-Disposition'].nil?
-          disposition = Rest.parse_header(response['Content-Disposition'])
-          if disposition[:parameters].key?(:filename) && !disposition[:parameters][:filename].eql?('.')
-            # Use only the basename to prevent path traversal via a server-controlled Content-Disposition header
-            safe_filename = File.basename(disposition[:parameters][:filename])
-            target_file = File.join(File.dirname(target_file), safe_filename) unless safe_filename.empty?
-          end
+        if target_file.is_a?(String)
+          # name in UTF-8, without folder (a header set by the server must not choose the folder)
+          safe_filename = Rest.disposition_filename(response['Content-Disposition'])
+          target_file = File.join(File.dirname(target_file), safe_filename) unless safe_filename.nil?
         end
         Log.log.debug { "saving to: #{target_file}" }
         written_size = 0

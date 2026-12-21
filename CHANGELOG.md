@@ -66,6 +66,7 @@ Highlights:
 ### Issues Fixed
 
 * `ascli`:
+  * Download of a file whose name in header `Content-Disposition` is not UTF-8 (e.g. `filename="signé.pdf"` in ISO-8859-1, sent by Box): it failed with `Illegal byte sequence`. The name of `filename*` (RFC 8187) is now used first, a `filename` that is not UTF-8 is taken as ISO-8859-1, and a `;` inside a quoted name no longer cuts it.
   * An unknown option on the command line, e.g. mistyped (`server upload <FILE> --to-foldr=/x`), or of a plugin that the command does not use, is refused before the command is executed (exit code 2): the command was executed without it, then the error was reported (here, the file was transferred to the default folder).
   * OAuth token cache: a token that can be refreshed is kept until its refresh token expires, else for `token_cache_max_age`, now 30 days by default. It was deleted 30 minutes after it was obtained: e.g. with `--auth=web` (`shares`, `faspex5`, `aoc`), the browser login was asked again. `token_cache_max_age` in the default preset of a plugin is taken into account (it was ignored).
   * Errors of REST APIs: the message is given once, with the code of error of the product, then the method, URL (without query) and HTTP status. It was repeated (e.g. `invalid_grant`, `error_description: bad key`, `bad key`). When the format of an error is not known, an excerpt of the response is given.

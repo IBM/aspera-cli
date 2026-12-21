@@ -170,17 +170,84 @@ module Aspera
       #       }
       #     }
       def parse_header(header)
-        parts = header.split(';').map(&:strip)
-        media_type = parts.shift.downcase
+        parts = split_parameters(header).map(&:strip)
+        media_type = parts.shift.to_s.downcase
         parameters = parts.filter_map do |param|
           key, value = param.split('=', 2)
           next unless key && value
           key = key.strip.downcase.to_sym
-          value = value.strip.gsub(/\A"|"\z/, '')
+          value = value.strip
+          value = value[1..-2].gsub(/\\(.)/, '\1') if value.length >= 2 && value.start_with?('"') && value.end_with?('"')
           [key, value]
         end.to_h
         {type: media_type, parameters: parameters}
       end
+
+      # File name of a header `Content-Disposition` (RFC 6266): `filename*` (RFC 8187, e.g. `UTF-8''sign%C3%A9.pdf`) first, else `filename`.
+      # A `filename` that is not valid UTF-8 is taken as ISO-8859-1 (e.g. Box sends `filename="sign\xE9.pdf"`): a name in UTF-8 in all cases.
+      # @param header [String, nil] Value of the header
+      # @return [String, nil] File name, in UTF-8, without folder; `nil` if none, or not usable (empty, `.`, `..`)
+      def disposition_filename(header)
+        return if header.nil?
+
+        parameters = parse_header(header.dup.force_encoding(Encoding::BINARY))[:parameters]
+        name = extended_value(parameters[:'filename*'])
+        if name.nil? && parameters.key?(:filename)
+          name = parameters[:filename].dup.force_encoding(Encoding::UTF_8)
+          name = name.force_encoding(Encoding::ISO_8859_1).encode(Encoding::UTF_8) unless name.valid_encoding?
+        end
+        return if name.nil?
+
+        # only the last part: a name given by the server must not choose the folder
+        name = File.basename(name.tr('\\', '/'))
+        return if name.empty? || %w[. ..].include?(name) || name.eql?('/')
+
+        name
+      end
+
+      private
+
+      # Split a header on `;`, except inside a quoted value (e.g. `filename="a;b.txt"`), in one pass (no regular expression: linear time)
+      # @param header [String] Value of the header
+      # @return [Array<String>] Parts, quotes and escapes kept
+      def split_parameters(header)
+        parts = []
+        current = +''
+        quoted = false
+        escaped = false
+        header.each_char do |char|
+          if escaped
+            escaped = false
+          elsif quoted && char.eql?('\\')
+            escaped = true
+          elsif char.eql?('"')
+            quoted = !quoted
+          elsif !quoted && char.eql?(';')
+            parts.push(current)
+            current = +''
+            next
+          end
+          current << char
+        end
+        parts.push(current)
+      end
+
+      # @param value [String, nil] Extended value of RFC 8187: `<CHARSET>'<LANGUAGE>'<PERCENT_ENCODED>`
+      # @return [String, nil] Decoded value in UTF-8, `nil` if absent or not valid
+      def extended_value(value)
+        return if value.nil?
+
+        match = value.match(/\A([!#$%&+^`{}~\w-]+)'[^']*'(.*)\z/)
+        return if match.nil?
+
+        decoded = match[2].gsub(/%(\h\h)/) { ::Regexp.last_match(1).hex.chr }.force_encoding(match[1])
+        decoded.encode(Encoding::UTF_8)
+      rescue ArgumentError, EncodingError
+        Log.log.debug { "Content-Disposition: filename* not decoded: #{value}" }
+        nil
+      end
+
+      public
 
       # Delay asked by the server before a new request: header `Retry-After` (e.g. HTTP 429, 503), seconds or HTTP date
       # @param response [Net::HTTPResponse, nil] Response
