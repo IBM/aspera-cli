@@ -18,6 +18,7 @@ properties:
     description: Directory containing ascp executable to use.
     type: string
     x-cli-complete: folder
+    x-cli-option: true
   assume_no_mods:
     description: Assume that the directory structure has not been modified.
     type: boolean
@@ -79,6 +80,7 @@ properties:
       Value must be 16000 or more.
     type: integer
     default: 16000
+    x-cli-option: true
   db_journal_off:
     description: Turn off DB journal.
     type: boolean
@@ -157,8 +159,11 @@ properties:
         type: string
       relative_seconds:
         description: Relative to async start time. `-1` for disabled.
+          Issue of `async` - it passes this value on as a time since epoch, not as a duration - prefer `absolute`.
         type: integer
         default: -1
+        x-cli-option: --exclude-dirs-older-than
+        x-cli-special: true
   exclude_newer_than:
     description: Exclude files (not directories) with a modification time newer than this value.
       A negative value is relative to the current time (seconds), a positive value is seconds since the Unix epoch.
@@ -192,6 +197,8 @@ properties:
       transfer matches the host used when the local database was created
     type: boolean
     default: false
+    x-cli-option: true
+    x-cli-switch: true
   local:
     type: object
     required:
@@ -300,6 +307,7 @@ properties:
       Value must be between 0 and 65536.
     type: integer
     default: 0
+    x-cli-option: --stat-cache-size
   log:
     type: object
     properties:
@@ -330,6 +338,7 @@ properties:
       A directory path where ascp will create manifest TEXT files (passed
       to ascp as --file-manifest-path)
     type: string
+    x-cli-option: --file-manifest-path
   mirror:
     description:
       Force the pulling side to be exactly like the pushing side, removing
@@ -359,6 +368,7 @@ properties:
       `-1` to use the computed value.
     type: integer
     default: -1
+    x-cli-option: true
   name:
     description: Name of the synchronization pair.
     type: string
@@ -393,6 +403,7 @@ properties:
       maximum number after a sharing violation.
     type: integer
     default: 3
+    x-cli-option: true
   overwrite:
     description: >-
       Overwrite files according to the specified policy.
@@ -484,6 +495,7 @@ properties:
         description: Check it against server SSH host key fingerprint.
         type: string
         x-ts-name: sshfp
+        x-cli-option: --check-sshfp
       host:
         description: Use the specified host name or address of the remote host.
         type: string
@@ -665,6 +677,7 @@ properties:
       Value must be between 0 and 65536.
     type: integer
     default: 0
+    x-cli-option: true
   remove_after_transfer:
     description: Remove source files after they are successfully synchronized.
     type: boolean

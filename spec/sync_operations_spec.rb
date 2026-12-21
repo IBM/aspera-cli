@@ -184,6 +184,28 @@ RSpec.describe(Aspera::Sync::Operations) do
       expect(described_class.args_to_conf(%w[--support-resume=2000])).to(eq({'resume' => {'enabled' => true, 'min_size' => 2000}}))
     end
 
+    it 'translates options of the configuration that have a different name' do
+      expect(described_class.args_to_conf(%w[--db-cache-size=32000 --stat-cache-size=100 --remote-stat-cache-size=200 --check-sshfp=SHA256:abc
+                                             --file-manifest-path=/m --ascp-dir=/a --monitor-buffer-size=4096 --notifications-sharing-retry-max=5
+                                             --ignore-remote-host-sync-name])).to(eq({
+                                               'db_cache_size'                   => 32_000,
+        'local_stat_cache_size'           => 100,
+        'remote_stat_cache_size'          => 200,
+        'remote'                          => {'fingerprint' => 'SHA256:abc'},
+        'manifest_path'                   => '/m',
+        'ascp_dir'                        => '/a',
+        'monitor_buffer_size'             => 4096,
+        'notifications_sharing_retry_max' => 5,
+        'ignore_remote_host_sync_name'    => true
+                                             }))
+    end
+
+    it 'translates the time or duration of exclude-dirs-older-than' do
+      expect(described_class.args_to_conf(%w[--exclude-dirs-older-than=1766275200])).to(eq({'exclude_dirs_older_than' => {'absolute' => '2025-12-21T00:00:00Z'}}))
+      expect(described_class.args_to_conf(%w[--exclude-dirs-older-than=2026-12-20T10:00:00])).to(eq({'exclude_dirs_older_than' => {'absolute' => '2026-12-20T10:00:00Z'}}))
+      expect(described_class.args_to_conf(%w[--exclude-dirs-older-than=1d])).to(eq({'exclude_dirs_older_than' => {'relative_seconds' => 86_400}}))
+    end
+
     it 'rejects a non-integer value for an integer option' do
       expect { described_class.args_to_conf(%w[--pending-max=many]) }.to(raise_error(Aspera::ParameterError, /expected an integer/))
     end

@@ -336,6 +336,20 @@ module Aspera
           return
         end
 
+        # `conf` value of `async` option `--exclude-dirs-older-than=MTIME`.
+        # `async` reads MTIME as: digits only: time since epoch, `YYYY-MM-DDTHH:MM:SS`: UTC time, else: duration before now.
+        # @param value [String] MTIME
+        # @return [Hash] value of `exclude_dirs_older_than`
+        def exclude_dirs_older_than_conf(value)
+          value = value.gsub(/\s/, '')
+          return {'absolute' => Time.at(Integer(value, 10)).utc.strftime('%Y-%m-%dT%H:%M:%SZ')} if value.match?(/\A\d+\z/)
+          return {'absolute' => "#{value}Z"} if value.match?(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\z/)
+          Log.log.warn do
+            'exclude_dirs_older_than.relative_seconds: async passes it on as a time since epoch, not as a duration (async issue)'
+          end
+          {'relative_seconds' => Units::Duration.new(value).to_unit('s')}
+        end
+
         # Translate `async` native command line arguments to `conf` JSON
         def args_to_conf(args)
           result = {}
@@ -364,6 +378,10 @@ module Aspera
                   args.unshift(m[:path])
                 end
               end
+            end
+            if option.eql?('--exclude-dirs-older-than')
+              result['exclude_dirs_older_than'] = exclude_dirs_older_than_conf(args.shift.to_s)
+              next
             end
             path, props = find_option(CONF_SCHEMA, [], option)
             Aspera.assert(!path.nil?) { "Option not found: #{option}" }
