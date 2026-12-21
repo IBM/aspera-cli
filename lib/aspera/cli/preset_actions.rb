@@ -152,7 +152,8 @@ module Aspera
           # The value of an extended value can be of another type, e.g. `null` for `@none:`, a list for `@json:`
           return Result.auto(value)
         end
-        Result::SingleObject.new(value)
+        # e.g. a list (`ssh_keys`), a Boolean
+        Result.auto(value)
       end
 
       def action_preset_unset(name:, param_name:, **)

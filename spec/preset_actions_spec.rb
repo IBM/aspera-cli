@@ -321,6 +321,15 @@ module Aspera
           expect(host.action_preset_get(name: 'p1', param_name: 'l')).to(be_a(Result::ValueList))
           expect(host.action_preset_get(name: 'p1', param_name: 'h').data).to(eq({'a' => 1}))
         end
+
+        it 'shows a value stored as a list, a Boolean or a Hash' do
+          config_presets['p1'].merge!('ssh_keys' => ['~/.ssh/id_rsa'], 'b' => true, 'h' => {'a' => 1})
+          result = host.action_preset_get(name: 'p1', param_name: 'ssh_keys')
+          expect(result).to(be_a(Result::ValueList))
+          expect(result.data).to(eq(['~/.ssh/id_rsa']))
+          expect(host.action_preset_get(name: 'p1', param_name: 'b')).to(be_a(Result::Text))
+          expect(host.action_preset_get(name: 'p1', param_name: 'h').data).to(eq({'a' => 1}))
+        end
       end
 
       # -----------------------------------------------------------------------
