@@ -115,6 +115,7 @@ Highlights:
   * `ascp logs` (also `server logs`): log files with the line endings of Windows (CR LF) are read as the others: the role and the user of a session were wrong (e.g. `server` instead of `client`).
   * `tokens list`: the information decoded from the token is shown, e.g. `exp` and `sub` of a JWT (it was not).
   * `tokens show <ID>`: an identifier with a path (e.g. `../<FILE>`) read a `.txt` file outside of the cache folder: it is refused.
+  * `sync translate`: the value of an integer option (e.g. `--pending-max=10000`) is an `Integer` in the result (it was a `String`), and a value that is not an integer is refused.
 * `aoc`:
   * `packages receive` with the metadata file of a package (key `inf` of option `package_folder`): the identifier of a package returned by the server must be a plain file name, else the file could be written outside of the destination folder.
 * `console`:

@@ -369,6 +369,10 @@ module Aspera
                 props.key?('enum') ? (props['enum'] - [props['default']]).first : true
               elsif props.key?('x-unit')
                 Units::Duration.new(args.shift.to_s).to_unit(props['x-unit'])
+              elsif props['type'].eql?('integer')
+                value = args.shift
+                Aspera.assert(value.to_s.match?(/\A[+-]?\d+\z/), type: ParameterError) { "Option #{option}: expected an integer, got: #{value.inspect}" }
+                Integer(value, 10)
               else
                 args.shift
               end

@@ -166,5 +166,16 @@ RSpec.describe(Aspera::Sync::Operations) do
         'remote_scan_interval_milliseconds' => 45_000
       }))
     end
+
+    it 'converts integer options to Integer' do
+      expect(described_class.args_to_conf(%w[--pending-max=10000 --local-fs-threads 8])).to(eq({
+        'pending_max'      => 10_000,
+        'local_fs_threads' => 8
+      }))
+    end
+
+    it 'rejects a non-integer value for an integer option' do
+      expect { described_class.args_to_conf(%w[--pending-max=many]) }.to(raise_error(Aspera::ParameterError, /expected an integer/))
+    end
   end
 end
