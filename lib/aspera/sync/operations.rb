@@ -30,6 +30,12 @@ module Aspera
       DEFAULT_DIRECTION = DIRECTIONS.first
 
       SCP_REMOTE_REGEX = /\A(?:(?:(?<user>[^@:\s]+)@)?(?<host>[^:\s]+):)?(?<path>.+)\z/
+      # `async` options with an optional value (only in the form `--opt=value`), and the value `async` takes when it is omitted
+      OPTIONAL_VALUE_DEFAULTS = {
+        '--support-resume'            => '1048576',
+        '--local-move-cache-timeout'  => '10',
+        '--remote-move-cache-timeout' => '10'
+      }.freeze
 
       class << self
         # Set `remote_dir` in sync parameters based on transfer spec
@@ -338,7 +344,12 @@ module Aspera
             if option =~ /^(--[^=]+)=(.*)$/
               option = ::Regexp.last_match(1) # "--toto"
               args.unshift(::Regexp.last_match(2))
+            elsif OPTIONAL_VALUE_DEFAULTS.key?(option)
+              # like `getopt`, an optional value is only taken from `--opt=value`
+              args.unshift(OPTIONAL_VALUE_DEFAULTS[option])
             end
+            # `async` sends the resume parameters only when resume is enabled
+            (result['resume'] ||= {})['enabled'] = true if option.eql?('--support-resume')
             if option.eql?('--preserve-time') || option.eql?('-t')
               args.unshift('--preserve-creation-time') if Environment.instance.os.eql?(Environment::OS_WINDOWS)
               option = '--preserve-modification-time'

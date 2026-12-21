@@ -115,7 +115,8 @@ Highlights:
   * `ascp logs` (also `server logs`): log files with the line endings of Windows (CR LF) are read as the others: the role and the user of a session were wrong (e.g. `server` instead of `client`).
   * `tokens list`: the information decoded from the token is shown, e.g. `exp` and `sub` of a JWT (it was not).
   * `tokens show <ID>`: an identifier with a path (e.g. `../<FILE>`) read a `.txt` file outside of the cache folder: it is refused.
-  * `sync translate`: the value of an integer option (e.g. `--pending-max=10000`) is an `Integer` in the result (it was a `String`), and a value that is not an integer is refused.
+  * `sync translate`: the value of an integer option (e.g. `--pending-max=10000`) is an `Integer` in the result (it was a `String`, which `async` refuses), and a value that is not an integer is refused. `--support-resume` sets `resume.enabled` (resume was lost). `--support-resume`, `--local-move-cache-timeout` and `--remote-move-cache-timeout` take a value only with `=`, as `async` does: without it, the default of `async` is used (the next argument was taken as the value).
+* `sync`: the schema of the `conf` format (`config sync spec`) is checked against `async`: defaults of `resume.min_size` and `resume.max_age` are integers, defaults of `remote_preserve_acls` and `remote_preserve_xattrs` are `none`, new parameters `no_inode`, `perpetual_restart_of_transfer_threads`, `exclude_newer_than`, `exclude_older_than`, option `--token` translated, value ranges documented.
 * `aoc`:
   * `packages receive` with the metadata file of a package (key `inf` of option `package_folder`): the identifier of a package returned by the server must be a plain file name, else the file could be written outside of the destination folder.
 * `console`:

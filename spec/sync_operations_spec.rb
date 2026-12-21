@@ -174,6 +174,16 @@ RSpec.describe(Aspera::Sync::Operations) do
       }))
     end
 
+    it 'enables resume, and takes the default of an optional value only given without =' do
+      expect(described_class.args_to_conf(%w[--support-resume --local-move-cache-timeout --remote-move-cache-timeout=30 --name=s1])).to(eq({
+        'resume'                            => {'enabled' => true, 'min_size' => 1_048_576},
+        'local_move_cache_timeout_seconds'  => 10,
+        'remote_move_cache_timeout_seconds' => 30,
+        'name'                              => 's1'
+      }))
+      expect(described_class.args_to_conf(%w[--support-resume=2000])).to(eq({'resume' => {'enabled' => true, 'min_size' => 2000}}))
+    end
+
     it 'rejects a non-integer value for an integer option' do
       expect { described_class.args_to_conf(%w[--pending-max=many]) }.to(raise_error(Aspera::ParameterError, /expected an integer/))
     end
