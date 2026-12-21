@@ -20,8 +20,10 @@ module Aspera
     ONE_YEAR_SECONDS = 365 * 24 * 60 * 60
     PKCS12_EXT = %w[p12 pfx].map { |i| ".#{i}" }.freeze
     CLOCK_SKEW_OFFSET_SEC = 5
+    # Largest body of a refused request that is read before the connection is closed, see `#service`
+    DRAIN_MAX_BYTES = 1 << 20
 
-    private_constant :PARAMS, :DEFAULT_URL, :GENERIC_ISSUER, :ONE_YEAR_SECONDS, :PKCS12_EXT, :CLOCK_SKEW_OFFSET_SEC
+    private_constant :PARAMS, :DEFAULT_URL, :GENERIC_ISSUER, :ONE_YEAR_SECONDS, :PKCS12_EXT, :CLOCK_SKEW_OFFSET_SEC, :DRAIN_MAX_BYTES
 
     # Logger of WEBrick: its information messages (version, start, shutdown) at debug level, the server logs its URL
     class WebrickLogger < SimpleDelegator
@@ -181,6 +183,18 @@ module Aspera
       super
     end
 
+    # On an error (e.g. 404 for a path with no servlet, raised before a servlet reads the body), WEBrick closes the connection
+    # without reading the body of the request. Closing a socket with unread data makes the TCP stack send a reset,
+    # which can reach the client before it reads the response: `Connection reset by peer`.
+    # With TLS, `Net::HTTP` sends headers and body in separate records, so the body is often unread.
+    # So the body is read first, unless it is large or chunked.
+    def service(request, response)
+      super
+    rescue StandardError
+      drain_body(request)
+      raise
+    end
+
     # Log of web server access (option `AccessLog`): the request line has the query, e.g. the code of a browser login, which is hidden
     # (see `Secret::Hider#hide_serialized_secrets`), also with the logger of a host application
     def <<(access_log)
@@ -189,6 +203,19 @@ module Aspera
         line = Secret::Hider.instance.hide_serialized_secrets(line) unless Secret::Hider.instance.log_secrets
         "webrick log #{line}"
       end
+    end
+
+    private
+
+    # Read the rest of the body of a request: with a `Content-Length` up to `DRAIN_MAX_BYTES`
+    # @param request [WEBrick::HTTPRequest] Request
+    def drain_body(request)
+      length = request['content-length']
+      return if length.nil? || request['transfer-encoding'] || Integer(length, exception: false).to_i > DRAIN_MAX_BYTES
+      request.body
+    rescue StandardError => e
+      # e.g. timeout or connection closed: the connection is closed anyway
+      Log.log.debug { "drain request body: #{e.class}: #{e.message}" }
     end
   end
 end

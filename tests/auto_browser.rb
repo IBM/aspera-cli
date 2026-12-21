@@ -129,7 +129,10 @@ def automate_external_login(browser, target_uri, login_preset, delay, char_delay
   # Values of attribute `type` of a text input (absent or empty: text)
   text_types = [nil, '', 'text']
 
-  redirected = -> { browser.url.include?("localhost:#{redirect_port}") || browser.url.include?("127.0.0.1:#{redirect_port}") }
+  redirected = lambda do
+    url = browser.url
+    url.include?("localhost:#{redirect_port}") || url.include?("127.0.0.1:#{redirect_port}")
+  end
   loop do
     break if redirected.call
     break if Time.now - start_time > max_wait
@@ -196,6 +199,9 @@ def automate_external_login(browser, target_uri, login_preset, delay, char_delay
       end
     end
 
+    sleep(0.5)
+  rescue Ferrum::NoExecutionContextError, Ferrum::NodeNotFoundError, Ferrum::CoordinatesNotFoundError
+    # the page navigates (redirect): its context is gone, try again
     sleep(0.5)
   end
   raise "Login not completed after #{max_wait}s, a human action is probably needed (check the credentials of option --login-preset). Page: #{browser.url}" unless redirected.call

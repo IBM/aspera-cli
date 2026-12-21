@@ -119,6 +119,39 @@ RSpec.describe(Aspera::WebServerSimple) do
     end
   end
 
+  describe '#service' do
+    it 'reads the body of a refused request: no reset of the connection before the client reads the response' do
+      server = described_class.new(URI('https://127.0.0.1:0'))
+      thread = Thread.new { server.start }
+      sleep(0.01) until server.status.eql?(:Running)
+      # with TLS, Net::HTTP sends headers and body in separate records: the server refused the request on the headers
+      codes = Array.new(100) do
+        http = Net::HTTP.new('127.0.0.1', server.uri.port)
+        http.use_ssl = true
+        http.verify_mode = OpenSSL::SSL::VERIFY_NONE
+        http.start { |h| h.post('/wrong', '{}', 'Content-Type' => 'application/json').code }
+      rescue SystemCallError, IOError, OpenSSL::SSL::SSLError => e
+        e.class.name
+      end
+      expect(codes.tally).to(eq({'404' => 100}))
+    ensure
+      server&.shutdown
+      thread&.join
+    end
+
+    it 'does not read a large or chunked body' do
+      server = described_class.new(URI('http://127.0.0.1:0'))
+      [{'content-length' => (2 << 20).to_s}, {'content-length' => nil, 'transfer-encoding' => 'chunked'}].each do |headers|
+        request = instance_double(WEBrick::HTTPRequest, unparsed_uri: '/wrong', path: '/wrong', body: nil)
+        allow(request).to(receive(:[]) { |name| headers[name] })
+        expect { server.service(request, nil) }.to(raise_error(WEBrick::HTTPStatus::NotFound))
+        expect(request).not_to(have_received(:body))
+      end
+    ensure
+      server&.shutdown
+    end
+  end
+
   describe 'access log' do
     it 'hides the secrets of the query: code of a browser login, and by key name' do
       log = Aspera::Log.instance

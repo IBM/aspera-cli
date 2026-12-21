@@ -90,6 +90,8 @@ RUBY_WRAPPER = ['ruby', '-w', TST / 'warning_exit_wrapper.rb'].freeze
 PATH_CONF_FILE = PATH_CLI_HOME / 'config.yaml'
 # Temp configuration file that is modified, to avoid changing the main configuration file
 PATH_TEST_CONFIG = TMP / 'test_config.yaml'
+# Configuration file of a wizard test, written anew for each: not changed by tests `tmp_conf` (e.g. option `vault` of the global preset)
+PATH_WIZARD_CONFIG = TMP / 'wizard_config.yaml'
 # Folder where test case states (generated files) are stored
 PATH_TMP_STATES = TMP / 'states'
 # Test states to not re-execute
@@ -606,9 +608,12 @@ namespace TEST_CASE_NS do
         command_line.push('-Pjns') if defined?(JRUBY_VERSION)
       end
       # ensure that config file is there (a copy)
-      if info[:args][0..1].eql?(%w[config wizard]) || tags[:tmp_conf]
+      if tags[:tmp_conf]
         PATH_TEST_CONFIG.write(TestEnv.configuration.to_yaml) unless PATH_TEST_CONFIG.exist?
         command_line += ["--config-file=#{PATH_TEST_CONFIG}"]
+      elsif info[:args][0..1].eql?(%w[config wizard])
+        PATH_WIZARD_CONFIG.write(TestEnv.configuration.to_yaml)
+        command_line += ["--config-file=#{PATH_WIZARD_CONFIG}"]
       else
         PATH_CONF_FILE.write(TestEnv.configuration.to_yaml) unless PATH_CONF_FILE.exist?
       end
