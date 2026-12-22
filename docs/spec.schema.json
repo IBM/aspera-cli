@@ -51,7 +51,7 @@
       "x-cli-convert": "remove_hyphen"
     },
     "cipher_allowed": {
-      "description": "Returned by node API. Valid literals include `aes-128` and `none`.",
+      "description": "Returned by the Node API (`files/download_setup` and `files/upload_setup`): ciphers allowed by the server. Not used by the transfer agents.",
       "type": "string",
       "enum": [
         "none",
@@ -65,28 +65,40 @@
         "aes-192-gcm",
         "aes-256-gcm"
       ],
-      "x-agents": [
-        "connect"
-      ]
-    },
-    "compression": {
-      "description": "ascp4 only.",
-      "$comment": "0 / 1?",
-      "type": "integer",
       "x-agents": []
     },
+    "compression": {
+      "description": "Compression method, e.g. `lz4` or `zlib` (`use_ascp4` only).",
+      "type": "string",
+      "x-agents": [
+        "direct",
+        "node"
+      ],
+      "x-cli-option": "--compression",
+      "x-cli-special": true
+    },
     "content_protection": {
-      "description": "Enable client-side content protection (CSEAR, encryption-at-rest).\nFor uploads, set to `encrypt` to transfer encrypted files and store them on the server with the extension `.aspera-env`. (`aspera.conf` parameter `transfer_encryption_content_protection_extension`). To download and decrypt encrypted files, set to `decrypt`\n`content_protection_password` must be specified if this option is set.",
+      "description": "Enable client-side content protection (CSEAR, encryption-at-rest).\nFor uploads, set to `encrypt` to transfer encrypted files and store them on the server with the extension `.aspera-env`. (`aspera.conf` parameter `transfer_encryption_content_protection_extension`). To download and decrypt encrypted files, set to `decrypt`\n`content_protection_password` must be specified if this option is set.\nAgents `transferd` and `desktop` do not read it: when `content_protection_password` is set, they encrypt the files they send and decrypt the files they receive.",
       "type": "string",
       "enum": [
         "encrypt",
         "decrypt"
+      ],
+      "x-agents": [
+        "connect",
+        "direct",
+        "node"
       ],
       "x-cli-option": "--file-crypt"
     },
     "content_protection_password": {
       "description": "Password for encryption/decryption of transferred assets.",
       "type": "string",
+      "x-agent-read": {
+        "connect": {
+          "name": "content_protection_passphrase"
+        }
+      },
       "x-cli-envvar": "ASPERA_SCP_FILEPASS"
     },
     "cookie": {
@@ -103,6 +115,13 @@
     "delete_before_transfer": {
       "description": "Before transfer, delete files that exist at the destination but not at the source.\nThe source and destination arguments must be directories that have matching names.\nObjects on the destination that have the same name but different type or size as objects on the source are not deleted.",
       "type": "boolean",
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
+      ],
       "x-cli-switch": true,
       "x-cli-option": "--delete-before-transfer"
     },
@@ -111,9 +130,11 @@
       "description": "Remove transferred source files after transfer success. Equivalent to `remove_after_transfer` + `remove_empty_directories` + `remove_empty_source_directory`. Take precedence over those.",
       "type": "boolean",
       "x-agents": [
+        "desktop",
         "direct",
-        "transferd",
-        "node"
+        "httpgw",
+        "node",
+        "transferd"
       ],
       "x-cli-special": true
     },
@@ -127,12 +148,18 @@
       "description": "The file ID of the destination root directory.\nRequired when using Bearer token auth for the destination node.",
       "type": "string",
       "x-agents": [
+        "node",
         "transferd"
       ]
     },
     "dgram_size": {
       "description": "UDP datagram size in bytes.",
       "type": "integer",
+      "x-agents": [
+        "connect",
+        "direct",
+        "node"
+      ],
       "x-cli-option": "-Z"
     },
     "direction": {
@@ -149,18 +176,32 @@
       }
     },
     "exclude_newer_than": {
-      "description": "Exclude files, but not directories, from the transfer if they are newer than this modification time: number of seconds since the epoch of the source file system (usually 1970-01-01), or, if negative, relative to the present time.\ne.g. `-86400` for newer than a day back.\nAn integer, or a string of an integer. Agent `connect` accepts only a time after the epoch (not negative).",
+      "description": "Exclude files, but not directories, from the transfer if they are newer than this modification time: number of seconds since the epoch of the source file system (usually 1970-01-01), or, if negative, relative to the present time.\ne.g. `-86400` for newer than a day back.\nAn integer, or a string of an integer.",
       "type": [
         "integer",
         "string"
       ],
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
+      ],
       "x-cli-option": "--exclude-newer-than"
     },
     "exclude_older_than": {
-      "description": "Exclude files, but not directories, from the transfer if they are older than this modification time: number of seconds since the epoch of the source file system (usually 1970-01-01), or, if negative, relative to the present time.\ne.g. `-86400` for older than a day back.\nAn integer, or a string of an integer. Agent `connect` accepts only a time after the epoch (not negative).",
+      "description": "Exclude files, but not directories, from the transfer if they are older than this modification time: number of seconds since the epoch of the source file system (usually 1970-01-01), or, if negative, relative to the present time.\ne.g. `-86400` for older than a day back.\nAn integer, or a string of an integer.",
       "type": [
         "integer",
         "string"
+      ],
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
       ],
       "x-cli-option": "--exclude-older-than"
     },
@@ -170,7 +211,9 @@
       "x-cli-switch": true,
       "x-cli-option": "--fail-bad-filepass",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
         "transferd"
       ]
     },
@@ -185,6 +228,8 @@
       "type": "object",
       "additionalProperties": true,
       "x-agents": [
+        "desktop",
+        "httpgw",
         "transferd"
       ]
     },
@@ -206,17 +251,76 @@
       ],
       "default": "none",
       "x-agents": [
+        "desktop",
         "direct",
-        "node"
+        "node",
+        "transferd"
       ],
       "x-cli-option": "--file-checksum"
     },
+    "filters": {
+      "description": "Rules that include or exclude source files and folders, applied in the order of the list: the first rule that matches a file or folder decides, and a file or folder that matches no rule is included. A rule has one key, `include` or `exclude`, whose value is a pattern (`ascp` options `-N` and `-E`). e.g. `[{\"exclude\":\"*.tmp\"}]`\nAgent `transferd` applies the `include` rules before the `exclude` rules, and agent `connect` the `exclude` rules before the `include` rules (sent as `exclude_patterns` and `include_patterns`): a list in another order is refused with these agents.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "propertyNames": {
+          "enum": [
+            "include",
+            "exclude"
+          ]
+        },
+        "additionalProperties": {
+          "type": "string"
+        },
+        "minProperties": 1,
+        "maxProperties": 1
+      },
+      "x-agents": [
+        "connect",
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-cli-special": true
+    },
     "http_fallback": {
-      "description": "When true(1), attempts to perform an HTTP transfer if a FASP transfer cannot be performed.",
+      "description": "When `true`, attempts to perform an HTTP transfer if a FASP transfer cannot be performed. `force`: only with agent `direct`.",
       "type": [
         "boolean",
         "string"
       ],
+      "enum": [
+        true,
+        false,
+        "force"
+      ],
+      "x-agent-read": {
+        "connect": {
+          "values": {
+            "force": true
+          }
+        },
+        "desktop": {
+          "values": {
+            "force": true
+          }
+        },
+        "httpgw": {
+          "values": {
+            "force": true
+          }
+        },
+        "node": {
+          "values": {
+            "force": true
+          }
+        },
+        "transferd": {
+          "values": {
+            "force": true
+          }
+        }
+      },
       "x-cli-option": "-y",
       "x-cli-convert": {
         "force": "F",
@@ -227,12 +331,64 @@
     "http_fallback_port": {
       "description": "Specifies HTTP port when no cipher is used.",
       "type": "integer",
-      "x-cli-option": "-t"
+      "x-cli-option": "-t",
+      "x-cli-special": true
+    },
+    "http_fallback_proxy": {
+      "description": "HTTP proxy for HTTP fallback.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "description": "Address of the proxy, `host` or `host:port` (default port 80), without scheme.",
+          "type": "string",
+          "x-agents": [
+            "direct",
+            "transferd"
+          ],
+          "x-cli-option": "-x",
+          "x-cli-special": true
+        },
+        "username": {
+          "description": "User name to authenticate with the proxy.",
+          "type": "string",
+          "x-agents": [
+            "direct",
+            "transferd"
+          ],
+          "x-cli-envvar": "ASPERA_SCP_PROXY_AUTH_USER",
+          "x-cli-special": true
+        },
+        "password": {
+          "description": "Password to authenticate with the proxy.",
+          "type": "string",
+          "x-agents": [
+            "direct",
+            "transferd"
+          ],
+          "x-cli-envvar": "ASPERA_SCP_PROXY_AUTH_PASSWORD",
+          "x-cli-special": true
+        }
+      },
+      "x-agents": [
+        "direct",
+        "transferd"
+      ],
+      "x-cli-special": true
     },
     "https_fallback_port": {
-      "description": "Specifies HTTPS port when cipher is used.",
+      "description": "Specifies HTTPS port when cipher is used. Agent `direct`: used instead of `http_fallback_port` unless `cipher` is `none`.",
       "type": "integer",
-      "x-cli-option": "-t"
+      "x-agents": [
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-cli-option": "-t",
+      "x-cli-special": true
     },
     "icos": {
       "description": "Configuration parameters for IBM Cloud Object Storage (ICOS).",
@@ -246,8 +402,7 @@
       "description": "The session is running in persistent session mode.",
       "type": "boolean",
       "x-agents": [
-        "direct",
-        "transferd"
+        "direct"
       ],
       "x-cli-switch": true,
       "x-cli-option": "--keepalive"
@@ -270,21 +425,27 @@
       "description": "If `true`, lock the rate policy to the default value.",
       "type": "boolean",
       "x-agents": [
-        "transferd",
-        "connect"
+        "connect",
+        "desktop",
+        "httpgw",
+        "transferd"
       ]
     },
     "lock_target_rate": {
       "description": "If `true`, the user cannot change the target rate during the transfer. Name used by Connect and by the Node API: `transferd` uses `lock_target_rate_kbps`.",
       "type": "boolean",
       "x-agents": [
-        "connect"
+        "connect",
+        "desktop",
+        "httpgw"
       ]
     },
     "lock_target_rate_kbps": {
       "description": "If `true`, lock the target transfer rate to the default value set for `target_rate_kbps`.\nIf `false`, users can adjust the transfer rate up to the value set for `target_rate_cap_kbps`. Connect uses `lock_target_rate`.",
       "type": "boolean",
       "x-agents": [
+        "desktop",
+        "httpgw",
         "transferd"
       ]
     },
@@ -292,7 +453,6 @@
       "description": "The highest minimum rate that an incoming transfer can request, in kilobits per second.\nClient minimum rate requests that exceed the minimum rate cap are ignored.\nThe default value of unlimited applies no cap to the minimum rate. (Default: 0)",
       "type": "integer",
       "x-agents": [
-        "connect",
         "transferd"
       ]
     },
@@ -300,15 +460,23 @@
       "description": "Set the minimum transfer rate in kilobits per second.",
       "type": "integer",
       "default": 0,
+      "x-agents": [
+        "connect",
+        "direct",
+        "node",
+        "transferd"
+      ],
       "x-cli-option": "-m"
     },
     "move_after_transfer": {
       "description": "Move source files to the specified `archive-dir` directory after they are transferred correctly.\nAvailable as of 3.8.0. Details in `ascp` manual.\nRequires write permissions on the source.\nIf `src_base` is specified, files are moved to `archive-dir`/`path-relative-to-srcbase`.\n`archive-dir` must be in the same file system (or cloud storage account) as the source files being transferred.\n`archive-dir` is subject to the same docroot restrictions as source files.\n`move_after_transfer` and `remove_after_transfer` are mutually exclusive options.\nAfter files have been moved to the archive, the original source directory structure is left in place. Empty directories are not saved to `archive-dir`. To remove empty source directories after a successful move operation, also set `remove_empty_directories` to `true`. When using `remove_empty_directories`, empty directory removal examination starts at the `srcbase` and proceeds down any subdirectories. If no `srcbase` is used and a file path (as opposed to a directory path) is specified, then only the immediate parent directory is examined and removed if it is empty following the move of the source file.",
       "type": "string",
       "x-agents": [
+        "desktop",
         "direct",
-        "transferd",
-        "node"
+        "httpgw",
+        "node",
+        "transferd"
       ],
       "x-cli-option": "--move-after-transfer"
     },
@@ -321,22 +489,19 @@
     "multi_session_threshold": {
       "description": "Split files across multiple `ascp` sessions if their size in bytes is greater than or equal to the specified value.\n(0=no file is split)",
       "type": "integer",
-      "x-agents": [
-        "direct",
-        "transferd",
-        "node"
-      ],
       "x-cli-option": "--multi-session-threshold"
     },
     "obfuscate_file_names": {
       "description": "HTTP Gateway obfuscates file names when set to `true`.",
       "type": "boolean",
       "x-agents": [
+        "connect",
+        "desktop",
         "httpgw"
       ]
     },
     "overwrite": {
-      "description": "Overwrite files at the destination with source files of the same name based  on the policy:\n- `always` : Always overwrite the file.\n- `never` : Never overwrite the file. If the destination contains partial files that are older or the same  as the source files and resume is enabled, the partial files resume transfer. Partial files with checksums or sizes that differ from the source files  are not overwritten.\n- `diff` : (default) Overwrite the file if it is different from the source,  depending on the compare method (default is size). If the destination is object storage, `diff` has the same effect as always. If resume is not enabled, partial files are overwritten if they are different  from the source, otherwise they are skipped. If resume is enabled, only partial files with different sizes or checksums  from the source are overwritten; otherwise, files resume.\n- `diff+older` : Overwrite the file if it is older and different from the source,  depending on the compare method (default is size). If resume is not enabled, partial files are overwritten if they are older  and different from the source, otherwise they are skipped. If resume is enabled, only partial files that are different and older than  the source are overwritten, otherwise they are resumed.\n- `older` : Overwrite the file if its timestamp is older than the source timestamp.\nIf you set an overwrite policy of `diff` or `diff+older`, difference is determined  by the value set for `resume_policy`:\n`none` : The source and destination files are always considered different and  the destination file is always overwritten\n`attributes` : The source and destination files are compared based on file attributes \n`sparse_checksum` : The source and destination files are compared based on sparse checksums, (currently file size)\n`full_checksum` : The source and destination files are compared based on full checksums",
+      "description": "Overwrite files at the destination with source files of the same name based  on the policy:\n- `always` : Always overwrite the file.\n- `never` : Never overwrite the file. If the destination contains partial files that are older or the same  as the source files and resume is enabled, the partial files resume transfer. Partial files with checksums or sizes that differ from the source files  are not overwritten.\n- `diff` : (default) Overwrite the file if it is different from the source,  depending on the compare method (default is size). If the destination is object storage, `diff` has the same effect as always. If resume is not enabled, partial files are overwritten if they are different  from the source, otherwise they are skipped. If resume is enabled, only partial files with different sizes or checksums  from the source are overwritten; otherwise, files resume.\n- `diff+older` : Overwrite the file if it is older and different from the source,  depending on the compare method (default is size). If resume is not enabled, partial files are overwritten if they are older  and different from the source, otherwise they are skipped. If resume is enabled, only partial files that are different and older than  the source are overwritten, otherwise they are resumed.\n- `older` : Overwrite the file if its timestamp is older than the source timestamp.\nIf you set an overwrite policy of `diff` or `diff+older`, difference is determined  by the value set for `resume_policy`:\n`none` : The source and destination files are always considered different and  the destination file is always overwritten\n`attrs` : The source and destination files are compared based on file attributes\n`sparse_csum` : The source and destination files are compared based on sparse checksums, (currently file size)\n`full_csum` : The source and destination files are compared based on full checksums\nThe HTTP Gateway ignores this parameter: it always overwrites.",
       "default": "diff",
       "type": "string",
       "enum": [
@@ -346,6 +511,21 @@
         "older",
         "diff+older"
       ],
+      "x-agents": [
+        "connect",
+        "desktop",
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-agent-read": {
+        "connect": {
+          "name": "overwrite_policy",
+          "values": {
+            "never": "none"
+          }
+        }
+      },
       "x-cli-option": "--overwrite"
     },
     "password": {
@@ -363,6 +543,13 @@
     "precalculate_job_size": {
       "description": "Specifies whether to precalculate the job size.",
       "type": "boolean",
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
+      ],
       "x-cli-switch": true,
       "x-cli-false": "--precalculate-disable",
       "x-cli-option": "--precalculate-job-size"
@@ -370,20 +557,29 @@
     "preserve_access_time": {
       "description": "Preserve the source-file access timestamps at the destination.\nBecause source access times are updated by the transfer operation, the timestamp that is preserved is the one just before to the transfer.",
       "type": "boolean",
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
+      ],
       "x-cli-switch": true,
       "x-cli-option": "--preserve-access-time"
     },
     "preserve_acls": {
-      "description": "Preserve access control lists.",
+      "description": "Preserve access control lists. `native_clone`: Windows only.",
       "type": "string",
       "enum": [
         "none",
         "native",
+        "native_clone",
         "metafile"
       ],
       "default": "none",
       "x-agents": [
         "direct",
+        "node",
         "transferd"
       ],
       "x-cli-option": "--preserve-acls"
@@ -391,6 +587,13 @@
     "preserve_creation_time": {
       "description": "Preserve source-file creation timestamps at the destination.\nOnly Windows systems retain information about creation time. If the destination is not a Windows computer, this option is ignored.",
       "type": "boolean",
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
+      ],
       "x-cli-switch": true,
       "x-cli-option": "--preserve-creation-time"
     },
@@ -404,50 +607,64 @@
       ],
       "default": "none",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
+        "node",
         "transferd"
       ],
+      "x-agent-read": {
+        "node": {
+          "name": "preserve_xattrs"
+        }
+      },
       "x-cli-option": "--preserve-xattrs"
     },
     "preserve_file_owner_gid": {
       "description": "Preserve the group ID for a file owner.",
       "type": "boolean",
-      "x-agents": [
-        "direct",
-        "transferd"
-      ],
       "x-cli-switch": true,
       "x-cli-option": "--preserve-file-owner-gid"
     },
     "preserve_file_owner_uid": {
       "description": "Preserve the user ID for a file owner.",
       "type": "boolean",
-      "x-agents": [
-        "direct",
-        "transferd"
-      ],
       "x-cli-switch": true,
       "x-cli-option": "--preserve-file-owner-uid"
     },
     "preserve_modification_time": {
       "description": "Set the modification time, the last time a file or directory was modified (written), of a transferred file to the modification of the source file or directory.\nPreserve source-file modification timestamps at the destination.",
       "type": "boolean",
+      "x-agents": [
+        "desktop",
+        "direct",
+        "httpgw",
+        "node",
+        "transferd"
+      ],
       "x-cli-switch": true,
       "x-cli-option": "--preserve-modification-time"
     },
     "preserve_remote_acls": {
-      "description": "Preserve remote access control lists.",
+      "description": "Preserve remote access control lists. `native_clone`: Windows only.",
       "type": "string",
       "enum": [
         "none",
         "native",
+        "native_clone",
         "metafile"
       ],
       "default": "none",
       "x-agents": [
         "direct",
+        "node",
         "transferd"
       ],
+      "x-agent-read": {
+        "node": {
+          "name": "remote_preserve_acls"
+        }
+      },
       "x-cli-option": "--remote-preserve-acls"
     },
     "preserve_remote_extended_attrs": {
@@ -460,16 +677,26 @@
       ],
       "default": "none",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
+        "node",
         "transferd"
       ],
+      "x-agent-read": {
+        "node": {
+          "name": "remote_preserve_xattrs"
+        }
+      },
       "x-cli-option": "--remote-preserve-xattrs"
     },
     "preserve_source_access_time": {
       "description": "Preserve the time logged for when the source file was accessed.",
       "type": "boolean",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
         "transferd"
       ],
       "x-cli-switch": true,
@@ -479,9 +706,11 @@
       "description": "Preserve file timestamps.",
       "type": "boolean",
       "x-agents": [
+        "connect",
+        "desktop",
         "direct",
-        "transferd",
-        "node"
+        "httpgw",
+        "transferd"
       ],
       "x-cli-switch": true,
       "x-cli-option": "-p"
@@ -491,7 +720,8 @@
       "type": "string",
       "x-agents": [
         "direct",
-        "noded"
+        "node",
+        "transferd"
       ],
       "x-cli-option": "--proxy"
     },
@@ -519,15 +749,39 @@
         "connect"
       ]
     },
-    "read_threads": {
-      "description": "ascp4 only.",
+    "read_block_size": {
+      "description": "Size, in bytes, of the blocks read from the source files.",
       "type": "integer",
-      "x-agents": []
+      "x-agents": [
+        "connect",
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-agent-read": {
+        "connect": {
+          "name": "read_size"
+        }
+      },
+      "x-cli-option": "-g"
+    },
+    "read_threads": {
+      "description": "Number of threads that read the source files (`use_ascp4` only).",
+      "type": "integer",
+      "x-agents": [
+        "direct",
+        "node"
+      ],
+      "x-cli-option": "--read-threads",
+      "x-cli-special": true
     },
     "remote_access_key": {
       "description": "The access key ID of the access key that was used to construct the bearer token that is used to authenticate to the remote node.",
       "type": "string",
       "x-agents": [
+        "desktop",
+        "httpgw",
+        "node",
         "transferd"
       ]
     },
@@ -549,38 +803,43 @@
     "remove_after_transfer": {
       "description": "Remove SRC files after transfer success.",
       "type": "boolean",
-      "x-agents": [
-        "direct",
-        "transferd",
-        "node"
-      ],
       "x-cli-switch": true,
       "x-cli-option": "--remove-after-transfer"
     },
     "remove_empty_directories": {
       "description": "Specifies whether to remove empty directories.",
       "type": "boolean",
-      "x-agents": [
-        "direct",
-        "transferd",
-        "node"
-      ],
       "x-cli-switch": true,
       "x-cli-option": "--remove-empty-directories"
     },
     "remove_empty_source_dir": {
       "description": "Remove empty source subdirectories and remove the source directory itself, if empty.",
       "type": "boolean",
-      "x-agents": [
-        "transferd"
-      ]
+      "x-cli-special": true,
+      "x-deprecation": "Use `remove_empty_source_directory`.",
+      "x-replaced-by": "remove_empty_source_directory"
     },
     "remove_empty_source_directory": {
       "description": "Remove empty source subdirectories and remove the source directory itself, if empty.",
       "type": "boolean",
       "x-agents": [
-        "direct"
+        "connect",
+        "desktop",
+        "direct",
+        "httpgw",
+        "transferd"
       ],
+      "x-agent-read": {
+        "desktop": {
+          "name": "remove_empty_source_dir"
+        },
+        "httpgw": {
+          "name": "remove_empty_source_dir"
+        },
+        "transferd": {
+          "name": "remove_empty_source_dir"
+        }
+      },
       "x-cli-switch": true,
       "x-cli-option": "--remove-empty-source-directory"
     },
@@ -588,15 +847,16 @@
       "description": "Must also have `remove_after_transfer` set to `true`. Defaults to `false`. If `true`, skipped files will be removed as well.",
       "type": "boolean",
       "x-agents": [
+        "connect",
         "direct",
         "node",
-        "connect"
+        "transferd"
       ],
       "x-cli-switch": true,
       "x-cli-option": "--remove-skipped"
     },
     "resume_policy": {
-      "description": "If a transfer is interrupted or fails to finish, this policy directs the transfer to resume without retransferring the files. Allowable values:\n- `none` : Always re-transfer the entire file.\n- `attrs` : Compare file attributes and resume if they match, and re-transfer if they do not.\n- `sparse_csum` : Compare file attributes and the sparse file checksums; resume if they match, and re-transfer if they do not.\n- `full_csum` : Compare file attributes and the full file checksums; resume if they match, and re-transfer if they do not.\nAgents `transferd` and `desktop` use values `attributes`, `sparse_checksum`, `full_checksum`: `ascli` converts them.",
+      "description": "If a transfer is interrupted or fails to finish, this policy directs the transfer to resume without retransferring the files. Allowable values:\n- `none` : Always re-transfer the entire file.\n- `attrs` : Compare file attributes and resume if they match, and re-transfer if they do not.\n- `sparse_csum` : Compare file attributes and the sparse file checksums; resume if they match, and re-transfer if they do not.\n- `full_csum` : Compare file attributes and the full file checksums; resume if they match, and re-transfer if they do not.",
       "default": "faspmgr:none;other:sparse_csum",
       "type": "string",
       "enum": [
@@ -605,6 +865,37 @@
         "sparse_csum",
         "full_csum"
       ],
+      "x-agent-read": {
+        "connect": {
+          "name": "resume",
+          "values": {
+            "attrs": "attributes",
+            "sparse_csum": "sparse_checksum",
+            "full_csum": "full_checksum"
+          }
+        },
+        "desktop": {
+          "values": {
+            "attrs": "attributes",
+            "sparse_csum": "sparse_checksum",
+            "full_csum": "full_checksum"
+          }
+        },
+        "httpgw": {
+          "values": {
+            "attrs": "attributes",
+            "sparse_csum": "sparse_checksum",
+            "full_csum": "full_checksum"
+          }
+        },
+        "transferd": {
+          "values": {
+            "attrs": "attributes",
+            "sparse_csum": "sparse_checksum",
+            "full_csum": "full_checksum"
+          }
+        }
+      },
       "x-cli-option": "-k",
       "x-cli-convert": {
         "none": 0,
@@ -614,24 +905,23 @@
       }
     },
     "retry_duration": {
-      "$comment": "TODO: check this.",
-      "description": "Specifies how long to wait before retrying transfer (e.g. `5min`).",
+      "description": "Specifies how long to wait before retrying transfer (e.g. `5min`). Accepted by `transferd`, but not used.",
       "type": [
         "integer",
         "string"
       ],
-      "x-agents": [
-        "transferd"
-      ]
+      "x-agents": []
     },
     "save_before_overwrite": {
       "description": "If a transfer would result in an existing file <filename>.<ext> being overwritten, move that file to <filename>.yyyy.mm.dd.hh.mm.ss.index.<ext> (where index is set to 1 at the beginning of each new second and incremented for each file saved in this manner during the same second) in the same directory  before writing the new file.\nFile attributes are maintained in the renamed file.",
       "type": "boolean",
       "x-cli-switch": true,
       "x-agents": [
+        "connect",
+        "desktop",
         "direct",
-        "transferd",
-        "node"
+        "httpgw",
+        "transferd"
       ],
       "x-cli-option": "--save-before-overwrite"
     },
@@ -639,9 +929,17 @@
       "description": "Don't check for duplicate files at the destination.",
       "type": "boolean",
       "x-agents": [
+        "connect",
+        "desktop",
         "direct",
+        "httpgw",
         "transferd"
       ],
+      "x-agent-read": {
+        "connect": {
+          "name": "skip_dir_traversal_dupes"
+        }
+      },
       "x-cli-option": "--skip-dir-traversal-dupes",
       "x-cli-switch": true
     },
@@ -649,7 +947,9 @@
       "description": "All assets other than files, directories and symbolic links are considered special. A transfer will fail if the user attempts to transfer special assets. If `true`, `ascp` skips special assets and proceeds with the transfer of all other assets.",
       "type": "boolean",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
         "transferd"
       ],
       "x-cli-switch": true,
@@ -684,13 +984,14 @@
       "description": "The folder name below which the directory structure is preserved (base64 encoded).",
       "type": "string",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
         "transferd"
       ],
       "x-cli-option": "--src-base64"
     },
     "ssh_args": {
-      "$comment": "TODO: Generate multiple options and place as in comment (after -i , before user/host)",
       "description": "Add arguments to the command-line arguments passed to the external ssh program (implies -SSH). The arguments are inserted before any key file(s) supplied to `ascp` and before the user/host arguments.",
       "type": "array",
       "x-agents": [
@@ -711,7 +1012,10 @@
       "description": "Private key used for SSH authentication.\nShall look like: -----BEGIN RSA PRIV4TE KEY-----&bsol;nMII...\nNote the JSON encoding: &bsol;n for newlines.",
       "type": "string",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
+        "node",
         "transferd"
       ],
       "x-cli-envvar": "ASPERA_SCP_KEY"
@@ -720,7 +1024,10 @@
       "description": "The passphrase associated with the transfer user's SSH private key. Available as of 3.7.2.",
       "type": "string",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
+        "node",
         "transferd"
       ],
       "x-cli-envvar": "ASPERA_SCP_PASS"
@@ -729,6 +1036,7 @@
       "description": "Path to private key for SSH.",
       "type": "string",
       "x-agents": [
+        "desktop",
         "direct",
         "transferd"
       ],
@@ -737,6 +1045,21 @@
     "sshfp": {
       "description": "Check it against server SSH host key fingerprint.",
       "type": "string",
+      "x-agents": [
+        "connect",
+        "desktop",
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-agent-read": {
+        "node": {
+          "name": "ssh_fingerprint"
+        },
+        "transferd": {
+          "name": "ssh_fingerprint"
+        }
+      },
       "x-cli-option": "--check-sshfp"
     },
     "symlink_policy": {
@@ -762,7 +1085,9 @@
       "description": "Base64 string for `tags`.",
       "type": "string",
       "x-agents": [
+        "desktop",
         "direct",
+        "httpgw",
         "transferd"
       ],
       "x-cli-option": "--tags64"
@@ -779,8 +1104,10 @@
       "description": "Maximum target rate for incoming transfers, in kilobits per second. Returned by upload/download_setup node API.",
       "type": "integer",
       "x-agents": [
-        "transferd",
-        "connect"
+        "connect",
+        "desktop",
+        "httpgw",
+        "transferd"
       ]
     },
     "target_rate_kbps": {
@@ -797,8 +1124,10 @@
       "description": "Title of the transfer.",
       "type": "string",
       "x-agents": [
-        "node",
         "connect",
+        "desktop",
+        "httpgw",
+        "node",
         "transferd"
       ]
     },
@@ -814,10 +1143,19 @@
       "default": false,
       "x-agents": [
         "direct",
-        "transferd",
         "node"
       ],
       "x-cli-special": true
+    },
+    "use_ipv6": {
+      "description": "Use IPv6.",
+      "type": "boolean",
+      "x-agents": [
+        "connect",
+        "direct"
+      ],
+      "x-cli-option": "-6",
+      "x-cli-switch": true
     },
     "use_system_ssh": {
       "description": "Use an external `ssh` program instead of the built-in `libssh2` implementation to establish the connection to the remote host. The desired `ssh` program must be in the environment's `PATH`.\nTo enable debugging of the `ssh` process, supply `-DD` and `--ssh-arg=-vv` arguments to `ascp`.",
@@ -829,14 +1167,51 @@
       "x-cli-option": "-SSH",
       "x-cli-switch": true
     },
-    "write_threads": {
-      "description": "ascp4 only.",
+    "write_block_size": {
+      "description": "Size, in bytes, of the blocks written to the destination files.",
       "type": "integer",
-      "x-agents": []
+      "x-agents": [
+        "connect",
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-agent-read": {
+        "connect": {
+          "name": "write_size"
+        }
+      },
+      "x-cli-option": "-G"
+    },
+    "write_threads": {
+      "description": "Number of threads that write the destination files (`use_ascp4` only).",
+      "type": "integer",
+      "x-agents": [
+        "direct",
+        "node"
+      ],
+      "x-cli-option": "--write-threads",
+      "x-cli-special": true
+    },
+    "wss_cert_auth_path": {
+      "description": "Path of the file of the certificate authority (PEM) that verifies the certificate of the Web Socket service. Agent `direct`: by default, the trusted certificates of option `tls` (`trusted_certs`).",
+      "type": "string",
+      "x-agents": [
+        "direct",
+        "node",
+        "transferd"
+      ],
+      "x-cli-option": "-i",
+      "x-cli-special": true
     },
     "wss_enabled": {
-      "description": "Server has Web Socket service enabled.",
+      "description": "Server has Web Socket service enabled. `transferd` accepts it, but does not connect with Web Socket.",
       "type": "boolean",
+      "x-agents": [
+        "connect",
+        "direct",
+        "node"
+      ],
       "x-cli-option": "--ws-connect",
       "x-cli-switch": true,
       "x-cli-special": true
@@ -844,6 +1219,11 @@
     "wss_port": {
       "description": "TCP port used for Web Socket service feed.",
       "type": "integer",
+      "x-agents": [
+        "connect",
+        "direct",
+        "node"
+      ],
       "x-cli-special": true
     },
     "xfer_max_retries": {

@@ -28,7 +28,7 @@ The first word after `ascli` is a plugin: one per product.
 ## Two ways to use it
 
 - Shell: run `ascli <plugin> <command...> [arguments] [--option=value]`.
-  Add `--interactive=no` so that a missing value is an error instead of a prompt, and `--format=json` to get results as JSON.
+  Add `--ui.interactive=no` so that a missing value is an error instead of a prompt, and `--format=json` to get results as JSON.
 - MCP: the user starts `ascli mcp server` (transport `stdio` or `http`). It provides one tool, `execute_ascli_command`, whose argument `args` is the command line as an array of strings.
   The description of the tool repeats the rules below.
 

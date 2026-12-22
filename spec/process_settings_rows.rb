@@ -21,13 +21,13 @@ module ProcessSettingsRows
   NOT_RESTORED_OPTIONS = {
     # Written object created by each `Runner`: parser, context, formatter, HTTP session (`Cli::Http`), configuration, transfer service (the credentials declared stay, see `Secret::Hider`)
     run:    %i[
-      ask_options interactive home preset ts warn_insecure insecure ignore_certificate cert_stores http_proxy fpac proxy_credentials
+      ask_options interactive home preset ts tls warn_insecure insecure ignore_certificate cert_stores http_proxy fpac proxy_credentials
       fields select table_style flat_hash multi_single show_secrets image display format
     ],
     # The MCP server locks the security level: a command cannot change it
     locked: %i[security],
     # Process state of the domain library or of the plugin folders, set at level `low` only, where a client can already run any code (checked: option `security: :low`)
-    low:    %i[plugin_folder locations_url sdk_folder]
+    low:    %i[plugin_folder sdk locations_url sdk_folder]
   }.freeze
 
   # Row: a setting of the process (name in `ProcessSettings`), an option that sets it, and the arguments that change it.

@@ -499,7 +499,7 @@ module Aspera
         context = Cli::Context.new(registry: registry)
         context.options = Cli::Parser.new('test', argv)
         # Declared by the config plugin and the bootstrapper
-        context.options.declare(:notify_to, description: 'Notify')
+        context.options.declare(:notify, schema: Aspera::Schema::Registry::NOTIFY_OPTIONS)
         context.options.declare(:progress_bar, description: 'Display progress bar', allowed: Cli::Option::Type::BOOLEAN, default: true)
         context.main_folder = folder
         context.http_config = double('Http', trusted_cert_locations: [])
@@ -520,7 +520,7 @@ module Aspera
         registry.add_source(folder)
         context = Cli::Context.new(registry: registry)
         context.options = Cli::Parser.new('test', ['--transfer=fake'])
-        context.options.declare(:notify_to, description: 'Notify')
+        context.options.declare(:notify, schema: Aspera::Schema::Registry::NOTIFY_OPTIONS)
         context.options.declare(:progress_bar, description: 'Display progress bar', allowed: Cli::Option::Type::BOOLEAN, default: true)
         context.main_folder = folder
         context.http_config = double('Http', trusted_cert_locations: [])

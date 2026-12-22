@@ -36,7 +36,7 @@ The structure of the code is in [ARCHITECTURE.md](ARCHITECTURE.md).
 | Principle | How it is applied |
 | --------- | ----------------- |
 | Least privilege | The [security level](README.md#security-level) restricts file access and code execution. The MCP server uses level `high` by default, and the level cannot be changed by the client. |
-| Fail-safe defaults | TLS certificate verification is enabled by default and is disabled only with `--insecure=yes`. Local web servers listen on loopback. Files are written at levels `medium` and `high` only in `writable_paths`, which is empty by default. |
+| Fail-safe defaults | TLS certificate verification is enabled by default and is disabled only with `--tls.insecure=yes`. Local web servers listen on loopback. Files are written at levels `medium` and `high` only in `writable_paths`, which is empty by default. |
 | Complete mediation | The restriction of an option applies whatever the way it is set: command line, preset, dot notation, or `Hash`. The real path of a file is checked: `..` and symbolic links that lead outside the allowed paths are refused. |
 | Separation of privilege | Secrets can be stored in a [secret vault](README.md#secret-vault), separate from the configuration. |
 | Economy of mechanism | Cryptography is not implemented by `ascli`: it uses Ruby `openssl` (system OpenSSL) and the Aspera transfer engine. |

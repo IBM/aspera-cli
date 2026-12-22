@@ -82,7 +82,7 @@ serv_mkdir:
     - server
     - mkdir
     - "@preset:server1_info.inside_folder"
-    - --logger=stdout
+    - --log.type=stdout
 serv_upload_wrong_password:
   description: Try to transfer with wrong password.
   tags:
@@ -108,7 +108,7 @@ serv_browse_wrong_password:
     - --password=wrong
     - browse
     - /
-    - --ssh-options.number_of_password_prompts=0
+    - --ssh.number_of_password_prompts=0
 serv_wrong_url_scheme:
   description: Try to use a wrong URL.
   tags:
@@ -235,7 +235,7 @@ serv_upload_pair_notify:
     - --src-type=pair
     - $(PATH_TST_LCL_FILE)
     - "@extend:@preset:server1_info.inside_folder@/other_name_2"
-    - --notify-to=@preset:misc.email_external
+    - --notify.to=@preset:misc.email_external
     - "--transfer.ascp_args=@list: -l 100m"
 serv_upload_pair_sources_prep:
   tags:
@@ -569,7 +569,7 @@ serv_key:
     - /
     - --password
     - "@none:"
-    - --ssh-options.number_of_password_prompts=0
+    - --ssh.number_of_password_prompts=0
     - --ssh-keys=$(t.saved_output :serv_key_path)
 serv_upload_progress_quiet:
   tags:

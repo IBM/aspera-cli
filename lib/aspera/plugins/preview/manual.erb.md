@@ -145,7 +145,7 @@ rm -rf /opt/ffmpeg* /usr/bin/{ffmpeg,ffprobe}
 
 #### Office: `unoconv` and LibreOffice
 
-To skip office document preview generation, use option: `--skip-types=office`
+To skip office document preview generation, use option: `--skip.types=office`
 
 The generation of previews is based on LibreOffice's `unoconv`.
 
@@ -181,12 +181,12 @@ For example:
 ```shell
 su -s /bin/bash - xfer
 
-<%=cmd%> config preset set <%=ph :preview_preset_name%> @: url=https://localhost:9092 username=<%=ph :access_key%> password=<%=ph :secret%> skip_types=office lock.port=12346
+<%=cmd%> config preset set <%=ph :preview_preset_name%> @: url=https://localhost:9092 username=<%=ph :access_key%> password=<%=ph :secret%> skip.types=office lock.port=12346
 
 <%=cmd%> config preset set default preview <%=ph :preview_preset_name%>
 ```
 
-This example assumes that Office file generation is disabled. Remove `--skip-types=office` if needed.
+This example assumes that Office file generation is disabled. Remove `--skip.types=office` if needed.
 `lock.port` prevents concurrent execution of generation when using a scheduler.
 
 One can check if the access key is well configured using:
@@ -275,16 +275,16 @@ The previews of deleted files are deleted:
 
 - by `events`, with the event of the deletion of the file.
 - by `scan` of the storage root (the default path): the previews of the files that no longer exist, e.g. deleted while `events` was not used.
-  The preview of a file that the scan did not find (e.g. in a folder of `skip_folders`) is kept if the file exists.
+  The preview of a file that the scan did not find (e.g. in a folder of `skip.folders`) is kept if the file exists.
   The scan of a folder or of a file does not delete previews.
 
 `trevents` does not delete previews.
 
-If the `scan` or `events` detection method is used, then option `skip_folders` can be used to skip some folders.
+If the `scan` or `events` detection method is used, then `skip.folders` can be used to skip some folders.
 It expects a list of paths relative to the storage root (docroot), starting with a slash, for example:
 
 ```shell
-<%=cmd%> preview scan --skip-folders=@json:'["/not_here"]'
+<%=cmd%> preview scan --skip.folders=/not_here
 ```
 
 The option `folder_reset_cache` forces the node service to refresh folder contents using various methods.
@@ -298,7 +298,7 @@ Two types of preview can be generated:
 - `png`: thumbnail
 - `mp4`: video preview (only for video)
 
-Use option `skip_format` to skip generation of a format.
+Use `skip.formats` to skip generation of formats, e.g. `--skip.formats=mp4`.
 
 ### Supported input Files types
 
@@ -310,7 +310,9 @@ The preview generator supports rendering of those file categories:
 - `office`
 - `video`
 
-To avoid generation for some categories, specify a list using option `skip_types`, for example, `--skip-types=office` or `--skip-types=@list:,office,video`.
+To avoid generation for some categories, specify a list using `skip.types`, for example, `--skip.types=office` or `--skip.types=@list:,office,video`.
+
+Option `skip` groups these keys (use `--skip=help` to display its schema): options `skip_folders`, `skip_format` and `skip_types` are deprecated.
 
 Each category has a specific rendering method to produce the PNG thumbnail.
 

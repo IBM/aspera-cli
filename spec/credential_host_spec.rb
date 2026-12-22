@@ -36,7 +36,7 @@ module Aspera
           'orch'     => {'url' => 'https://orch.example.com/aspera/orchestrator', 'username' => 'user1', 'apikey' => secret},
           'mycos'    => {'bucket' => 'bucket1', 'endpoint' => 'https://s3.example.com', 'apikey' => secret, 'crn' => SecureRandom.hex(16)},
           'daemon'   => {'url' => '127.0.0.1:55002', 'api_key' => secret},
-          'mysmtp'   => {'smtp' => {'server' => 'smtp.example.com', 'username' => 'user1@example.com', 'password' => secret}, 'notify_to' => 'user2@example.com'},
+          'mysmtp'   => {'smtp' => {'server' => 'smtp.example.com', 'username' => 'user1@example.com', 'password' => secret}, 'notify' => {'to' => 'user2@example.com'}},
           'cossvc'   => {
             'bucket'              => 'bucket1',
             'region'              => 'eu-de',
@@ -207,8 +207,8 @@ module Aspera
         let(:presets) do
           super().merge(
             'default'     => {'config' => 'cli_default'},
-            'cli_default' => {'ignore_certificate' => [server_url]},
-            'lab'         => {'url' => server_url, 'username' => 'user1', 'password' => secret, 'insecure' => true}
+            'cli_default' => {'tls' => {'ignore' => [server_url]}},
+            'lab'         => {'url' => server_url, 'username' => 'user1', 'password' => secret, 'tls' => {'insecure' => true}}
           )
         end
 
@@ -221,11 +221,15 @@ module Aspera
         end
 
         it 'refuses it in a preset given as a Hash' do
-          client_preset = JSON.generate({'url' => server_url, 'insecure' => true})
-          expect { run('node', 'browse', '/', "--preset=@json:#{client_preset}") }.to(raise_error(BadArgument, /option insecure: disabled by security level high/))
+          client_preset = JSON.generate({'url' => server_url, 'tls' => {'insecure' => true}})
+          expect { run('node', 'browse', '/', "--preset=@json:#{client_preset}") }.to(raise_error(BadArgument, /option tls.insecure: disabled by security level high/))
         end
 
         it 'refuses it on the command line' do
+          expect { run('node', 'browse', '/', '--preset=myserver', '--tls.insecure=yes') }.to(raise_error(BadArgument, /option tls.insecure: disabled by security level high/))
+        end
+
+        it 'refuses the deprecated option on the command line' do
           expect { run('node', 'browse', '/', '--preset=myserver', '--insecure=yes') }.to(raise_error(BadArgument, /option insecure: disabled by security level high/))
         end
       end

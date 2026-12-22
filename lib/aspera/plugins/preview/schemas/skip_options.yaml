@@ -1,0 +1,53 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: https://github.com/IBM/aspera-cli/tree/main/lib/aspera/plugins/preview/schemas/skip_options.yaml
+title: Folders, formats and types of files skipped by preview generation
+description: >-
+  What preview generation skips: folders, formats of previews, types of files.
+type: object
+additionalProperties: false
+properties:
+  folders:
+    type:
+      - array
+      - string
+    description: >-
+      Folders skipped by `scan` and `events`: paths relative to the storage root (docroot), starting with a slash, e.g. `/not_here`.
+      A single folder can be given as a string.
+    items:
+      type: string
+  formats:
+    anyOf:
+      - type: string
+        enum:
+          - png
+          - mp4
+      - type: array
+        items:
+          type: string
+          enum:
+            - png
+            - mp4
+    description: >-
+      Formats of previews not generated: `png` (thumbnail), `mp4` (video preview).
+      A single format can be given as a string.
+  types:
+    anyOf:
+      - type: string
+        enum:
+          - image
+          - office
+          - pdf
+          - plaintext
+          - video
+      - type: array
+        items:
+          type: string
+          enum:
+            - image
+            - office
+            - pdf
+            - plaintext
+            - video
+    description: >-
+      Types of files for which no preview is generated.
+      A single type can be given as a string.

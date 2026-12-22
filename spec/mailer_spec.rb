@@ -72,10 +72,9 @@ module Aspera
       # @param smtp [Hash] Value of option `smtp`
       # @return [Mailer] Mailer with option `smtp` given on the command line
       def mailer(smtp)
-        parser = Parser.new('test', ["--smtp=@json:#{JSON.generate(smtp)}", '--notify-to=recipient@example.com'])
+        parser = Parser.new('test', ["--smtp=@json:#{JSON.generate(smtp)}", '--notify.to=recipient@example.com'])
         parser.declare(:smtp, description: 'Mail server', schema: Schema::Registry::SMTP_OPTIONS)
-        parser.declare(:notify_to, description: 'Recipient')
-        parser.declare(:notify_template, description: 'Template')
+        parser.declare(:notify, schema: Schema::Registry::NOTIFY_OPTIONS)
         parser.parse_options!
         described_class.new(parser, nil)
       end

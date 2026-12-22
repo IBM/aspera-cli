@@ -23,7 +23,7 @@ module Aspera
       # Supported keys in the options Hash:
       #   transport:              "stdio" (default) or "http"
       #   extra_args:             Array<String> - flags prepended to every ascli call
-      #                           (default: ["--interactive=no", "--transfer.asynchronous=true"])
+      #                           (default: ["--ui.interactive=no", "--transfer.asynchronous=true"])
       #   max_text_bytes:         Integer - max bytes of JSON text content for list results (default 100_000)
       #   # stdio transport:
       #   max_line_bytes:         Integer - max JSON frame size (default 4 MiB)

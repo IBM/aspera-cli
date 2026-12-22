@@ -36,8 +36,19 @@ module Aspera
         http
       end
 
-      describe 'option cert_stores' do
+      describe 'option tls.trusted_certs' do
         it 'uses the given locations only' do
+          folder = cert_folder('a')
+          http = build_http(["--tls.trusted_certs=@json:[\"#{folder}\"]"])
+          expect(http.trusted_cert_locations).to(eq([File.join(folder, 'a.pem')]))
+        end
+
+        it 'accepts a single location' do
+          folder = cert_folder('a')
+          expect(build_http(["--tls.trusted_certs=#{folder}"]).trusted_cert_locations).to(eq([File.join(folder, 'a.pem')]))
+        end
+
+        it 'is also set by deprecated option cert_stores' do
           folder = cert_folder('a')
           http = build_http(["--cert-stores=@json:[\"#{folder}\"]"])
           expect(http.trusted_cert_locations).to(eq([File.join(folder, 'a.pem')]))
@@ -73,17 +84,23 @@ module Aspera
         end
       end
 
-      describe 'option ignore_certificate' do
+      describe 'option tls.ignore' do
         it 'ignores certificate only for given URLs' do
-          http = build_http(['--ignore-certificate=@json:["https://a.example.com:8443"]', '--warn-insecure=no'])
+          http = build_http(['--tls.ignore=@json:["https://a.example.com:8443"]', '--tls.warn=no'])
           expect(http.ignore_cert?('a.example.com', 8443)).to(be(true))
           expect(http.ignore_cert?('a.example.com', 443)).to(be(false))
           expect(http.ignore_cert?('b.example.com', 8443)).to(be(false))
         end
 
         it 'accepts a single URL' do
-          http = build_http(['--ignore-certificate=https://a.example.com:8443', '--warn-insecure=no'])
+          http = build_http(['--tls.ignore=https://a.example.com:8443', '--tls.warn=no'])
           expect(http.ignore_cert?('a.example.com', 8443)).to(be(true))
+        end
+
+        it 'is also set by deprecated options ignore_certificate and warn_insecure' do
+          http = build_http(['--ignore-certificate=https://a.example.com:8443', '--warn-insecure=no'])
+          expect(http.ignore_cert_host_port).to(eq(build_http(['--tls.ignore=https://a.example.com:8443']).ignore_cert_host_port))
+          expect(http.warn_insecure).to(be(false))
         end
 
         it 'replaces previous URLs, and accepts empty list' do
@@ -257,10 +274,28 @@ module Aspera
         end
       end
 
-      describe 'option insecure' do
+      describe 'option tls.insecure' do
         it 'ignores certificate for any URL' do
+          http = build_http(['--tls.insecure=yes', '--tls.warn=no'])
+          expect(http.ignore_cert?('any.example.com', 443)).to(be(true))
+        end
+
+        it 'is also set by deprecated option insecure, with a warning' do
+          allow(Log.log).to(receive(:warn))
           http = build_http(['--insecure=yes', '--warn-insecure=no'])
           expect(http.ignore_cert?('any.example.com', 443)).to(be(true))
+          expect(Log.log).to(have_received(:warn).with('Option insecure is deprecated after 4.30.0: use --tls.insecure'))
+        end
+
+        it 'sets the default of a key given as null' do
+          http = build_http(['--tls=@json:{"insecure":true,"warn":false}'])
+          expect([http.insecure, http.warn_insecure]).to(eq([true, false]))
+          http.tls = {'insecure' => nil, 'warn' => nil}
+          expect([http.insecure, http.warn_insecure]).to(eq([false, true]))
+        end
+
+        it 'refuses an unknown key' do
+          expect { build_http(['--tls=@json:{"other":true}']) }.to(raise_error(BadArgument))
         end
       end
 
@@ -271,9 +306,10 @@ module Aspera
         after  { Security.instance.reset }
 
         [
-          '--insecure=yes',
-          '--ignore-certificate=@json:["https://x"]',
-          '--cert-stores=@json:["/tmp"]',
+          '--tls.insecure=yes',
+          '--tls.ignore=https://x',
+          '--tls.trusted_certs=/tmp',
+          '--tls=@json:{"ignore":["https://x"]}',
           '--http.proxy.url=http://proxy:8080',
           '--http.proxy.pac=function FindProxyForURL(url, host){return "PROXY proxy:8080"}',
           '--http=@json:{"ca_file":"/x"}',
@@ -286,6 +322,9 @@ module Aspera
           '--http.ipaddr=192.0.2.1',
           '--http=@json:{"session_cb":"x"}',
           # Deprecated options
+          '--insecure=yes',
+          '--ignore-certificate=@json:["https://x"]',
+          '--cert-stores=@json:["/tmp"]',
           '--http-proxy=http://proxy:8080',
           '--fpac=function FindProxyForURL(url, host){return "PROXY proxy:8080"}',
           '--http-options=@json:{"ca_file":"/x"}'
@@ -293,6 +332,10 @@ module Aspera
           it "refuses #{option}" do
             expect { build_http([option]) }.to(raise_error(BadArgument, /disabled by security level high/))
           end
+        end
+
+        it 'accepts tls.warn, without x-security' do
+          expect { build_http(['--tls.warn=no']) }.not_to(raise_error)
         end
 
         it 'accepts the keys of the schema without x-security' do

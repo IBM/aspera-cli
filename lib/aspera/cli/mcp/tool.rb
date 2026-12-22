@@ -33,7 +33,7 @@ module Aspera
         DEFAULT_MAX_TEXT_BYTES = 100_000
         # Default extra arguments automatically prepended to every ascli call.
         # Keeps the AI from having to remember mandatory flags on every invocation.
-        DEFAULT_EXTRA_ARGS = ['--interactive=no', '--transfer.asynchronous=true'].freeze
+        DEFAULT_EXTRA_ARGS = ['--ui.interactive=no', '--transfer.asynchronous=true'].freeze
         # Commands run one at a time, as they share the settings of the process, which each command sets back when it ends (see ProcessSettings).
         # Reentrant: a command that reaches `execute` in the same thread does not wait for itself.
         # A command waiting for the user to enter a secret (`@secret:`, up to `WebSecret::TTL`) keeps the others waiting: the page of the secret is served by another thread, not by a command.

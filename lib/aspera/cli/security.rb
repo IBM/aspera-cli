@@ -109,7 +109,7 @@ module Aspera
 
       # Features that execute code (own or downloaded), or load code, declare `security: :low`.
       # @param max_level [Symbol, nil] `security:` attribute of an option or command
-      # @param what      [String] Feature, e.g. `option notify_template`
+      # @param what      [String] Feature, e.g. `option notify.template`
       # @raise [BadArgument] If the feature is refused at current level
       def check_level(max_level, what)
         return if allowed?(max_level)
@@ -175,6 +175,20 @@ module Aspera
         value.is_a?(String) && @configured_values.include?(value)
       end
 
+      # @param value  [Object]      Value of an option
+      # @param source [Symbol, nil] Source of the option value (`Option::Source`)
+      # @return [Boolean] `true` if the value is the one of the operator: read from the configuration (see #add_configured), or set in the environment
+      def operator_value?(value, source)
+        configured?(value) || OPERATOR_SOURCES.include?(source)
+      end
+
+      # @param url        [String, nil] Value of option `url`
+      # @param url_source [Symbol, nil] Source of option `url` (`Option::Source`)
+      # @return [Boolean] `true` if, at level `medium` or `high`, the URL is chosen by a client: neither read from the configuration nor set in the environment
+      def client_url?(url, url_source)
+        !level.eql?(:low) && !url.nil? && !operator_value?(url, url_source)
+      end
+
       # A secret of the server must not be sent to a host (option `url`) chosen by a client, so that a client cannot redirect the saved credentials of the server
       # to a host it controls: at levels `medium` and `high`, a secret of the server can be sent only to a URL of its configuration.
       # A secret is the one of the server when it is read from the configuration (preset, vault), whatever the way it is referenced (e.g. `@preset:<name>.password`),
@@ -188,10 +202,8 @@ module Aspera
       # @param url_source    [Symbol, nil] Source of option `url`
       # @raise [BadArgument] If, at level `medium` or `high`, the secret is the one of the server, and the URL is not one of its configuration
       def check_credential_host(what:, secret:, secret_source:, url:, url_source:)
-        return if level.eql?(:low) || url.nil?
-        # The secret is not the one of the server: the client's own
-        return unless configured?(secret) || OPERATOR_SOURCES.include?(secret_source)
-        return if configured?(url) || OPERATOR_SOURCES.include?(url_source)
+        # The secret is not the one of the server (the client's own), or the URL is one of the configuration
+        return unless client_url?(url, url_source) && operator_value?(secret, secret_source)
         raise BadArgument, "#{what}: a secret of the configuration cannot be sent to a URL that is not in the configuration at security level #{level}: " \
           "use the preset that has both the URL and the secret, or give the secret itself (#{where_to_set})"
       end

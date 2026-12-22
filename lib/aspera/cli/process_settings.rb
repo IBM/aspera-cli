@@ -23,7 +23,7 @@ module Aspera
     # Not restored, on purpose:
     # - values that each `Runner` sets again: `Log` `status_line`, `Rest::Parameters` `progress_bar`, `session_cb` and `spinner_cb`, extended values `@preset:` and `@vault:`
     # - what must stay: secret values declared (`Secret::Hider`), extended values disabled by the server, security level (locked), temporary files created (`TempFileManager`)
-    # - what only level `low` sets (`sdk_folder`, `locations_url`, `plugin.folder`, `pid_file`...): a client can already run any code at this level
+    # - what only level `low` sets (`sdk.folder`, `sdk.locations`, `plugin.folder`, `pid_file`...): a client can already run any code at this level
     #
     # The settings of a bundle are added by its code when it is loaded (`add`).
     # `spec/process_settings_spec.rb` fails for an option with an `on_set` callback that is not classified there: add the setting that it writes here.

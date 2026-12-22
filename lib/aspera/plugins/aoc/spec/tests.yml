@@ -48,7 +48,7 @@ aoc_wizard_org_client:
     - --username=@preset:awa.user_email
     - --private-key=@file:@preset:file.private_key
     - --use-generic-client=no
-    - --interactive=yes
+    - --ui.interactive=yes
 aoc_config_tokens_flush:
   tags:
     - no_doc
@@ -1238,9 +1238,9 @@ aoc_adm_analytics_xfer_org:
     - transfers
     - organization
     - --query=@json:{"status":"completed","direction":"receive","limit":2}
-    - --notify-to=@preset:misc.email_external
+    - --notify.to=@preset:misc.email_external
     - |
-      --notify-template=@ruby:%Q{From: <%=from_name%> <<%=from_email%>>\nTo: <<%=to%>>\nSubject: <%=ev["files_completed"]%> files received\n\n<%=ev.to_yaml%>}
+      --notify.template=@ruby:%Q{From: <%=from_name%> <<%=from_email%>>\nTo: <<%=to%>>\nSubject: <%=ev["files_completed"]%> files received\n\n<%=ev.to_yaml%>}
 aoc_adm_analytics_app_events:
   args:
     - --preset=aoc_admin

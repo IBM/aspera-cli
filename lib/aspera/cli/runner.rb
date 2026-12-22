@@ -240,7 +240,10 @@ module Aspera
             Environment.instance.hidden_silent = BoolValue.true?(Parser.get_from_list(v.to_s, 'ui hidden_silent', BoolValue::ALL))
           when :command
             Environment.instance.browser_command = v.nil? || v.empty? ? nil : v.map(&:to_s)
-          else Aspera.error_unexpected_value(k, type: BadArgument) { 'ui sub-option (mode, web_auth, hidden_silent, command)' }
+          # Same state as deprecated options `interactive` and `ask_options` (`nil`: default `false`)
+          when :interactive then @context.options.ask_missing_mandatory = !v.nil? && BoolValue.true?(v)
+          when :ask_optional then @context.options.ask_missing_optional = !v.nil? && BoolValue.true?(v)
+          else Aspera.error_unexpected_value(k, type: BadArgument) { 'ui sub-option (mode, web_auth, hidden_silent, command, interactive, ask_optional)' }
           end
         end
       end
@@ -586,10 +589,11 @@ module Aspera
           default: Environment.instance.file_illegal_characters,
           on_set: Environment.instance.method(:file_illegal_characters=)
         )
-        @context.options.declare(:log_level, description: 'Log level', allowed: Log::LEVELS, default: Log.instance.level, on_set: Log.instance.method(:level=))
-        @context.options.declare(:log_format, description: 'Log formatter', allowed: [Proc, Logger::Formatter, String], on_set: Log.instance.method(:formatter=))
-        @context.options.declare(:logger, description: 'Logging method', allowed: Log::LOG_TYPES, on_set: Log.instance.method(:logger_type=))
+        # Shorthand of `log.level`, not deprecated (as `format` for `out.format`)
+        @context.options.declare(:log_level, description: 'Log level (also: --log.level)', allowed: Log::LEVELS, default: Log.instance.level, on_set: Log.instance.method(:level=))
         @context.options.declare(:log, description: 'Logging options', on_set: method(:option_log=), schema: Schema::Registry::LOG_OPTIONS)
+        @context.options.declare(:log_format, description: 'Log formatter', allowed: [Proc, Logger::Formatter, String], on_set: Log.instance.method(:formatter=), deprecation: {last: '4.30.0', message: 'use --log.format'})
+        @context.options.declare(:logger, description: 'Logging method', allowed: Log::LOG_TYPES, on_set: Log.instance.method(:logger_type=), deprecation: {last: '4.30.0', message: 'use --log.type'})
         @context.options.declare(:security, description: 'Security restrictions', on_set: Security.instance.method(:options=), schema: Schema::Registry::SECURITY_OPTIONS)
         @context.options.declare(
           :lock, description: 'Prevent dual execution of a command, e.g. in cron',
@@ -599,7 +603,10 @@ module Aspera
         @context.options.declare(:once_only, description: 'Process only new items (some commands)', allowed: Option::Type::BOOLEAN, default: false)
         @context.options.declare(:dry_run, description: 'Do not perform changes, only show what would be done', allowed: Option::Type::BOOLEAN, default: false)
         # Secrets in clear in the logs of the process: not for a client of the MCP server, as logs are for the operator (the value of the server is its default)
-        @context.options.declare(:log_secrets, description: 'Show passwords in logs', allowed: Option::Type::BOOLEAN, default: Secret::Hider.instance.log_secrets, on_set: Secret::Hider.instance.method(:log_secrets=), security: :low)
+        @context.options.declare(
+          :log_secrets, description: 'Show passwords in logs', allowed: Option::Type::BOOLEAN, default: Secret::Hider.instance.log_secrets, on_set: Secret::Hider.instance.method(:log_secrets=), security: :low,
+          deprecation: {last: '4.30.0', message: 'use --log.secrets'}
+        )
         @context.options.declare(
           :temp, description: 'Temporary files',
           allowed: [Hash, String], shorthand: 'folder', schema: Schema::Registry::TEMP_OPTIONS,

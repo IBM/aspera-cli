@@ -18,6 +18,7 @@ require_relative '../../transfer/parameters'
 require_relative '../../transfer/result'
 require_relative '../../transfer/spec'
 require_relative '../../cli/info'
+require_relative '../../cli/mailer'
 require_relative 'async_transfer_store'
 require_relative '../../log'
 require_relative '../../assert'
@@ -154,7 +155,7 @@ module Aspera
           self.class.declare_options(@context.options, target: self)
           @context.options.parse_options!
           @notification_cb = nil
-          if !@context.options.get_option(:notify_to).nil?
+          unless Cli::Mailer.notify_to(@context.options).nil?
             @notification_cb = ->(transfer_spec, global_status) do
               @context.mailer.send_email_template(email_template_default: DEFAULT_TRANSFER_NOTIFY_TEMPLATE, values: {
                 subject: "#{Cli::Info::CMD_NAME} transfer: #{global_status}",

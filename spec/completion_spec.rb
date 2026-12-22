@@ -110,10 +110,10 @@ module Aspera
 
         it 'proposes plugin names before options at root' do
           results = run_words
-          expect(results).to(include('config', 'server', 'node', '--interactive=', '--format=', '--help'))
+          expect(results).to(include('config', 'server', 'node', '--ui=', '--format=', '--help'))
           expect(results).not_to(include('--ssh-keys='))
           plugin_idx = results.index('config')
-          option_idx = results.index('--interactive=')
+          option_idx = results.index('--ui=')
           expect(plugin_idx).to(be < option_idx)
         end
 

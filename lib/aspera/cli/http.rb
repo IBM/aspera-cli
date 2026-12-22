@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'special_values'
+require_relative 'bool_value'
 require_relative '../log'
 require_relative '../assert'
 require_relative '../line_logger'
@@ -66,10 +67,16 @@ module Aspera
       # `on_set` callbacks are methods of the instance given as `target:` to `declare_options`.
       # Disabling or redirecting the validation of a server certificate, or routing through a proxy, lets a client intercept the connections
       # (and the credentials) of the server (man-in-the-middle): these options are available at security level `low` only.
-      option :insecure,           description: 'HTTP/S: Do not validate any certificate',                   allowed: Option::Type::BOOLEAN, default: false, on_set: :insecure=, security: :low
-      option :ignore_certificate, description: 'HTTP/S: Do not validate certificate for these URLs',        allowed: Option::Type::STRING_ARRAY,            on_set: :ignore_cert_host_port=, security: :low
-      option :warn_insecure,      description: 'HTTP/S: Issue a warning if certificate is ignored',         allowed: Option::Type::BOOLEAN, default: true,  on_set: :warn_insecure=
-      option :cert_stores,        description: 'HTTP/S: List of folder with trusted certificates',          allowed: Option::Type::STRING_ARRAY,            on_set: :trusted_cert_locations=, security: :low
+      option :tls,                schema: Schema::Registry::TLS_OPTIONS,                                                                            on_set: :tls=
+      # Deprecated options: same state as the keys of option `tls` (see `#tls=`), with the same security level
+      option :insecure,           description: 'HTTP/S: Do not validate any certificate',                   allowed: Option::Type::BOOLEAN,                 on_set: :insecure=, security: :low,
+        deprecation: {last: '4.30.0', message: 'use --tls.insecure'}
+      option :ignore_certificate, description: 'HTTP/S: Do not validate certificate for these URLs',        allowed: Option::Type::STRING_ARRAY,            on_set: :ignore_cert_host_port=, security: :low,
+        deprecation: {last: '4.30.0', message: 'use --tls.ignore'}
+      option :warn_insecure,      description: 'HTTP/S: Issue a warning if certificate is ignored',         allowed: Option::Type::BOOLEAN,                 on_set: :warn_insecure=,
+        deprecation: {last: '4.30.0', message: 'use --tls.warn'}
+      option :cert_stores,        description: 'HTTP/S: List of folder with trusted certificates',          allowed: Option::Type::STRING_ARRAY,            on_set: :trusted_cert_locations=, security: :low,
+        deprecation: {last: '4.30.0', message: 'use --tls.trusted_certs'}
       option :http,               schema: Schema::Registry::HTTP_OPTIONS, help_depth: 2,                                                            on_set: :http=
       # Deprecated options: same state as option `http` (merged, see `#http=` and `#proxy=`)
       option :http_options,       schema: Schema::Registry::HTTP_OPTIONS, deprecation: {last: '4.30.0', message: 'use --http'},                     on_set: :http=
@@ -135,6 +142,25 @@ module Aspera
             @session_options.delete(k)
           else
             @session_options[k] = v
+          end
+        end
+        nil
+      end
+
+      # Setter for option `tls`: each key sets the state also set by a deprecated option (`insecure`, `ignore_certificate`, `warn_insecure`, `cert_stores`).
+      # A `nil` value sets the default of the key.
+      # @param value [Hash] Merged value of the option, keys of schema `TlsOptions`
+      # @return [nil]
+      # @raise [BadArgument] if a key is unknown, or a value is invalid
+      def tls=(value)
+        Aspera.assert_type(value, Hash, type: BadArgument) { 'Option tls' }
+        value.each do |k, v|
+          case k.to_s
+          when 'insecure' then @insecure = v.nil? ? false : BoolValue.true?(v)
+          when 'ignore' then self.ignore_cert_host_port = Array(v)
+          when 'warn' then @warn_insecure = v.nil? || BoolValue.true?(v)
+          when 'trusted_certs' then self.trusted_cert_locations = Array(v)
+          else Aspera.error_unexpected_value(k, type: BadArgument) { 'Option tls: key (insecure, ignore, warn, trusted_certs)' }
           end
         end
         nil
@@ -214,8 +240,8 @@ module Aspera
         end
       end
 
-      # Should the certificate be ignored for this host/port?
-      # Also logs a warning the first time (if warn_insecure is set).
+      # Should the certificate be ignored for this host/port? (`tls.insecure`, `tls.ignore`)
+      # Also logs a warning the first time (if `tls.warn` is set).
       def ignore_cert?(address, port)
         endpoint    = [address, port].freeze
         ignore_cert = @insecure || @ignore_cert_host_port.any?(endpoint)
@@ -234,10 +260,7 @@ module Aspera
       # Trusted certificate store / paths
       # ------------------------------------------------------------------
 
-      # Add files, folders or the default OS locations to the cert store.
-      # @param path_list [Array<String>] list of file/folder paths to add to the certificate store
-      # @return [nil]
-      # Replace the certificate store with the given locations
+      # Replace the certificate store with the given locations (`tls.trusted_certs`)
       # @param path_list [Array<String>] files or folders, or `DEF` for system default; empty: system default
       def trusted_cert_locations=(path_list)
         Aspera.assert_type(path_list, Array) { 'cert locations' }

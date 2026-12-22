@@ -15,13 +15,31 @@ module Aspera
   module Cli
     # Email service injected into Context as :mailer so that any component
     # (TransferAgent, plugins, ...) can send emails via SMTP and ERB templates.
-    # Provides :smtp, :notify_to, :notify_template options via the Options manager.
+    # Reads options `smtp` and `notify` (and deprecated `notify_to`, `notify_template`) via the Options manager.
     class Mailer
       # Prefix of `oauth.private_key` to read the key from a file (syntax of extended values, only this one in the key)
       FILE_PREFIX = '@file:'
-      private_constant :FILE_PREFIX
+      # Key of option `notify` => deprecated option that it replaces
+      NOTIFY_DEPRECATED = {'to' => :notify_to, 'template' => :notify_template}.freeze
+      private_constant :FILE_PREFIX, :NOTIFY_DEPRECATED
 
-      # @param options     [Parser]  CLI options manager (provides :smtp, :notify_to, :notify_template)
+      class << self
+        # Value of a key of option `notify`, else of the deprecated option that it replaces (if declared).
+        # @param options [Parser] Options, with option `notify` declared
+        # @param key     [String] Key of option `notify`: `to` or `template`
+        # @return [String, nil] Value, `nil` if not set
+        def notify_value(options, key)
+          value = options.get_option(:notify).transform_keys(&:to_s)[key]
+          deprecated = NOTIFY_DEPRECATED.fetch(key)
+          value.nil? && options.option_declared?(deprecated) ? options.get_option(deprecated) : value
+        end
+
+        # @param options [Parser] Options, with option `notify` declared
+        # @return [String, nil] Recipient of notifications (`notify.to`): notifications are sent only when set
+        def notify_to(options) = notify_value(options, 'to')
+      end
+
+      # @param options     [Parser]  CLI options manager (provides :smtp, :notify)
       # @param main_folder [String]   application main folder (unused directly but kept for symmetry)
       def initialize(options, main_folder)
         @options     = options
@@ -64,8 +82,10 @@ module Aspera
       # @param email_template_default [String] default template, can be overridden by option
       # @param values [Hash] values to be used in template, keys with default: to, from_name, from_email
       def send_email_template(email_template_default: nil, values: {})
-        values[:to] ||= options.get_option(:notify_to, mandatory: true)
-        notify_template = options.get_option(:notify_template, mandatory: email_template_default.nil?) || email_template_default
+        values[:to] ||= self.class.notify_to(options)
+        Aspera.assert(!values[:to].nil?, type: BadArgument) { 'Missing mandatory option: notify.to' }
+        notify_template = self.class.notify_value(options, 'template') || email_template_default
+        Aspera.assert(!notify_template.nil?, type: BadArgument) { 'Missing mandatory option: notify.template' }
         mail_conf = email_settings
         values[:from_name] ||= mail_conf[:from_name]
         values[:from_email] ||= mail_conf[:from_email]

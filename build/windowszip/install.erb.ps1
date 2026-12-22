@@ -61,6 +61,6 @@ Write-Host "Installing CLI gems..."
 gem install --no-document --silent --force --local (Join-Path $PSScriptRoot "*.gem")
 
 Write-Host "Installing Aspera SDK..."
-ascli conf ascp install --sdk-url="file:///$($PSScriptRoot -replace '\\','/')/<%=sdk_file%>"
+ascli conf ascp install --sdk.url="file:///$($PSScriptRoot -replace '\\','/')/<%=sdk_file%>"
 
 Write-Host "Success! Aspera CLI is ready." -ForegroundColor Green

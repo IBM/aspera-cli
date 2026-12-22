@@ -54,7 +54,7 @@ module Aspera
           end
 
           it 'place the options of ascp before the option smtp of config' do
-            expect(Cli::Plugins::Config.option_specs.keys.each_cons(6).to_a).to(include(%i[plugin plugin_folder sdk_url locations_url sdk_folder smtp]))
+            expect(Cli::Plugins::Config.option_specs.keys.each_cons(7).to_a).to(include(%i[plugin plugin_folder sdk sdk_url locations_url sdk_folder smtp]))
           end
         end
 

@@ -151,9 +151,15 @@ module Aspera
         end
         Log.dump(:env, @pending_values)
         @command_line = CommandLine.new(argv || [])
-        declare(:interactive, description: 'Use interactive input of missing params', allowed: Option::Type::BOOLEAN, default: false, on_set: method(:ask_missing_mandatory=))
-        declare(:ask_options, description: 'Ask even optional options', allowed: Option::Type::BOOLEAN, default: false, on_set: method(:ask_missing_optional=))
+        # Deprecated options: same state as keys `interactive` and `ask_optional` of option `ui` (declared by the runner), read with `#interactive?`
+        declare(:interactive, description: 'Use interactive input of missing params', allowed: Option::Type::BOOLEAN, default: false, on_set: method(:ask_missing_mandatory=),
+          deprecation: {last: '4.30.0', message: 'use --ui.interactive'})
+        declare(:ask_options, description: 'Ask even optional options', allowed: Option::Type::BOOLEAN, default: false, on_set: method(:ask_missing_optional=),
+          deprecation: {last: '4.30.0', message: 'use --ui.ask_optional'})
       end
+
+      # @return [Boolean] `true` if missing mandatory options and arguments are asked to the user: `ui.interactive` (or deprecated option `interactive`), or within `#with_interactive`
+      def interactive? = @ask_missing_mandatory ? true : false
 
       # Declare an option
       # @param option_symbol [Symbol] option name
@@ -529,7 +535,7 @@ module Aspera
         Log.log.trace1 { "unprocessed options: #{@command_line.pending_options}" }
       end
 
-      # Execute the block with interactive input of missing mandatory options and arguments, as with `--interactive=yes`.
+      # Execute the block with interactive input of missing mandatory options and arguments, as with `--ui.interactive=yes`.
       # The previous state is restored afterwards, so that interactive input does not leak to the rest of the command.
       # @param enabled [Boolean] `false`: execute the block with current state
       # @return [Object] result of the block

@@ -6,6 +6,7 @@
 require_relative '../../schema/registry'
 require_relative '../../cli/plugins/oauth'
 require_relative '../../cli/hints'
+require_relative '../../cli/mailer'
 require_relative '../node/commands'
 require_relative '../ats/commands'
 require_relative '../../cli/special_values'
@@ -1443,7 +1444,7 @@ module Aspera
           end
           events = build_analytics_api.read("#{event_resource_type}/#{event_resource_id}/transfers", filter)['transfers']
           start_date_persistency&.save
-          events.each { |tr_event| context.mailer.send_email_template(values: {ev: tr_event}) } if !options.get_option(:notify_to).nil?
+          events.each { |tr_event| context.mailer.send_email_template(values: {ev: tr_event}) } unless Cli::Mailer.notify_to(options).nil?
           Cli::Result::ObjectList.new(events)
         end
 

@@ -14,6 +14,10 @@ schemas:
   - key: preview_server
     file: schemas/server_options.yaml
     owned: true
+  # Option `skip`
+  - key: preview_skip
+    file: schemas/skip_options.yaml
+    owned: true
   # Web API of `preview server`
   - key: preview_server_api
     file: schemas/server_api.yaml

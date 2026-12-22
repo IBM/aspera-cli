@@ -137,6 +137,8 @@ module Aspera
       PLUGIN_OPTIONS          = "#{OPTIONS}:components.schemas.PluginOptions".freeze
       SMTP_OPTIONS            = "#{OPTIONS}:components.schemas.SmtpOptions".freeze
       HTTP_OPTIONS            = "#{OPTIONS}:components.schemas.HttpOptions".freeze
+      TLS_OPTIONS             = "#{OPTIONS}:components.schemas.TlsOptions".freeze
+      NOTIFY_OPTIONS          = "#{OPTIONS}:components.schemas.NotifyOptions".freeze
       VAULT_OPTIONS           = "#{OPTIONS}:components.schemas.VaultOptions".freeze
       VAULT_SECRET            = "#{OPTIONS}:components.schemas.VaultSecret".freeze
       VAULT_STORE             = "#{OPTIONS}:components.schemas.VaultStore".freeze

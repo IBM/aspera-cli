@@ -479,7 +479,7 @@ The GLIBC of the system must be at least the version in the archive name, see [C
    ```
 
 > [!NOTE]
-> The launcher `ascli` uses the `ascp` located in folder `sdk` of the package, unless environment variable `ASCLI_SDK_FOLDER` is set.
+> The launcher `ascli` uses the `ascp` located in folder `sdk` of the package, unless environment variable `ASCLI_SDK` (option `sdk`) is set.
 > So, `ascli transferd install` is not needed.
 
 The configuration is stored in the [main folder](#main-configuration-and-persistency-folder), like for other installation methods.
@@ -516,7 +516,7 @@ Apart from the prerequisite below, no installation step, no administrator rights
 4. Optionally, activate the [shell completion](#shell-completion) of PowerShell (the folder must be in the `PATH`).
 
 > [!NOTE]
-> The launcher `ascli.cmd` uses the `ascp` located in folder `sdk` of the package, unless environment variable `ASCLI_SDK_FOLDER` is set.
+> The launcher `ascli.cmd` uses the `ascp` located in folder `sdk` of the package, unless environment variable `ASCLI_SDK` (option `sdk`) is set.
 > So, `ascli transferd install` is not needed.
 
 The configuration is stored in the [main folder](#main-configuration-and-persistency-folder), like for other installation methods.
@@ -994,30 +994,32 @@ ascli transferd install
 
 The installation of the transfer binaries follows those steps:
 
-- **Select the SDK package to use**. Check the `sdk_url` option:
+- **Select the SDK package to use**. Check the key `url` of option `sdk`:
   - If the value is **not** the default value (`DEF`), it directly specifies the archive URL to download.
-  - If the value is `DEF`, `ascli` downloads the YAML file from the URLs specified by the `locations_url` option.
+  - If the value is `DEF`, `ascli` downloads the YAML file from the URLs of `sdk.locations`.
     - URLs are tried in order until one succeeds. All but the last are tried with a short timeout and no retry.
       By default: <https://ibm.biz/sdk_location>, then its target on GitHub.
     - This YAML file lists supported architectures (OS, CPU) and Aspera Transfer Daemon versions with their associated package URLs.
     - The SDK version is selected as follows: if an additional **positional parameter** is provided it specifies the version; if the special value `LATEST` is given the latest available version is used; otherwise the version tested with this release of `ascli` is used.
     - The package URL matching the current system architecture is then used.
     - The request for the YAML file includes the version of `ascli` in the HTTP header `Referer`.
-    - The YAML file is not read if the requested version is already installed, or if option `sdk_url` gives the archive.
+    - The YAML file is not read if the requested version is already installed, or if `sdk.url` gives the archive.
 - **Extract the archive**
   - By default, the archive is extracted to `$HOME/.aspera/sdk`.
-  - The destination folder can be changed by setting the `sdk_folder` option.
+  - The destination folder can be changed with `sdk.folder`.
 
-| Option        | Description                                                  |
-|---------------|--------------------------------------------------------------|
-| `sdk_url`     | URL to download the Aspera Transfer Daemon archive.<br/>Default: `DEF` (select from available archives.) |
-| `locations_url` | List of URLs to get download URLs of Aspera Transfer Daemon from IBM official repository, tried in order.<br/>A list given in options replaces the default list.<br/>Default:<br/>- `https://ibm.biz/sdk_location`<br/>- `https://raw.githubusercontent.com/IBM/aspera-cli/refs/heads/main/docs/sdk_location.yaml`|
-| `sdk_folder`  | Folder where the SDK archive is extracted.<br/>Default: `$HOME/.aspera/sdk` |
+| Key of option `sdk` | Description                                                  |
+|---------------------|--------------------------------------------------------------|
+| `url`               | URL to download the Aspera Transfer Daemon archive.<br/>Default: `DEF` (select from available archives.) |
+| `locations`         | List of URLs to get download URLs of Aspera Transfer Daemon from IBM official repository, tried in order.<br/>A list given in options replaces the default list.<br/>Default:<br/>- `https://ibm.biz/sdk_location`<br/>- `https://raw.githubusercontent.com/IBM/aspera-cli/refs/heads/main/docs/sdk_location.yaml`|
+| `folder`            | Folder where the SDK archive is extracted.<br/>Default: `$HOME/.aspera/sdk`<br/>A plain value of option `sdk` is the folder, e.g. `--sdk=/opt/aspera/sdk`. |
+
+Options `sdk_url`, `locations_url` and `sdk_folder` are deprecated: use `sdk.url`, `sdk.locations` and `sdk.folder`.
 
 > [!NOTE]
 > Commands `config transferd ...` and `config ascp install` are deprecated aliases of `transferd ...` and `transferd install`.
 
-Transfer Daemon versions available from `locations_url` can be listed with: `ascli transferd list`
+Transfer Daemon versions available from `sdk.locations` can be listed with: `ascli transferd list`
 
 To install a specific version, for example, 1.1.3:
 
@@ -1037,10 +1039,10 @@ To download it, pipe to `config download`:
 ascli transferd list --select.platform=osx-arm64 --select.version=1.1.3 --fields=url | ascli config download @stdin:
 ```
 
-To install from a local file (air-gapped installation) instead of fetching from the internet, specify the location of the SDK file with option `sdk_url`:
+To install from a local file (air-gapped installation) instead of fetching from the internet, specify the location of the SDK file with option `sdk.url`:
 
 ```shell
-ascli transferd install --sdk-url=file:///macos-arm64-1.1.3-c6c7a2a.zip
+ascli transferd install --sdk.url=file:///macos-arm64-1.1.3-c6c7a2a.zip
 ```
 
 The format is: `file:///<PATH>` (canonical form) or `file:<PATH>` (short form), where `<PATH>` can be either a relative path (not starting with `/`), or an absolute path (starting with `/`).
@@ -1097,10 +1099,10 @@ For an air-gapped installation, two alternatives are available:
       ascli transferd list --select.platform=<PLATFORM> --select.version=<VERSION> --fields=url | ascli config download @stdin:
       ```
 
-      On the air-gapped system, install from the downloaded file using option `--sdk-url`:
+      On the air-gapped system, install from the downloaded file using option `--sdk.url`:
 
       ```shell
-      ascli transferd install --sdk-url=file:///<SDK_ARCHIVE_PATH>
+      ascli transferd install --sdk.url=file:///<SDK_ARCHIVE_PATH>
       ```
 
 2. Retrieve the [single file executable](#single-file-executable) from the release, if available, and the SDK (not included) as described above.
@@ -1144,7 +1146,7 @@ The following procedure applies when using RVM for the Ruby installation:
    cd $HOME
    tar zxvf rvm-ascli.tgz
    source ~/.rvm/scripts/rvm
-   ascli transferd install --sdk-url=file:///<SDK_ARCHIVE_PATH>
+   ascli transferd install --sdk.url=file:///<SDK_ARCHIVE_PATH>
    ```
 
 6. Add the following line to the shell environment file (`.profile`):
@@ -1192,7 +1194,7 @@ On the target system:
 4. Install the Aspera Transfer Daemon SDK:
 
    ```shell
-   ascli transferd install --sdk-url=file:///<SDK_ARCHIVE_PATH>
+   ascli transferd install --sdk.url=file:///<SDK_ARCHIVE_PATH>
    ```
 
 ### Container
@@ -1461,15 +1463,17 @@ dnf install -y ca-certificates
 update-ca-trust extract
 ```
 
-The SSL CA certificate bundle can be specified using the `cert_stores` option, which accepts a list of files or directories.
+The SSL CA certificate bundle can be specified using the key `trusted_certs` of option `tls`, which accepts a list of files or folders.
 By default, Ruby's system certificate store is used.
+Option `cert_stores` is deprecated: use `tls.trusted_certs`.
 
-When `cert_stores` is provided:
+When `tls.trusted_certs` is provided:
 
 - It overrides the default locations, which can still be included explicitly using the special value `DEF`.
-- The option accepts either a `String` (single path) or an `Array` (multiple paths).
-- Each use of the option appends to the list of search paths incrementally.
-- If a directory is specified, all files within that directory are automatically included.
+- The value is either a `String` (single path) or an `Array` (multiple paths).
+- A file contains one or several certificates (PEM).
+- For REST calls, a folder is looked up by OpenSSL: certificates are found by the hash of their subject (as created by `openssl rehash`).
+  For `ascp` (WSS), the files of the folder with extension `.crt`, `.cer`, `.pem` or `.der` are used.
 
 > [!NOTE]
 > JRuby uses its own implementation and CA bundles.
@@ -1477,7 +1481,7 @@ When `cert_stores` is provided:
 For example, on Linux, to force the use of the system's certificate store:
 
 ```shell
---cert-stores=$(openssl version -d|cut -f2 -d'"')/cert.pem
+--tls.trusted_certs=$(openssl version -d|cut -f2 -d'"')/cert.pem
 ```
 
 `ascp` also needs to validate certificates when using **WSS** for transfer TCP part (instead of **SSH**).
@@ -1491,7 +1495,7 @@ ascli config ascp info --fields=openssldir
 
 For example, on macOS: `/Library/Aspera/ssl`.
 Then trusted certificates are taken from `[OPENSSLDIR]/cert.pem` and files in `[OPENSSLDIR]/certs`.
-`ascli` overrides the default hard-coded location used by `ascp` for WSS and uses the same locations as specified in `cert_stores` (using the `-i` option of `ascp`).
+`ascli` overrides the default hard-coded location used by `ascp` for WSS and uses the same locations as specified in `tls.trusted_certs` (using the `-i` option of `ascp`).
 
 To update trusted root certificates for `ascli`, update the system's root certificate store (see the locations displayed above).
 
@@ -1507,12 +1511,12 @@ To download that certificate store:
 ascli config echo @uri:https://curl.se/ca/cacert.pem --format=text --out.file=/tmp/cacert.pem
 ```
 
-Then, use this store by setting the option `cert_stores` (or env var `SSL_CERT_FILE`).
+Then, use this store by setting `tls.trusted_certs` (or env var `SSL_CERT_FILE`).
 
 To trust a specific certificate (for example, self-signed), **provided that the `CN` is correct**, save the certificate chain to a file:
 
 ```shell
-ascli config remote_certificate chain https://localhost:9092 --insecure=yes --out.file=<SERVER_PRESET_NAME>.pem
+ascli config remote_certificate chain https://localhost:9092 --tls.insecure=yes --out.file=<SERVER_PRESET_NAME>.pem
 ```
 
 > [!NOTE]
@@ -1521,7 +1525,7 @@ ascli config remote_certificate chain https://localhost:9092 --insecure=yes --ou
 Then, use this file as certificate store (for example, here, Node API):
 
 ```shell
-ascli config echo @uri:https://localhost:9092/ping --cert-stores=<SERVER_PRESET_NAME>.pem
+ascli config echo @uri:https://localhost:9092/ping --tls.trusted_certs=<SERVER_PRESET_NAME>.pem
 ```
 
 ## Command Line Interface
@@ -1903,10 +1907,10 @@ By default, `ascli` raises an error for missing mandatory options or **Command P
 
 The behavior can be controlled with:
 
-- `--interactive=<yes|no>` (default=no)
+- `--ui.interactive=<yes|no>` (default=no)
   - `yes`: Missing mandatory parameters/arguments are asked to the user.
   - `no`: Missing mandatory parameters/arguments raise an error message.
-- `--ask-options=<yes|no>` (default=no)
+- `--ui.ask_optional=<yes|no>` (default=no)
   - `yes`: Optional parameters/arguments are asked to the user.
 
 #### Hidden Input
@@ -2203,7 +2207,7 @@ Some commands provide their own filters:
 - `find` of plugin `node` (gen4) and `aoc files find`: recursive search of files on the client side, with a glob or a Ruby lambda (see [Operation `find`](#operation-find-on-gen4access-key)).
 - `faspex5 packages list`: a Ruby lambda as last argument (see [Faspex 5: List packages](#faspex-5-list-packages)).
 - `console transfer`: query parameter `filter` (see [Transfer filter](#transfer-filter)).
-- `preview`: options `--filter` and `--skip-folders` (see [Candidate detection](#candidate-detection-for-creation-or-update-or-deletion)).
+- `preview`: options `--filter` and `--skip.folders` (see [Candidate detection](#candidate-detection-for-creation-or-update-or-deletion)).
 
 #### Option: `--out.format`
 
@@ -2491,7 +2495,7 @@ Behavior:
 
 For safety, option `poll` is refused, before anything is executed, on a command that is not marked read-only: a command that creates, modifies, deletes, sends, starts or cancels something, e.g. `faspex5 packages send`.
 Commands named `list`, `show`, `status`, `info`, `health`, `ls`, `browse` and `find` are read-only (except `preview show`, which generates a preview file), and some others, e.g. `orchestrator workflows workorders`, `server du`, `node ssync state`.
-It is also refused with options `once_only` (state saved at each run) and `notify_to` (email sent at each run), with format `nagios`, and in [MCP server](#plugin-mcp-model-context-protocol-server) mode (the client calls the tool again instead).
+It is also refused with options `once_only` (state saved at each run) and `notify.to` (email sent at each run), with format `nagios`, and in [MCP server](#plugin-mcp-model-context-protocol-server) mode (the client calls the tool again instead).
 
 ### Exit status
 
@@ -3007,7 +3011,9 @@ The same URL as the one of the preset, given on the command line, is accepted, a
 The same applies to the keys of an option that is a `Hash` with a secret (a key whose name denotes a secret, for example `password`, `api_key`, at any depth) and the host that receives it: key `url`, for example the parameters of agent `node` of option `transfer` (`--transfer=@preset:<PRESET_NAME> --transfer.url=...` is refused), and the endpoint of `transferd` commands, made of options `url` and `api_key` and of the keys of option `transfer`.
 For option `smtp`, the host is key `server` (`--preset=<PRESET_NAME> --smtp.server=...` is refused when the preset has the password), and, for the secrets of key `oauth`, also its key `base_url`.
 For option `service_credentials` of `cos`, the hosts are its key `endpoints` (the token goes to the storage endpoint found there) and option `identity` (it receives `apikey`).
-For option `ssh_options` of plugin `server`, the host is option `url`.
+For option `ssh` of plugin `server` (and deprecated `ssh_options`), the host is option `url`.
+Its keys that are not in its schema (for example `proxy`, `config`, `verify_host_key`) and `use_agent` are available at level `low` only, and option `ssh_keys` is a path read like `@file:` (a key path of the configuration is used only with a `url` of the configuration).
+With a `url` that is not in the configuration, the implicit SSH credentials of the operator are not used: default keys (`~/.ssh/id_*`), `~/.ssh/config`, `ssh-agent`, and keys of `ssh_options` (`keys`, `key_data`): only the keys of option `ssh_keys`.
 And the credentials of the transfer spec of a command (`remote_password`, `token`, `ssh_private_key`, `ssh_private_key_passphrase`), for example the password of a `server` preset or a token of the application, are not sent to another `remote_host` given in option `ts`, unless that host is in the configuration (for example, option `ts` in a preset), or the credentials are given in `ts` with it.
 In the same way, the transfer agent at the `url` of option `transfer` (`node`, `httpgw`, `transferd` with an address other than `:0`, where a daemon may already listen) receives the final transfer spec: the transfer is refused when that `url` is not in the configuration and the transfer spec has a secret that the client does not give in option `ts`: the credentials above, and `content_protection_password`, `password` (node), `http_fallback_proxy.password` (for example, option `ts` in a preset).
 An agent without `url` (for example, the HTTP Gateway of the application, the default `node` preset) and an agent chosen by the command (for example, the node of a transfer between nodes of Aspera on Cloud) are not checked.
@@ -3022,12 +3028,12 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 
 | Feature | Why |
 |---|---|
-| Option `notify_template` | ERB template: Ruby code |
+| Option `notify`, key `template` (and deprecated option `notify_template`) | ERB template: Ruby code |
 | Option `http`, key `proxy.pac` (and deprecated option `fpac`) | Proxy auto configuration: JavaScript code |
 | Option `ui`, key `command` | Command executed to open a URL |
-| Options `sdk_url` and `locations_url` | The SDK, including `ascp`, is downloaded from this location, then executed |
+| Option `sdk`, keys `url`, `locations` and `folder` (and deprecated options `sdk_url`, `locations_url`, `sdk_folder`) | The SDK, including `ascp`, is downloaded from this location, then executed, or executed from this folder |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
-| Option `log`, key `secrets` (and `log_secrets`) | Secrets in clear in the logs of the process, that are the ones of the operator (for example, the logs of the MCP server) |
+| Option `log`, key `secrets` (and deprecated option `log_secrets`) | Secrets in clear in the logs of the process, that are the ones of the operator (for example, the logs of the MCP server) |
 | Option `home` | Configuration folder: its presets, and its folder `plugins` (Ruby code) are used |
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
 | Commands that change the configuration: `config preset set`, `delete`, `unset`, `initialize`, `update`, `ask`, `secure`, `config wizard`, `config initdemo`, `config vault create`, `delete`, `import`, `password` | The presets and the vault are the ones of the operator: changed by a client, a secret of the server could be sent to a host of the client |
@@ -3042,12 +3048,13 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway`, `preview server` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
-| Options `insecure`, `ignore_certificate`, `cert_stores`, and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
+| Option `tls`, keys `insecure`, `ignore`, `trusted_certs` (and deprecated options `insecure`, `ignore_certificate`, `cert_stores`), and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
+| Key `use_agent` of option `ssh` of plugin `server` (and deprecated `ssh_options`), and its keys not in its schema (options of `Net::SSH`, e.g. `proxy`, `config`, `verify_host_key`) | Use the credentials of the operator (`ssh-agent`, `~/.ssh/config`), run a local program (`proxy`), redirect the connection or disable the verification of the host key |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 
 At other levels, an option is refused when the client sets it (command line, or preset given as a `Hash`, for example `--preset=@json:...`), and a command is not listed by `config commands`.
 Values from the environment of the process (for example `ASCLI_HOME`) are not restricted: they are set by the one who starts the process, not by a client.
-Neither are the values of a preset read from the configuration (a default preset, or `--preset=<PRESET_NAME>`), as the configuration is read-only at these levels: for example, option `ignore_certificate` in the default preset of the server.
+Neither are the values of a preset read from the configuration (a default preset, or `--preset=<PRESET_NAME>`), as the configuration is read-only at these levels: for example, key `ignore` of option `tls` in the default preset of the server.
 Extended values in a preset are restricted as on the command line (for example `@ruby:`).
 A sub-option of an option is restricted in the same way: it is marked `x-security: low` in the schema of the option (for example, `file` of option `out`), and refused when given, by dot notation (`--out.file=...`) or in a `Hash`.
 
@@ -3174,7 +3181,8 @@ default:
   config: cli_default
   server: demo_server
 cli_default:
-  interactive: no
+  ui:
+    interactive: no
 demo_server:
   url: ssh://demo.asperasoft.com:33001
   username: asperaweb
@@ -3343,7 +3351,7 @@ When a plugin is invoked, the preset associated with the name of the plugin is l
 
 > [!NOTE]
 > The special plugin name `config` in the `default` preset points to a preset containing **global default options**
-> (such as `--log-level`, `--vault`, `--interactive`), loaded before any plugin is invoked.
+> (such as `--log-level`, `--vault`, `--ui.interactive`), loaded before any plugin is invoked.
 > To set global default options, use the `GLOBAL` keyword (see [Plugin: `config`](#plugin-config-configuration)).
 > Option `-N` skips it too.
 > To skip only the preset of the plugin, load the global one by its name: `-N -P@preset:default.config`.
@@ -3411,7 +3419,7 @@ Plugin `config` provides general commands for `ascli`:
 - `ascp`
 - `transferd` (deprecated, use plugin [`transferd`](#plugin-transferd-transfer-daemon))
 
-The default preset for `config` is read for any plugin invocation: this allows setting global options, such as `--log-level` or `--interactive`.
+The default preset for `config` is read for any plugin invocation: this allows setting global options, such as `--log-level` or `--ui.interactive`.
 When `ascli` starts, it looks for the `default` Option Preset and checks the value for `config`.
 If set, it loads the options independently of the plugin used.
 
@@ -3461,14 +3469,14 @@ agents parameters node
 agents show connect
 agents show direct
 ascp errors
-ascp info --sdk-folder=sdk_test_dir
+ascp info --sdk.folder=sdk_test_dir
 ascp products list
 ascp schema --format=jsonpp
 ascp show
 ascp spec
 check_update
 coffee
-coffee --log-level=trace2 --log-format=caller
+coffee --log-level=trace2 --log.format=caller
 coffee --ui=text
 coffee --ui=text --out.img.text=true
 coffee --ui=text --out.img=@json:'{"text":true,"double":false}'
@@ -3507,16 +3515,16 @@ echo @uri:/etc/hosts
 echo @uri:file:/etc/hosts
 echo @uri:http://ifconfig.me
 echo @uri:https://ifconfig.me
-echo @uri:https://ifconfig.me/ip --cert-stores=@ruby:[OpenSSL::X509::DEFAULT_CERT_DIR,OpenSSL::X509::DEFAULT_CERT_FILE] --http.ssl_options=@list:,CIPHER_SERVER_PREFERENCE,-NETSCAPE_CA_DN_BUG --insecure=yes
+echo @uri:https://ifconfig.me/ip --tls.trusted_certs=@ruby:[OpenSSL::X509::DEFAULT_CERT_DIR,OpenSSL::X509::DEFAULT_CERT_FILE] --http.ssl_options=@list:,CIPHER_SERVER_PREFERENCE,-NETSCAPE_CA_DN_BUG --tls.insecure=yes
 echo @vault:my_preset.password
 echo @zlib:@stdin:
 echo hello
-email_test --notify-to=my_email_external
+email_test --notify.to=my_email_external
 file
-file --log-level=debug --log-format=@ruby:'->(s, d, p, m){"#{d.strftime("%Y-%m-%d %H:%M:%S")} - #{p} - #{s} - #{m}\n"}'
-file --log-level=debug --log-format=default
-file --log-level=debug --log-format=standard
-file --log-level=debug --logger=syslog
+file --log-level=debug --log.format=@ruby:'->(s, d, p, m){"#{d.strftime("%Y-%m-%d %H:%M:%S")} - #{p} - #{s} - #{m}\n"}'
+file --log-level=debug --log.format=default
+file --log-level=debug --log.format=standard
+file --log-level=debug --log.type=syslog
 folder
 gem name
 gem path
@@ -3537,7 +3545,7 @@ preset list
 preset overview
 preset set @: conf_name.p4=v4 conf_name_other.p1=v1
 preset set @: conf_name_other=@none:
-preset set GLOBAL sdk_folder 'product:IBM Aspera Connect'
+preset set GLOBAL sdk.folder 'product:IBM Aspera Connect'
 preset set GLOBAL vault @: default=local stores.local.type=file stores.local.file=/secure/vault_file
 preset set GLOBAL vault_password <PASSWORD>
 preset set GLOBAL version_check_days 0
@@ -3574,7 +3582,7 @@ wizard @: url=https://server1.example.com/path plugin=server override=yes --user
 wizard @: url=https://shares.example.com/path plugin=shares override=yes --username=test --password=<PASSWORD>
 wizard @: url=https://tst.example.com/path plugin=faspio override=yes --username=my_username --password=<PASSWORD>
 wizard @: url=https://tst.example.com/path plugin=httpgw override=yes
-wizard @: url=my_org plugin=aoc override=yes --username=my_user_email --private-key=@file:<PRIVATE_KEY_FILE> --use-generic-client=no --interactive=yes
+wizard @: url=my_org plugin=aoc override=yes --username=my_user_email --private-key=@file:<PRIVATE_KEY_FILE> --use-generic-client=no --ui.interactive=yes
 wizard @: url=my_org plugin=aoc override=yes --username=my_user_email --private-key=@file:<PRIVATE_KEY_FILE> --use-generic-client=yes
 wizard @: url=my_org plugin=aoc preset=my_aoc_preset override=yes --username=my_user_email --private-key=@file:<PRIVATE_KEY_FILE>
 ```
@@ -3604,7 +3612,7 @@ For example, `--xxx-yyy` on command line gives `xxx_yyy` in configuration file.
 The main plugin name is `config`, so it is possible to define a default [Option Preset](#option-preset) for the main plugin with:
 
 ```shell
-ascli config preset set cli_default interactive no
+ascli config preset set cli_default ui.interactive no
 ```
 
 ```shell
@@ -3614,7 +3622,7 @@ ascli config preset set default config cli_default
 An [Option Preset](#option-preset) value can be removed with `@none:`:
 
 ```shell
-ascli config preset set cli_default interactive @none:
+ascli config preset set cli_default ui.interactive @none:
 ```
 
 Example: Define options using command line:
@@ -3825,13 +3833,13 @@ For security reasons, those secrets shall not be exposed in clear, either:
 Instead, they shall be hidden (logs, output) or encrypted (configuration).
 
 Terminal output (command result) secret removal is controlled by option `--out.secrets` (default: `no`).
-Log secret removal is controlled by option `log_secrets` (default: `no`).
+Log secret removal is controlled by option `log.secrets` (default: `no`).
 Secrets are identified by the name of their field (for example, `password`, `token`), and by their value: values of secret options and of presets, of [Extended Values](#extended-value-syntax) `@secret:` and `@vault:`, tokens obtained or generated, and secrets of transfer specs are hidden wherever they appear, also in field names.
 In logs, they are also hidden in the bodies of HTTP requests and responses (JSON, form, URL query), and so are the values of cookies at level `trace2`.
 A value of a URL query that is a structure in base64 JSON containing a secret, such as the context of a Faspex 5 public link, is hidden in logs, and in command output when it is given in an option.
 In presets, a secret made of digits only (for example, a password not quoted in the YAML file) is converted to a string, so that it is identified as a secret.
 A value shorter than 8 characters is hidden only when it is the whole value, not inside a text, except in responses of `mcp server`, where it is also hidden as a word (not next to a letter or digit).
-Mandatory command line options can be requested interactively (for example, password) using option `interactive`.
+Mandatory command line options can be requested interactively (for example, password) using option `ui.interactive`.
 It is possible to use [Extended Value](#extended-value-syntax) `@secret:[name]` to ask for a secret interactively.
 If option `ui` is `graphical` (see [Graphical Interactions](#graphical-interactions-browser-and-text-editor)), the secret is entered on a web page opened in the browser, served by a local web server on `127.0.0.1`, else on terminal.
 In MCP server mode, the secret is entered on a web page, see [Secrets entered in a web page](#secrets-entered-in-a-web-page).
@@ -4421,8 +4429,10 @@ The composite option `ui` (use `--ui=help` to display this schema) selects the m
 
 | Field | Type | Description |
 | ------------- | ------------- | -------------------------------------------------------------------------------- |
+| `ask_optional` | `Bool` | With `interactive`: also ask for optional options that are not set.<br/>Default: `false`. |
 | `command` | `Array[String]` | Command that opens a URL, instead of the system default. First item is the executable (full path, or name of an executable found in `PATH`), then its arguments. The URL is added as last argument. When set, it is used to open URLs, whatever the `mode`. |
 | `hidden_silent` | `Bool` | Secrets typed or pasted on a terminal are read without any feedback (no echo, no mark), as `getpass`. By default, a mark shows whether something was typed or pasted, without revealing the length.<br/>Default: `false`. |
+| `interactive` | `Bool` | Ask the user for missing mandatory options and arguments (e.g. a password), instead of failing.<br/>Default: `false`. |
 | `mode` | `Enum[String]` | - `auto`: `browser` on Windows and macOS, or if env var `DISPLAY` is set, else `terminal`.<br/>- `terminal`: URLs to open are displayed on terminal, and secrets are entered on terminal.<br/>- `browser`: a browser opens URLs, and secrets are entered on a web page.<br/>`text` is an alias for `terminal`, and `graphical` is an alias for `browser`.<br/>Files to edit are always opened with a text editor, whatever the `mode`.<br/>Allowed values: `auto`, `terminal`, `browser`, `text`, `graphical`.<br/>Default: `auto`. |
 | `web_auth` | `Enum[String]` | How the result of a web login (`--auth=web`, SSO) is received.<br/>- `port`: `ascli` listens on the loopback port of `redirect_uri`, the browser is redirected to it.<br/>- `paste`: no port is opened. After login, the browser shows a connection error on `redirect_uri`: copy the full URL from the address bar of the browser and paste it in the terminal. Use it when the browser cannot reach the host that runs `ascli` and a SSH tunnel is not possible. For `shares`, Shares displays a code (a long text of letters, digits, `-` and `_`) instead: paste it in the terminal.<br/>Allowed values: `port`, `paste`.<br/>Default: `port`. |
 
@@ -4614,9 +4624,10 @@ The composite option `log` groups all logging parameters (use `--log=help` to di
 | `type` | `Enum[String]` | Log output destination.<br/>Allowed values: `stderr`, `stdout`, `syslog`.<br/>Default: `stderr`. |
 
 > [!TIP]
-> Individual options `log_level`, `log_format`, `logger`, and `log_secrets` are also available as aliases for `log.level`, `log.format`, `log.type`, and `log.secrets` respectively.
+> Option `log_level` is a shorthand for `log.level`.
+> Options `log_format`, `logger`, and `log_secrets` are deprecated: use `log.format`, `log.type`, and `log.secrets`.
 
-#### `log_level` and `log_secrets`
+#### `log.level` and `log.secrets`
 
 To increase debug level, use option `log_level` (for example, using command line `--log-level=xx`, env var `ASCLI_LOG_LEVEL`, or an [Option Preset](#option-preset)).
 
@@ -4624,12 +4635,12 @@ To increase debug level, use option `log_level` (for example, using command line
 > When using the `direct` agent (`ascp`), additional transfer logs from `ascp` can be activated using `ascp` options and `ascp_args`, see [`direct`](#agent-direct).
 
 By default, passwords and secrets are redacted from logs.
-Set option `log_secrets` to `yes` to include secrets in logs.
+Set `log.secrets` to `yes` to include secrets in logs.
 This is available at [Security Level](#security-level) `low` only: the logs are the ones of the operator, for example those of `mcp server`.
 
-#### `log_format`
+#### `log.format`
 
-Option `log_format` (alias for `log.format`) supports a few pre-defined formatters or a custom one using `@ruby:`.
+Key `format` of option `log` supports a few pre-defined formatters or a custom one using `@ruby:`.
 A custom formatter is a lambda that takes 4 arguments; see [Ruby Formatter](https://github.com/ruby/logger/blob/master/lib/logger/formatter.rb): `severity`, `time`, `progname`, `msg`.
 The default formatter is:
 
@@ -4642,19 +4653,13 @@ The default formatter is:
 - Display debugging log on `stdout`:
 
 ```shell
-ascli config preset overview --log-level=debug --logger=stdout
-```
-
-Or equivalently using dot-path notation:
-
-```shell
 ascli config preset overview --log.level=debug --log.type=stdout
 ```
 
 - Log errors to `syslog`:
 
 ```shell
-ascli config preset overview --log-level=error --logger=syslog
+ascli config preset overview --log-level=error --log.type=syslog
 ```
 
 Or using the composite option in a preset:
@@ -4679,8 +4684,19 @@ It will display the exact content of HTTP requests and responses.
 
 ### HTTP socket parameters
 
-To ignore SSL certificate for **any** address/port, use option: `insecure`, that is, `--insecure=yes`.
-To ignore SSL certificate for a list of specific address/port, use option `ignore_certificate`, set to a URL or an `Array` of URLs for which the certificate is ignored (only the address and port are matched), for example, `--ignore-certificate=https://127.0.0.1:9092` or `--ignore-certificate=@list:,https://127.0.0.1:9092,https://127.0.0.1:9093`
+The validation of the certificates of servers is controlled by option `tls` (use `--tls=help` to display this schema):
+
+| Field | Type | Description |
+| ------------- | ------------- | -------------------------------------------------------------------------------- |
+| `ignore` | `Array, String` | URLs whose certificate is not validated, e.g. `https://<ADDRESS>:<PORT>`: only the address and the port are used. A single URL can be given as a string. |
+| `insecure` | `Bool` | Do not validate any certificate. Do not use in production.<br/>Default: `false`. |
+| `trusted_certs` | `Array, String` | Trusted certificates, instead of the default store of the system. Each item is a file (PEM, one or several certificates), a folder, or `DEF` for the default locations of the system (OpenSSL, or env vars `SSL_CERT_FILE` and `SSL_CERT_DIR`). For REST calls, a folder is looked up by OpenSSL: certificates are found by the hash of their subject (`openssl rehash`). For `ascp` (WSS), the files of a folder with extension `.crt`, `.cer`, `.pem` or `.der` are given. A single location can be given as a string. Not set or empty: default locations of the system. Given to agent `direct` as its parameter `trusted_certs`, unless set in option `transfer`. |
+| `warn` | `Bool` | Warn when a certificate is not validated (once for each address and port).<br/>Default: `true`. |
+
+Options `insecure`, `ignore_certificate`, `warn_insecure` and `cert_stores` are deprecated: use `tls.insecure`, `tls.ignore`, `tls.warn` and `tls.trusted_certs`.
+
+To ignore SSL certificate for **any** address/port, use `--tls.insecure=yes`.
+To ignore SSL certificate for a list of specific address/port, set `tls.ignore` to a URL or an `Array` of URLs for which the certificate is ignored (only the address and port are matched), for example, `--tls.ignore=https://127.0.0.1:9092` or `--tls.ignore=@list:,https://127.0.0.1:9092,https://127.0.0.1:9093`
 
 > [!NOTE]
 > Ignoring certificate also applies to `ascp` WSS.
@@ -4688,7 +4704,7 @@ To ignore SSL certificate for a list of specific address/port, use option `ignor
 Ignoring a certificate is **not recommended**.
 It is preferable to add the certificate to the trusted store.
 When certificate validation is skipped, a warning is displayed.
-To disable this warning, set the option `warn_insecure` to `no`.
+To disable this warning, set `tls.warn` to `no`.
 
 HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` (deprecated: `http_options`):
 
@@ -4880,10 +4896,10 @@ It provides the following commands for `ascp` sub-command:
 
 #### Selection of `ascp` location for [`direct`](#agent-direct) agent
 
-Option: `sdk_folder` is used to specify the location of `ascp`.
+Key `folder` of option `sdk` specifies the location of `ascp`.
 By default, `ascli` uses `ascp` from the Transfer SDK installed in its configuration folder (see `transferd install`).
 
-To override and use an alternate `ascp` path, use option `sdk_folder` (`--sdk-folder=`).
+To override and use an alternate `ascp` path, use `--sdk.folder=` (or `--sdk=`, a plain value is the folder).
 
 For a permanent change, set a global default.
 For example, `<INSTALL_DIR>` could be `~/my_install_dir` on Linux, or `C:\Users\admin\.aspera\ascli\sdk` on Windows.
@@ -4891,17 +4907,17 @@ For example, `<INSTALL_DIR>` could be `~/my_install_dir` on Linux, or `C:\Users\
 Using a POSIX shell:
 
 ```shell
-ascli config preset set GLOBAL sdk_folder <INSTALL_DIR>
+ascli config preset set GLOBAL sdk.folder <INSTALL_DIR>
 ```
 
 ```text
-INFO Updated: global_common_defaults: sdk_folder <- <INSTALL_DIR>
+INFO Updated: global_common_defaults: sdk.folder <- <INSTALL_DIR>
 INFO Saving config file: /home/john/.aspera/ascli/config.yaml
 ```
 
 If the path has spaces, read section: [Shell and Command line parsing](#command-line-parsing-special-characters).
 
-A special value `product:<PRODUCT_NAME>` can be used for option `sdk_folder`.
+A special value `product:<PRODUCT_NAME>` can be used for `sdk.folder`.
 It specifies to use `ascp` from the given product name.
 A special value for product name is `FIRST`, which means: use the first product found in the internal list.
 In that case, other files (SSH keys, `aspera.conf`, `transferd`) are still taken from the default SDK folder.
@@ -4926,12 +4942,12 @@ ascli config ascp products list
 To permanently use the `ascp` of a product:
 
 ```shell
-ascli config preset set GLOBAL sdk_folder 'product:IBM Aspera Connect'
+ascli config preset set GLOBAL sdk.folder 'product:IBM Aspera Connect'
 ```
 
 ```text
 INFO Updated: default: config <- global_common_defaults
-INFO Updated: global_common_defaults: sdk_folder <- product:IBM Aspera Connect
+INFO Updated: global_common_defaults: sdk.folder <- product:IBM Aspera Connect
 INFO Saving config file: /home/john/.aspera/ascli/config.yaml
 ```
 
@@ -5772,7 +5788,7 @@ Requirements:
 Example:
 
 ```shell
-sudo ascli transferd service install --sdk-folder=/opt/aspera/transferd/current @json:'{"config":{"port":55002,"authentication":{"enabled":true}}}'
+sudo ascli transferd service install --sdk.folder=/opt/aspera/transferd/current @json:'{"config":{"port":55002,"authentication":{"enabled":true}}}'
 ```
 
 ```shell
@@ -5789,7 +5805,7 @@ sudo ascli transferd service uninstall @json:'{"service":{"purge":true}}'
 
 ##### Versions side by side and rollback
 
-If the SDK folder (option `sdk_folder`) is named `current`, e.g. `--sdk-folder=/opt/aspera/transferd/current`, then `ascli` uses the layout `<prefix>/<version>` with a link `current` that points to the version in use:
+If the SDK folder (`sdk.folder`) is named `current`, e.g. `--sdk.folder=/opt/aspera/transferd/current`, then `ascli` uses the layout `<prefix>/<version>` with a link `current` that points to the version in use:
 
 ```text
 /opt/aspera/transferd/1.1.9
@@ -6015,7 +6031,7 @@ A parameter that only one agent reads, and that the user sets, is a parameter of
 | `use_system_ssh` | `Bool` | Use an external `ssh` program instead of the built-in `libssh2` implementation to establish the connection to the remote host. The desired `ssh` program must be in the environment's `PATH`.<br/>To enable debugging of the `ssh` process, supply `-DD` and `--ssh-arg=-vv` arguments to `ascp`.<br/>(A, T)<br/>(`-SSH`) |
 | `write_block_size` | `Integer` | Size, in bytes, of the blocks written to the destination files.<br/>(A, C, N, T)<br/>(sent as `write_size` to C)<br/>(`-G {integer}`) |
 | `write_threads` | `Integer` | Number of threads that write the destination files (`use_ascp4` only).<br/>(A, N)<br/>(special:`--write-threads={integer}`) |
-| `wss_cert_auth_path` | `String` | Path of the file of the certificate authority (PEM) that verifies the certificate of the Web Socket service. Agent `direct`: by default, the certificate stores of option `cert_stores`.<br/>(A, N, T)<br/>(special:`-i {string}`) |
+| `wss_cert_auth_path` | `String` | Path of the file of the certificate authority (PEM) that verifies the certificate of the Web Socket service. Agent `direct`: by default, the trusted certificates of option `tls` (`trusted_certs`).<br/>(A, N, T)<br/>(special:`-i {string}`) |
 | `wss_enabled` | `Bool` | Server has Web Socket service enabled. `transferd` accepts it, but does not connect with Web Socket.<br/>(A, C, N)<br/>(special:`--ws-connect`) |
 | `wss_port` | `Integer` | TCP port used for Web Socket service feed.<br/>(A, C, N) |
 | `xfer_max_retries` | `Integer` | Maximum number of retries, for node API initiated transfers. Shall not exceed `aspera.conf` parameter `transfer_manager_max_retries` (default 3).<br/>(N) |
@@ -6357,7 +6373,7 @@ Define a name for the job, for example: `ascli_job` as `<NAME>` below.
 
     [Service]
     Type=oneshot
-    ExecStart=/home/xfer/bin/ascli_tool preview scan --logger=syslog --out.level=error
+    ExecStart=/home/xfer/bin/ascli_tool preview scan --log.type=syslog --out.level=error
     User=xfer
     Group=xfer
     ```
@@ -6410,8 +6426,8 @@ Example of `crontab` for user `xfer`.
 
 ```shell
 crontab<<EOF
-0    * * * *  /home/xfer/bin/ascli_tool preview scan --logger=syslog --out.level=error
-2-59 * * * *  /home/xfer/bin/ascli_tool preview trevents --logger=syslog --out.level=error
+0    * * * *  /home/xfer/bin/ascli_tool preview scan --log.type=syslog --out.level=error
+2-59 * * * *  /home/xfer/bin/ascli_tool preview trevents --log.type=syslog --out.level=error
 EOF
 ```
 
@@ -6991,8 +7007,6 @@ EXIT STATUS
         130  Interrupted by user (Ctrl-C)
 
 OPTIONS: global
-    --interactive=yes|no                        Use interactive input of missing params
-    --ask-options=yes|no                        Ask even optional options
     --out=HASH                                  Output rendering options
       --out.format=ENUM                         Output format
       --out.level=info|data|error               Output verbosity level (which information to display)
@@ -7017,10 +7031,10 @@ OPTIONS: global
       --ui.web_auth=port|paste                  How the result of a web login (`--auth=web`, SSO) is received
       --ui.hidden_silent=yes|no                 Secrets typed or pasted on a terminal are read without any feedback (no echo, no mark), as `getpass`
       --ui.command=LIST                         Command that opens a URL, instead of the system default
+      --ui.interactive=yes|no                   Ask the user for missing mandatory options and arguments (e.g. a password), instead of failing
+      --ui.ask_optional=yes|no                  With `interactive`: also ask for optional options that are not set
     --invalid-characters=VALUE                  Replacement character and invalid filename characters
-    --log-level=ENUM                            Log level
-    --log-format=VALUE                          Log formatter
-    --logger=stderr|stdout|syslog               Logging method
+    --log-level=ENUM                            Log level (also: --log.level)
     --log=HASH                                  Logging options
       --log.level=ENUM                          Minimum log level displayed
       --log.type=stderr|stdout|syslog           Log output destination
@@ -7035,7 +7049,6 @@ OPTIONS: global
       --lock.file=VALUE                         File locked while the command runs (created if needed, not deleted): a second instance cannot lock it
     --once-only=yes|no                          Process only new items (some commands)
     --dry-run=yes|no                            Do not perform changes, only show what would be done
-    --log-secrets=yes|no                        Show passwords in logs
     --temp=HASH                                 Temporary files
       --temp.folder=VALUE                       Folder for temporary files, e.g. certificate for WSS transfers, logs of `transferd`
       --temp.clean=yes|no                       Delete temporary files created by the command when it ends
@@ -7064,9 +7077,10 @@ OPTIONS: global
     --plugin=HASH                               Plugins: folders where they are looked up, and markets
       --plugin.folder=VALUE                     Folders where additional plugins are looked up: a plugin of a folder later in the list has priority over one of the same name of a folder before it, and of the gem
       --plugin.market=HASH                      Markets of plugins, by name (lower case letters, digits, `_`): Git repositories of a GitHub host, folders, or archives (packs)
-    --sdk-url=VALUE                             Ascp: URL to get Aspera Transfer Executables
-    --locations-url=LIST                        Ascp: URLs to get download locations of Aspera Transfer Daemon
-    --sdk-folder=VALUE                          Ascp: Path to folder with ascp (or product with "product:")
+    --sdk=HASH                                  Transfer SDK: where `ascp` and `transferd` are installed from, and where they are
+      --sdk.url=VALUE                           URL of the archive of the Transfer SDK to install, e.g. `file:///<PATH>` for an air-gapped installation
+      --sdk.locations=VALUE                     URLs of the list of archives of the Transfer SDK, for each version and platform, tried in order
+      --sdk.folder=VALUE                        Folder of the Transfer SDK (`ascp`, `transferd`, keys, `aspera.conf`): where it is installed, and where `ascp` is found
     --smtp=HASH                                 SMTP email server configuration
       --smtp.server=VALUE                       SMTP server address
       --smtp.tls=yes|no                         Enable `STARTTLS` (port 587)
@@ -7079,14 +7093,16 @@ OPTIONS: global
       --smtp.oauth=HASH                         For `auth` `xoauth2`: parameters of the OAuth token creator
       --smtp.from_email=VALUE                   Sender address (used in `From:` header and as reply-to)
       --smtp.from_name=VALUE                    Display name of the sender
-    --notify-to=VALUE                           Email: Recipient for notification of transfers
-    --notify-template=VALUE                     Email: ERB template for notification of transfers
+    --notify=HASH                               Email notifications, sent with the server of option `smtp`: status of transfers, events of some commands (e.g. `aoc admin analytics transfers`)
+      --notify.to=VALUE                         Recipient of notifications
+      --notify.template=VALUE                   ERB template of the email, with its headers, instead of the default template of the command
     --cache-tokens=yes|no                       Save and reuse OAuth tokens
     --expand-mounts=yes|no                      Commands: list commands of sub-trees provided by another plugin
-    --insecure=yes|no                           HTTP/S: Do not validate any certificate
-    --ignore-certificate=LIST                   HTTP/S: Do not validate certificate for these URLs
-    --warn-insecure=yes|no                      HTTP/S: Issue a warning if certificate is ignored
-    --cert-stores=LIST                          HTTP/S: List of folder with trusted certificates
+    --tls=HASH                                  Validation of the certificates of servers (TLS): for REST calls and HTTP Gateway, and for transfers of `ascp` over WSS (agent `direct`)
+      --tls.insecure=yes|no                     Do not validate any certificate
+      --tls.ignore=VALUE                        URLs whose certificate is not validated, e.g. `https://<ADDRESS>:<PORT>`: only the address and the port are used
+      --tls.warn=yes|no                         Warn when a certificate is not validated (once for each address and port)
+      --tls.trusted_certs=VALUE                 Trusted certificates, instead of the default store of the system
     --http=HASH                                 HTTP/S connection parameters for REST calls and HTTP Gateway (not `ascp` WSS)
       --http.read_timeout=VALUE                 Maximum time in seconds to wait for data to be read from the server
       --http.write_timeout=VALUE                Maximum time in seconds to wait for data to be written to the server
@@ -8489,8 +8505,8 @@ The activity app can be queried with:
 ascli aoc admin analytics transfers
 ```
 
-It supports filters and can send notifications using option `notify_to`.
-A template is defined using option `notify_template`:
+It supports filters and can send notifications using `notify.to`.
+A template is defined using `notify.template`:
 
 `mytemplate.erb`:
 
@@ -8513,14 +8529,14 @@ The environment provided contains the following additional variable:
 Example:
 
 ```shell
-ascli aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify-to=active --notify-template=@file:mytemplate.erb
+ascli aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify.to=active --notify.template=@file:mytemplate.erb
 ```
 
 Options:
 
 - `once_only`: keep track of the last date it was called, so that the next call gets only new events
 - `query`: filter (on API call)
-- `notify_to`, `notify_template`: send an email as specified by the template; the template can be placed in a file with the `@file:` modifier.
+- `notify.to`, `notify.template`: send an email as specified by the template; the template can be placed in a file with the `@file:` modifier.
 
 > [!NOTE]
 > This must not be executed in less than 5 minutes because the analytics interface accepts only a period of time between 5 minutes and 6 months.
@@ -9620,7 +9636,7 @@ For instructions, refer to section `find` for plugin `node`.
 ```shell
 admin analytics application_events
 admin analytics files organization '' <ID>
-admin analytics transfers organization --query=@json:'{"status":"completed","direction":"receive","limit":2}' --notify-to=my_email_external --notify-template=@ruby:'%Q{From: <%=from_name%> <<%=from_email%>>\nTo: <<%=to%>>\nSubject: <%=ev["files_completed"]%> files received\n\n<%=ev.to_yaml%>}'
+admin analytics transfers organization --query=@json:'{"status":"completed","direction":"receive","limit":2}' --notify.to=my_email_external --notify.template=@ruby:'%Q{From: <%=from_name%> <<%=from_email%>>\nTo: <<%=to%>>\nSubject: <%=ev["files_completed"]%> files received\n\n<%=ev.to_yaml%>}'
 admin analytics transfers users --once-only=yes
 admin app_collaborator list
 admin application instance list
@@ -9992,7 +10008,7 @@ ascli server --url=ssh://hsts.example.com:33001 --username=john --ssh-keys=~/.ss
 
 ```shell
 browse /
-browse / --password @none: --ssh-options.number_of_password_prompts=0 --ssh-keys=<SERV_KEY_PATH>
+browse / --password @none: --ssh.number_of_password_prompts=0 --ssh-keys=<SERV_KEY_PATH>
 browse my_inside_folder/test_file.bin
 browse my_upload_folder/target_hot
 cp my_inside_folder/test_file.bin my_upload_folder/200KB.2
@@ -10006,7 +10022,7 @@ health transfer --to-folder=my_upload_folder
 health transfer --to-folder=my_upload_folder --format=nagios
 info
 md5sum my_inside_folder/test_file.bin
-mkdir my_inside_folder --logger=stdout
+mkdir my_inside_folder --log.type=stdout
 mkdir my_upload_folder/target_hot
 mv my_upload_folder/200KB.2 my_upload_folder/to.delete
 sync admin file_info --sql='WHERE state=19' /data/local_sync
@@ -10022,7 +10038,7 @@ upload --sources=@ts --transfer.ascp_args=@list:,--file-list,file_list.txt --to-
 upload --sources=@ts --transfer.ascp_args=@list:,--file-pair-list,file_pair_list.txt
 upload --sources=@ts --ts=@json:'{"paths":[{"source":"test_file.bin","destination":"my_inside_folder/other_name_4"}]}' --transfer.agent=transferd
 upload --src-type=pair --sources=@json:'["test_file.bin","my_inside_folder/other_name_3"]' --transfer.quiet=false
-upload --src-type=pair test_file.bin my_inside_folder/other_name_2 --notify-to=my_email_external '--transfer.ascp_args=@list: -l 100m'
+upload --src-type=pair test_file.bin my_inside_folder/other_name_2 --notify.to=my_email_external '--transfer.ascp_args=@list: -l 100m'
 upload --src-type=pair test_file.bin my_upload_folder/other_name_5 --ts=@json:'{"cipher":"aes-192-gcm","content_protection":"encrypt","content_protection_password":"<PASSWORD>","cookie":"biscuit","create_dir":true,"delete_before_transfer":false,"delete_source":false,"exclude_newer_than":"-1","exclude_older_than":"-10000","fasp_port":33001,"http_fallback":false,"multi_session":0,"overwrite":"diff+older","precalculate_job_size":true,"preserve_access_time":true,"preserve_creation_time":true,"rate_policy":"fair","resume_policy":"sparse_csum"}'
 upload --to-folder=my_upload_folder/target_hot --lock.port=50101 --transfer.ascp_args=@list:,--remove-after-transfer,--remove-empty-directories,--exclude-newer-than=-8,--src-base,hot_folder hot_folder
 upload /test_file.bin --to-folder=my_upload_folder --transfer.agent=node --transfer.url=http://localhost:12348 --transfer.username=sim --transfer.password=<PASSWORD>
@@ -10042,8 +10058,8 @@ If SSH is the session protocol (by default, that is, not WSS), then the followin
 
 If `username` is not provided then the default transfer user `xfer` is used.
 
-When the authentication fails, the command fails (exit code `3`): the password, or the passphrase of a key, is asked in a terminal only with `--interactive=yes`.
-Parameter `non_interactive` of option `ssh_options` overrides this.
+When the authentication fails, the command fails (exit code `3`): the password, or the passphrase of a key, is asked in a terminal only with `--ui.interactive=yes`.
+Parameter `non_interactive` of option `ssh` overrides this.
 
 If neither SSH password nor key is provided and a transfer token is provided in transfer spec (option `ts`), then the standard SSH bypass keys are used.
 
@@ -10068,15 +10084,42 @@ ascli server --ssh-keys=@list:,~/.ssh/id_rsa
 ascli server --ssh-keys=@json:'["~/.ssh/id_rsa"]'
 ```
 
-For file operation commands (browse, delete), the Ruby SSH client library `Net::SSH` is used and provides several options settable using option `ssh_options` (additive option like `ts`).
+At security levels `medium` and `high`, a key path given by the client is checked like `@file:` (in `security.allowed_paths` at level `medium`, refused at level `high`), and a key path of the configuration is used only with a `url` of the configuration.
+
+For file operation commands (browse, delete), the Ruby SSH client library `Net::SSH` is used and provides several options settable using option `ssh` (additive option like `ts`), e.g. `--ssh.timeout=10`.
+It replaces option `ssh_options`, deprecated, still accepted.
 
 For a list of SSH client options, refer to the Ruby documentation of [Net::SSH](http://net-ssh.github.io/net-ssh/Net/SSH.html#method-c-start).
+The credentials and the address of the server are given by options `password`, `passphrase`, `ssh_keys`, `url` and `username`: keys `password`, `passphrase`, `keys`, `key_data`, `port`, `host_name`, `user` and `remote_user` are refused in option `ssh`.
 
-Among the 50 available SSH options:
+Among the 50 available SSH options, the ones below are available at all security levels (`use_agent` at level `low` only); the others at level `low` only:
 
 | Field | Type | Description |
-| ---------- | ------ | -------------------------------------------------------------------------------- |
-| `passphrase` | `String` | Passphrase of the SSH private keys (also set by option `passphrase`). |
+| ------------------------------- | --------------------- | -------------------------------------------------------------------------------- |
+| `append_all_supported_algorithms` | `Bool` | Append all the algorithms supported by `Net::SSH` to the ones given.<br/>Default: `false`. |
+| `auth_methods` | `Array[String]` | Authentication methods to try, in order, e.g. `publickey`, `password`, `keyboard-interactive`. |
+| `compression` | `Bool, String` | Compression of the SSH session, `true`, or a method, e.g. `zlib@openssh.com`.<br/>Default: `false`. |
+| `compression_level` | `Integer` | Level of compression, when compression is used. |
+| `encryption` | `String, Array[String]` | Encryption algorithms (ciphers), in order of preference. |
+| `fingerprint_hash` | `Enum[String]` | Hash used for the fingerprints of host keys in messages.<br/>Allowed values: `MD5`, `SHA256`.<br/>Default: `SHA256`. |
+| `hmac` | `String, Array[String]` | MAC algorithms, in order of preference. |
+| `host_key` | `String, Array[String]` | Host key algorithms, in order of preference, e.g. `ssh-rsa` for an old server. |
+| `keepalive` | `Bool` | Send keep-alive messages when the connection is idle.<br/>Default: `false`. |
+| `keepalive_interval` | `Integer` | Seconds of inactivity before a keep-alive message is sent.<br/>Default: `300`. |
+| `keepalive_maxcount` | `Integer` | Number of keep-alive messages without response before the connection is closed.<br/>Default: `3`. |
+| `kex` | `String, Array[String]` | Key exchange algorithms, in order of preference. |
+| `keys_only` | `Bool` | Use only the keys given (option `ssh_keys`), not those of an agent.<br/>Default: `false`. |
+| `max_pkt_size` | `Integer` | Maximum size of a packet, in bytes. |
+| `max_win_size` | `Integer` | Maximum size of the window, in bytes. |
+| `minimum_dh_bits` | `Integer` | Minimum size in bits of the modulus of a Diffie-Hellman key exchange. |
+| `no_delay` | `Bool` | Disable the Nagle algorithm (`TCP_NODELAY`).<br/>Default: `false`. |
+| `non_interactive` | `Bool` | Never ask for a password or a passphrase. Default from option `interactive`. |
+| `number_of_password_prompts` | `Integer` | Number of times a password is asked (with option `interactive`).<br/>Default: `3`. |
+| `pubkey_algorithms` | `Array[String]` | Public key algorithms for user authentication, in order of preference. |
+| `rekey_blocks_limit` | `Integer` | Blocks after which the session keys are renegotiated. |
+| `rekey_limit` | `Integer` | Bytes after which the session keys are renegotiated. |
+| `rekey_packet_limit` | `Integer` | Packets after which the session keys are renegotiated. |
+| `timeout` | `Number` | Maximum time in seconds to wait for the connection to be established. |
 | `use_agent` | `Bool` | Use the keys of a running `ssh-agent`.<br/>Default: `false`. |
 | `verbose` |  | Log level of `Net::SSH`: an `Integer`, from `0` (debug) to `4` (fatal). Default: warnings. |
 
@@ -10100,21 +10143,23 @@ This means that your environment suggests using an agent, but no SSH agent is ru
 - Check your file: `$HOME/.ssh/config`
 - Check if the SSH key is protected with a passphrase (then, use the `passphrase` SSH option)
 - [Check the Ruby SSH options in start method](https://github.com/net-ssh/net-ssh/blob/master/lib/net/ssh.rb)
-- To disable the use of `ssh-agent`, use the option `ssh_options` like this:
+- To disable the use of `ssh-agent`, use the option `ssh` like this:
 
 ```shell
-ascli server --ssh-options=@json:'{"use_agent": false}' ...
+ascli server --ssh.use_agent=false ...
 ```
 
 > [!TIP]
 > This can also be set using a preset.
 
 If one of the SSH private keys is passphrase-protected, then option `passphrase` can be used.
-It is equivalent to setting both options `ssh_options.passphrase` and `ts.ssh_private_key_passphrase`.
+It is used both for the SSH connection (`Net::SSH`) and for transfers (`ts.ssh_private_key_passphrase`).
+
+At security levels `medium` and `high`, with a `url` that is not in the configuration (given by the client), the implicit credentials of the operator are not used: neither the default keys (`~/.ssh/id_*`) when no key is given, nor the file `~/.ssh/config`, nor `ssh-agent`.
 
 ### Analyze `ascp` logs of the server
 
-Command `logs` analyzes the `ascp` log files of the server (`ascp` 4.0 and later), instead of those of the local machine: the files are read over the SSH connection of the plugin (same `url`, `username`, `password` or `ssh_keys`, and `ssh_options`), then analyzed like with [`config ascp logs`](#agent-direct-transfer). It has the same sub-commands (`summary`, `sessions`, `diagnostics`, `health`, `records`, ...) and the same option `ascp_logs`.
+Command `logs` analyzes the `ascp` log files of the server (`ascp` 4.0 and later), instead of those of the local machine: the files are read over the SSH connection of the plugin (same `url`, `username`, `password` or `ssh_keys`, and `ssh`), then analyzed like with [`config ascp logs`](#agent-direct-transfer). It has the same sub-commands (`summary`, `sessions`, `diagnostics`, `health`, `records`, ...) and the same option `ascp_logs`.
 Paths of the files on the server are mandatory: there is no default location, as it depends on the installation (e.g. a syslog file such as `/var/log/aspera.log` or `/var/log/messages`, or a file of the folder given with `ascp -L`).
 Files compressed with gzip (rotations) are supported. A folder is not read, give its files. The standard input (`-`) is not supported.
 
@@ -10153,7 +10198,7 @@ ascli server download /aspera-test-dir-large/200MB
 
 `initdemo` creates an [Option Preset](#option-preset) `demoserver` and sets it as default for plugin `server`.
 
-If an SSH private key is used for authentication with a passphrase, the passphrase needs to be provided to both options: `ssh_options` (for browsing) and `ts` (for transfers):
+If an SSH private key is used for authentication with a passphrase, option `passphrase` provides it both for browsing and for transfers:
 
 ```shell
 ascli server --url=ssh://<SERVER_ADDRESS>:33001 --username=<USERNAME> --ssh-keys=<PRIVATE_KEY_PATH> --passphrase=<PASSPHRASE>
@@ -12316,7 +12361,7 @@ ascli transferd stop --url=127.0.0.1:55002
 
 ```shell
 install
-install --sdk-folder=sdk_test_dir
+install --sdk.folder=sdk_test_dir
 install 1.1.3
 list
 service configure --dry-run=yes @json:'{"service":{"user":"aspweb"},"config":{"port":55002}}'
@@ -12503,7 +12548,7 @@ rm -rf /opt/ffmpeg* /usr/bin/{ffmpeg,ffprobe}
 
 #### Office: `unoconv` and LibreOffice
 
-To skip office document preview generation, use option: `--skip-types=office`
+To skip office document preview generation, use option: `--skip.types=office`
 
 The generation of previews is based on LibreOffice's `unoconv`.
 
@@ -12539,12 +12584,12 @@ For example:
 ```shell
 su -s /bin/bash - xfer
 
-ascli config preset set <PREVIEW_PRESET_NAME> @: url=https://localhost:9092 username=<ACCESS_KEY> password=<SECRET> skip_types=office lock.port=12346
+ascli config preset set <PREVIEW_PRESET_NAME> @: url=https://localhost:9092 username=<ACCESS_KEY> password=<SECRET> skip.types=office lock.port=12346
 
 ascli config preset set default preview <PREVIEW_PRESET_NAME>
 ```
 
-This example assumes that Office file generation is disabled. Remove `--skip-types=office` if needed.
+This example assumes that Office file generation is disabled. Remove `--skip.types=office` if needed.
 `lock.port` prevents concurrent execution of generation when using a scheduler.
 
 One can check if the access key is well configured using:
@@ -12654,16 +12699,16 @@ The previews of deleted files are deleted:
 
 - by `events`, with the event of the deletion of the file.
 - by `scan` of the storage root (the default path): the previews of the files that no longer exist, e.g. deleted while `events` was not used.
-  The preview of a file that the scan did not find (e.g. in a folder of `skip_folders`) is kept if the file exists.
+  The preview of a file that the scan did not find (e.g. in a folder of `skip.folders`) is kept if the file exists.
   The scan of a folder or of a file does not delete previews.
 
 `trevents` does not delete previews.
 
-If the `scan` or `events` detection method is used, then option `skip_folders` can be used to skip some folders.
+If the `scan` or `events` detection method is used, then `skip.folders` can be used to skip some folders.
 It expects a list of paths relative to the storage root (docroot), starting with a slash, for example:
 
 ```shell
-ascli preview scan --skip-folders=@json:'["/not_here"]'
+ascli preview scan --skip.folders=/not_here
 ```
 
 The option `folder_reset_cache` forces the node service to refresh folder contents using various methods.
@@ -12677,7 +12722,7 @@ Two types of preview can be generated:
 - `png`: thumbnail
 - `mp4`: video preview (only for video)
 
-Use option `skip_format` to skip generation of a format.
+Use `skip.formats` to skip generation of formats, e.g. `--skip.formats=mp4`.
 
 ### Supported input Files types
 
@@ -12689,7 +12734,9 @@ The preview generator supports rendering of those file categories:
 - `office`
 - `video`
 
-To avoid generation for some categories, specify a list using option `skip_types`, for example, `--skip-types=office` or `--skip-types=@list:,office,video`.
+To avoid generation for some categories, specify a list using `skip.types`, for example, `--skip.types=office` or `--skip.types=@list:,office,video`.
+
+Option `skip` groups these keys (use `--skip=help` to display its schema): options `skip_folders`, `skip_format` and `skip_types` are deprecated.
 
 Each category has a specific rendering method to produce the PNG thumbnail.
 
@@ -12854,10 +12901,10 @@ A conversion uses up to 2 GiB of memory for the largest images (about 10 to 16 b
 > Add `ascli preview` in front of the following commands:
 
 ```shell
-check --skip-types=office
-events --once-only=yes --skip-types=office --log-level=info
-scan %id:1 --skip-types=office --log-level=info --root-url=aspera: --ts.target_rate_kbps=1000000
-scan --skip-types=office --log-level=info --skip-folders=/special/folder
+check --skip.types=office
+events --once-only=yes --skip.types=office --log-level=info
+scan %id:1 --skip.types=office --log-level=info --root-url=aspera: --ts.target_rate_kbps=1000000
+scan --skip.types=office --log-level=info --skip.folders=/special/folder
 server @json:'{"url":"http://localhost:12349","api_key":"<PASSWORD>","api_key_min_bits":0,"docroot":"/data"}'
 show /etc/hosts --base=test
 show my_docx --base=test
@@ -12872,7 +12919,7 @@ test my_jpg_unk --base=test --detect-mime=yes
 test my_mpg mp4 --base=test --video-conversion=clips
 test my_mpg mp4 --base=test --video-conversion=reencode
 test my_mxf mp4 --base=test --video-conversion=blend --query.text=true --query.double=true
-trevents --once-only=yes --skip-types=office --log-level=info
+trevents --once-only=yes --skip.types=office --log-level=info
 ```
 
 ## Plugin: `mcp`: Model Context Protocol server
@@ -12982,13 +13029,13 @@ With both transports:
   It applies to commands sent by the client, and to presets of the server.
   The configuration of the server (presets and vault) is read-only for the client, and a secret of the configuration is sent only to a URL of the configuration: the client uses the presets of the server, but cannot send their secrets to another host.
   Commands sent by the client cannot change option `security`.
-  Features that execute code, such as option `notify_template` or command `config plugins create`, plugins, and writing to a file chosen by the client (option `out.file`), are refused, see [Security Level](#security-level).
+  Features that execute code, such as `notify.template` or command `config plugins create`, plugins, and writing to a file chosen by the client (option `out.file`), are refused, see [Security Level](#security-level).
   A transfer agent that runs on the system of the server, such as `direct` (the default), is refused: a transfer uses a remote agent, for example agent `node` (`--transfer=node`), which sends and receives the files on the node.
   Other files written on the system that runs the server (for example by `config download`) go only in `writable_paths`, none by default.
 - The options of a command apply to this command only: the settings of the server process that they change (for example `log.level`, `log.format`, `http`, `ui`, `temp`, `parser`, `out.colors`) are set back when the command ends, also if it fails, so a command does not change the next ones, also those of other clients.
   The values of the server (given when starting it, or by its presets) are kept.
   The server runs one command at a time: the commands of the other clients wait for the end of the current one, also while it waits for the user to enter a secret (`@secret:`).
-  Option `log_secrets` (and `log.secrets`) is available at level `low` only: a client cannot write the secrets in clear in the logs of the server.
+  Key `secrets` of option `log` is available at level `low` only: a client cannot write the secrets in clear in the logs of the server.
 
 To use another level, set option `security` when starting the server, for example:
 
@@ -13348,7 +13395,7 @@ As user `root`, set the SDK folder of the image (`/home/cliuser/.aspera/sdk`), e
 With the same variable `MCP_TOKEN`:
 
 ```shell
-printenv MCP_TOKEN | podman run --interactive --rm --name ascli --publish 3000:3000 --user root --env ASCLI_HOME=/home/cliuser/.aspera/ascli --env ASCLI_SDK_FOLDER=/home/cliuser/.aspera/sdk --volume $HOME/.aspera/ascli:/home/cliuser/.aspera/ascli --volume $HOME/xferdir:/xferfiles docker.io/martinlaurent/ascli:latest mcp server --security.level=medium --security.writable_paths.0=/xferfiles @: transport=http url=http://0.0.0.0:3000 auth_token=@stdin:chomp
+printenv MCP_TOKEN | podman run --interactive --rm --name ascli --publish 3000:3000 --user root --env ASCLI_HOME=/home/cliuser/.aspera/ascli --env ASCLI_SDK=/home/cliuser/.aspera/sdk --volume $HOME/.aspera/ascli:/home/cliuser/.aspera/ascli --volume $HOME/xferdir:/xferfiles docker.io/martinlaurent/ascli:latest mcp server --security.level=medium --security.writable_paths.0=/xferfiles @: transport=http url=http://0.0.0.0:3000 auth_token=@stdin:chomp
 ```
 
 The agent then uploads from, and downloads to, folder `/xferfiles`.
@@ -13615,7 +13662,7 @@ ascli config sync spec
 
 | Field | Type | Description |
 | ---------------------------------------- | ------------- | -------------------------------------------------------------------------------- |
-| `ascp_dir` | `String` | Directory containing ascp executable to use. |
+| `ascp_dir` | `String` | Directory containing ascp executable to use.<br/>(`--ascp-dir={string}`) |
 | `assume_no_mods` | `Bool` | Assume that the directory structure has not been modified.<br/>Default: `false`.<br/>(`--assume-no-mods`) |
 | `checksum` | `Enum[String]` | Use the specified checksum type. Default is none on cloud storage.<br/>Allowed values: `sha1`, `md5`, `sha1_sparse`, `md5_sparse`, `none`.<br/>Default: `sha1_sparse`.<br/>(`--checksum={enum}`)(-k) |
 | `clean_excluded` | `Bool` | Removes any existing entries in the snapshot database for excluded paths<br/>Default: `false`.<br/>(`--clean-excluded`) |
@@ -13623,7 +13670,7 @@ ascli config sync spec
 | `cooloff_max_seconds` | `Integer` | Wait up to the specified time for a file to stop changing before skipping synchronization of the file. 0 for disabled<br/>Default: `0`.<br/>(`--cooloff-max={integer}`) |
 | `cooloff_seconds` | `Integer` | Delay the start of the transfer to confirm that the content is not changing. Value must be between 0 and 60<br/>Default: `3`.<br/>(`--cooloff={integer}`) |
 | `create_dir` | `Bool` | Create the source directory, target directory, or both, if they do not exist.<br/>Default: `false`.<br/>(`--create-dir`) |
-| `db_cache_size` | `Integer` | Specify DB cache size.<br/>Default: `16000`. |
+| `db_cache_size` | `Integer` | Specify DB cache size. Value must be 16000 or more.<br/>Default: `16000`.<br/>(`--db-cache-size={integer}`) |
 | `db_journal_off` | `Bool` | Turn off DB journal.<br/>Default: `false`. |
 | `db_sync_on` | `Bool` | Enable synchronous write in DB.<br/>Default: `false`. |
 | `dedup` | `Enum[String]` | Take the specified action when async detects duplicate files on the source.<br/>Allowed values: `copy`, `inode`, `hardlink`, `none`.<br/>Default: `none`.<br/>(`--dedup={enum}`) |
@@ -13631,14 +13678,16 @@ ascli config sync spec
 | `delete_delay` | `Bool` | Delay actual deletes until the end of the synchronization.<br/>Default: `false`.<br/>(`--delete-delay`) |
 | `direction` | `Enum[String]` | The direction of replication relative to the local.<br/>Allowed values: `bidi`, `pull`, `push`.<br/>Default: `push`.<br/>(`--direction={enum}`)(-K) |
 | `exclude_dirs_older_than` | `Hash` | Don't scan directories with a recursive modified time older than absolute or async start time - relative_seconds |
-| `exclude_dirs_older_than.absolute` | `String` | UTC timestamp. Empty value for disabled. |
-| `exclude_dirs_older_than.relative_seconds` | `Integer` | Relative to async start time. `-1` for disabled.<br/>Default: `-1`. |
+| `exclude_dirs_older_than.absolute` | `String` | UTC timestamp (`YYYY-MM-DDTHH:mm:ssZ`). Empty value for disabled. Only one of `absolute` and `relative_seconds` can be set. |
+| `exclude_dirs_older_than.relative_seconds` | `Integer` | Relative to async start time. `-1` for disabled. Issue of `async` - it passes this value on as a time since epoch, not as a duration - prefer `absolute`.<br/>Default: `-1`.<br/>(special:`--exclude-dirs-older-than={integer}`) |
+| `exclude_newer_than` | `Integer` | Exclude files (not directories) with a modification time newer than this value. A negative value is relative to the current time (seconds), a positive value is seconds since the Unix epoch. `0` for disabled.<br/>Default: `0`.<br/>(`--exclude-newer-than={integer}`) |
+| `exclude_older_than` | `Integer` | Exclude files (not directories) with a modification time older than this value. A negative value is relative to the current time (seconds), a positive value is seconds since the Unix epoch. `0` for disabled.<br/>Default: `0`.<br/>(`--exclude-older-than={integer}`) |
 | `filters` | `Array[Hash]` | The filters allow to further specify which files have to be excluded and included from the transfer list. Each filter is defined by a rule and a value. Order of filters matters |
 | `filters[].rule` | `Enum[String]` | The rule for the filter.<br/>Required.<br/>Allowed values: `include`, `exclude`, `include_from`, `exclude_from`. |
 | `filters[].value` | `String` | On include or exclude, the filter's pattern. On include_from or exclude_from, the path containing filter specifications<br/>Required. |
 | `ignore_delete` | `Bool` | Do not copy removals to the peer.<br/>Default: `false`.<br/>(`--ignore-delete`) |
 | `ignore_mode` | `Bool` | Source files that have had their mode changed after the initial transfer will not update the destination file mode.<br/>Default: `false`.<br/>(`--ignore-mode`) |
-| `ignore_remote_host_sync_name` | `Bool` | Do not check that the remote host being used for the current transfer matches the host used when the local database was created<br/>Default: `false`. |
+| `ignore_remote_host_sync_name` | `Bool` | Do not check that the remote host being used for the current transfer matches the host used when the local database was created<br/>Default: `false`.<br/>(`--ignore-remote-host-sync-name`) |
 | `local` | `Hash` | Required. |
 | `local.pass` | `String` | Authenticate the local async with the specified password. |
 | `local.path` | `String` | The directory to be synchronized on the local host.<br/>Required.<br/>(`--local-dir={string}`)(-d) |
@@ -13655,22 +13704,24 @@ ascli config sync spec
 | `local_preserve_xattrs` | `Enum[String]` | Preserve extended attributes on the local.<br/>Allowed values: `native`, `metafile`, `none`.<br/>Default: `none`.<br/>(`--preserve-xattrs={enum}`) |
 | `local_scan_interval_milliseconds` | `Integer` | Enable periodic scans on the local host during a continuous sync. `-1` for disabled. On the command line, the value is a duration, e.g. `1h 30m`, `2s500ms`, `5:30`, `1d 02:00:00.250`. A plain number is in seconds. Stored in milliseconds.<br/>Default: `-1`.<br/>(`--scan-interval={integer}`) |
 | `local_scan_threads` | `Integer` | Number of directory scanning threads on the local host. Value must be between 1 and 99<br/>Default: `1`.<br/>(`--scan-threads={integer}`) |
-| `local_stat_cache_size` | `Integer` | Set stat cache size on the local host. 0 for disabled.<br/>Default: `0`. |
+| `local_stat_cache_size` | `Integer` | Set stat cache size on the local host. 0 for disabled. Value must be between 0 and 65536.<br/>Default: `0`.<br/>(`--stat-cache-size={integer}`) |
 | `log` | `Hash` |  |
 | `log.level` | `Enum[String]` | Use the specified log level.<br/>Allowed values: `log`, `dbg1`, `dbg2`.<br/>Default: `log`.<br/>(special:`-D`) |
 | `log.local_dir` | `String` | Use the specified logging directory on the local host.<br/>(`--alt-logdir={string}`)(-L) |
 | `log.remote_dir` | `String` | Use the specified logging directory on the remote host.<br/>(`--remote-logdir={string}`)(-R) |
-| `manifest_path` | `String` | A directory path where ascp will create manifest TEXT files (passed to ascp as --file-manifest-path) |
+| `manifest_path` | `String` | A directory path where ascp will create manifest TEXT files (passed to ascp as --file-manifest-path)<br/>(`--file-manifest-path={string}`) |
 | `mirror` | `Bool` | Force the pulling side to be exactly like the pushing side, removing files on the destination that don't exist on the source and resending source files that don't have an exact match on the destination. Cannot be used in bi-directional mode.<br/>Default: `false`.<br/>(`--mirror`) |
 | `mode` | `Enum[String]` | Specify whether async runs continuously or not. In `one_time` mode, async stops after the first full synchronization. `continuous` supported only if the source is Windows or Linux.<br/>Allowed values: `one_time`, `continuous`.<br/>Default: `one_time`.<br/>(special:`--continuous`)(-C) |
-| `monitor_buffer_size` | `Integer` | Bytes to allocate for the change monitor buffer. Applies to any Windows machine on either side. `-1` to use the computed value.<br/>Default: `-1`. |
+| `monitor_buffer_size` | `Integer` | Bytes to allocate for the change monitor buffer. Applies to any Windows machine on either side. `-1` to use the computed value.<br/>Default: `-1`.<br/>(`--monitor-buffer-size={integer}`) |
 | `name` | `String` | Name of the synchronization pair.<br/>Required.<br/>(`--name={string}`)(-N) |
+| `no_inode` | `Bool` | Do not retrieve the inode of files and directories. Rename detection (`scan_dir_rename`, `scan_file_rename`) is then not supported.<br/>Default: `false`.<br/>(`--no-inode`) |
 | `no_log` | `String` | Suppress log messages for ITEM. The only currently supported ITEM is 'stats', which suppresses both STATS and PROG log messages.<br/>(`--no-log={string}`) |
 | `no_preserve_root_attrs` | `Bool` | Disable the preservation of attributes on the Sync root.<br/>Default: `false`.<br/>(`--no-preserve-root-attrs`) |
 | `no_scan` | `Bool` | Skip initial scanning.<br/>Default: `false`.<br/>(`--no-scan`) |
-| `notifications_sharing_retry_max` | `Integer` | Retry processing filesystem notifications up to the specified maximum number after a sharing violation.<br/>Default: `3`. |
+| `notifications_sharing_retry_max` | `Integer` | Retry processing filesystem notifications up to the specified maximum number after a sharing violation.<br/>Default: `3`.<br/>(`--notifications-sharing-retry-max={integer}`) |
 | `overwrite` | `Enum[String]` | Overwrite files according to the specified policy. Default is determined by the direction: `conflict` for `bidi`, otherwise `always`.<br/>Allowed values: `always`, `older`, `conflict`.<br/>(`--overwrite={enum}`)(-o) |
 | `pending_max` | `Integer` | Allow the maximum number of files that are pending transfer to be no more than the specified number.<br/>Default: `2000`.<br/>(`--pending-max={integer}`) |
+| `perpetual_restart_of_transfer_threads` | `Bool` | Perpetually restart transfer threads regardless of errors.<br/>Default: `false`.<br/>(`--perpetual-restart-of-transfer-threads`) |
 | `preserve_access_time` | `Bool` | Preserve file access time from the source to the destination.<br/>Default: `false`.<br/>(`--preserve-access-time`) |
 | `preserve_creation_time` | `Bool` | Preserve file creation time from the source to the destination.<br/>Default: `false`.<br/>(`--preserve-creation-time`) |
 | `preserve_gid` | `Bool` | Preserve the file owner's GID.<br/>Default: `false`.<br/>(`--preserve-gid`)(-j) |
@@ -13682,7 +13733,7 @@ ascli config sync spec
 | `quiet` | `Bool` | Disable progress display.<br/>Default: `true`.<br/>(`--quiet`)(-q) |
 | `remote` | `Hash` | Required. |
 | `remote.connect_mode` | `Enum[String]` | Define how to connect to the remote.<br/>Allowed values: `ssh`, `ws`.<br/>Default: `ssh`.<br/>(special:`--ws-connect`) |
-| `remote.fingerprint` | `String` | Check it against server SSH host key fingerprint. |
+| `remote.fingerprint` | `String` | Check it against server SSH host key fingerprint.<br/>(`--check-sshfp={string}`) |
 | `remote.host` | `String` | Use the specified host name or address of the remote host.<br/>Required.<br/>(`--host={string}`) |
 | `remote.pass` | `String` | Authenticate the transfer with the specified password.<br/>(`--pass={string}`)(-w) |
 | `remote.path` | `String` | Synchronize the specified directory on the remote host.<br/>Required.<br/>(`--remote-dir={string}`)(-r) |
@@ -13694,7 +13745,7 @@ ascli config sync spec
 | `remote.proxy.port` | `Integer` | Use the specified port. Default is 9091 for dnat, 9092 for dnats. |
 | `remote.proxy.protocol` | `Enum[String]` | The protocol to be used.<br/>Allowed values: `none`, `dnat`, `dnats`.<br/>Default: `none`. |
 | `remote.proxy.user` | `String` | Authenticate to the proxy with the specified username. |
-| `remote.token` | `String` | Token string passed to server's authentication service. |
+| `remote.token` | `String` | Token string passed to server's authentication service.<br/>(`--token={string}`)(-W) |
 | `remote.token_node_user` | `String` | Node API user identity associated with the token. Required for node user bearer tokens |
 | `remote.user` | `String` | Authenticate the transfer with the specified username.<br/>Required.<br/>(`--user={string}`) |
 | `remote.ws_port` | `Integer` | Use the specified port for Websocket. Used when connect_mode is `ws`.<br/>Default: `9093`. |
@@ -13706,11 +13757,11 @@ ascli config sync spec
 | `remote_keep_dir` | `String` | Move deleted files into the specified directory on the remote host.<br/>(`--keep-dir-remote={string}`) |
 | `remote_mount_signature` | `String` | Verify that the file system is mounted by the existence of this file on the remote host.<br/>(`--remote-mount-signature={string}`) |
 | `remote_move_cache_timeout_seconds` | `Integer` | Delay in seconds before aborting moving a file from remote cache to final destination. `-1` for disabled.<br/>Default: `-1`.<br/>(`--remote-move-cache-timeout={integer}`) |
-| `remote_preserve_acls` | `Enum[String]` | Preserve access control lists on the remote host. If not specified, the default behavior is to use the same storage mode as specified by `preserve_acls`.<br/>Allowed values: `native`, `metafile`, `none`.<br/>(`--remote-preserve-acls={enum}`) |
-| `remote_preserve_xattrs` | `Enum[String]` | Preserve extended attributes on the remote host. If not specified, the default behavior is to use the same storage mode as specified by `preserve_xattrs`.<br/>Allowed values: `native`, `metafile`, `none`.<br/>(`--remote-preserve-xattrs={enum}`) |
+| `remote_preserve_acls` | `Enum[String]` | Preserve access control lists on the remote host. In the `conf` format, `local_preserve_acls` does not apply to the remote host, the default is `none`.<br/>Allowed values: `native`, `metafile`, `none`.<br/>Default: `none`.<br/>(`--remote-preserve-acls={enum}`) |
+| `remote_preserve_xattrs` | `Enum[String]` | Preserve extended attributes on the remote host. In the `conf` format, `local_preserve_xattrs` does not apply to the remote host, the default is `none`.<br/>Allowed values: `native`, `metafile`, `none`.<br/>Default: `none`.<br/>(`--remote-preserve-xattrs={enum}`) |
 | `remote_scan_interval_milliseconds` | `Integer` | Enable periodic scans on the remote host. `-1` for disabled. On the command line, the value is a duration, e.g. `1h 30m`, `2s500ms`, `5:30`, `1d 02:00:00.250`. A plain number is in seconds. Stored in milliseconds.<br/>Default: `-1`.<br/>(special:`--remote-scan-interval={integer}`) |
 | `remote_scan_threads` | `Integer` | Number of directory scanning threads on the remote host. Value must be between 1 and 99.<br/>Default: `1`.<br/>(`--remote-scan-threads={integer}`) |
-| `remote_stat_cache_size` | `Integer` | Set stat cache size on the remote host. 0 for disabled.<br/>Default: `0`. |
+| `remote_stat_cache_size` | `Integer` | Set stat cache size on the remote host. 0 for disabled. Value must be between 0 and 65536.<br/>Default: `0`.<br/>(`--remote-stat-cache-size={integer}`) |
 | `remove_after_transfer` | `Bool` | Remove source files after they are successfully synchronized.<br/>Default: `false`.<br/>(`--remove-after-transfer`) |
 | `reset` | `Bool` | Clear the snapshot database and rescan the synchronized directories and files to create a fresh snapshot<br/>Default: `false`.<br/>(`--reset`)(-x) |
 | `resume` | `Hash` | Partial transfers may exist if communication disruptions caused the underlying ascp processes to terminate early. Note that transfer resumption can only happen if the `reset` option is disabled. If an async session starts with `reset` enabled and resume enabled, transfers interrupted during that session will be resumable, but only if async is then restarted with 'reset' disabled. |
@@ -13731,15 +13782,15 @@ ascli config sync spec
 | `transport` | `Hash` |  |
 | `transport.cipher` | `Enum[String]` | Specify encryption algorithm for file data.<br/>Allowed values: `none`, `aes128`, `aes192`, `aes256`, `aes128cfb`, `aes192cfb`, `aes256cfb`, `aes128gcm`, `aes192gcm`, `aes256gcm`.<br/>Default: `aes128`.<br/>(`--cipher={enum}`)(-c) |
 | `transport.compression` | `Enum[String]` | Compress a file before transfer using the specified MODE.<br/>Allowed values: `none`, `zlib`.<br/>Default: `none`.<br/>(`--compression={enum}`) |
-| `transport.datagram_size` | `Integer` | Specify the datagram size (MTU) for FASP. By default it uses the detected path MTU.<br/>(`--datagram-size={integer}`)(-Z) |
+| `transport.datagram_size` | `Integer` | Specify the datagram size (MTU) for FASP. By default it uses the detected path MTU. Value must be between 296 and 10000.<br/>(`--datagram-size={integer}`)(-Z) |
 | `transport.min_rate` | `Integer` | Attempt to transfer no slower than the specified rate (in bps).<br/>Default: `0`.<br/>(`--min-rate={integer}`)(-m) |
 | `transport.rate_policy` | `Enum[String]` | Defines how `ascp` will manage the bandwidth.<br/>Allowed values: `fair`, `fixed`, `high`, `low`.<br/>Default: `fair`.<br/>(`--rate-policy={enum}`)(-a) |
 | `transport.raw_options` | `Array[String]` | Pass arbitrary arguments to `ascp`.<br/>(special:`--raw-options={array}`) |
-| `transport.read_block_size` | `Integer` | Use the specified block size (in bytes) for reading. Default is determined by `aspera.conf`.<br/>(`--read-block-size={integer}`)(-g) |
-| `transport.rexmsg_size` | `Integer` | Use the specified size (in bytes) for a retransmission request. Default is determined by `aspera.conf`.<br/>(`--rexmsg-size={integer}`)(-X) |
+| `transport.read_block_size` | `Integer` | Use the specified block size (in bytes) for reading. Default is determined by `aspera.conf`. Value must be between 1 and 16777216.<br/>(`--read-block-size={integer}`)(-g) |
+| `transport.rexmsg_size` | `Integer` | Use the specified size (in bytes) for a retransmission request. Default is determined by `aspera.conf`. Value must be between 1 and 1440.<br/>(`--rexmsg-size={integer}`)(-X) |
 | `transport.target_rate` | `Integer` | Transfer no faster than the specified rate (in bps). A string with suffix `k`, `m` or `g` is converted to bps by `ascli` (e.g. `100m`).<br/>Default: `10000000`.<br/>(`--target-rate={integer}`)(-l) |
 | `transport.udp_port` | `Integer` | Use the specified UDP port for FASP data transfer.<br/>Default: `33001`.<br/>(`--udp-port={integer}`)(-O) |
-| `transport.write_block_size` | `Integer` | Use the specified block size (in bytes) for writing. Default is determined by `aspera.conf`.<br/>(`--write-block-size={integer}`)(-G) |
+| `transport.write_block_size` | `Integer` | Use the specified block size (in bytes) for writing. Default is determined by `aspera.conf`. Value must be between 1 and 16777216.<br/>(`--write-block-size={integer}`)(-G) |
 | `watchd` | `Hash` | When connection is configured, `asperawatchd` is used to detect the changes on the source directory.<br/>(special:`--watchd={object}`) |
 | `watchd.datastore` | `Enum[String]` | Specify the type of datastore, `none` for disabled.<br/>Allowed values: `none`, `redis`, `scalekv`.<br/>Default: `none`. |
 | `watchd.domain` | `String` | Specify the domain. Default is the current username. |
@@ -14250,7 +14301,7 @@ With `xoauth2`, `smtp_settings` does not get a token: `email_test` checks the lo
 
 ```shell
 ascli config smtp_settings --smtp=@preset:smtp_google
-ascli config email_test --smtp=@preset:smtp_google --notify-to=sample.dest@example.com
+ascli config email_test --smtp=@preset:smtp_google --notify.to=sample.dest@example.com
 ```
 
 > [!NOTE]
@@ -14261,9 +14312,16 @@ ascli config email_test --smtp=@preset:smtp_google --notify-to=sample.dest@examp
 
 An e-mail notification can be sent upon transfer success and failure (one email per transfer job, one job being possibly multi session, and possibly after retry).
 
-To activate, use option `notify_to`.
+To activate, set the recipient with option `notify`, key `to`, e.g. `--notify.to=<EMAIL>`.
 
-A default e-mail template is used, but it can be overridden with option `notify_template`.
+A default e-mail template is used, but it can be overridden with `notify.template`.
+
+| Field | Type | Description |
+| -------- | ------ | -------------------------------------------------------------------------------- |
+| `template` | `String` | ERB template of the email, with its headers, instead of the default template of the command. Use `@file:` to read it from a file. |
+| `to` | `String` | Recipient of notifications. Notifications are sent only when it is set. |
+
+Options `notify_to` and `notify_template` are deprecated: use `notify.to` and `notify.template`.
 
 The environment provided contains the following additional variables:
 
@@ -14272,7 +14330,7 @@ The environment provided contains the following additional variables:
 - `ts` : the [**transfer-spec**](#transfer-specification) used for the transfer
 - `from_email` : email of sender (from `smtp` configuration)
 - `from_name` : name of sender (from `smtp` configuration)
-- `to` : recipient of the email (from `notify_to`)
+- `to` : recipient of the email (from `notify.to`)
 
 Example of template:
 
@@ -14456,7 +14514,7 @@ To activate, set env var `ASCLI_ENABLE_ECDSHA2` to `true`.
 
 JRuby may not implement all the algorithms supported by OpenSSH.
 
-Add the following to option `ssh_options`:
+Add the following to option `ssh`:
 
 ```json
 {"host_key":["rsa-sha2-512","rsa-sha2-256"],"kex":["curve25519-sha256","diffie-hellman-group14-sha256"],"encryption": ["aes256-ctr", "aes192-ctr", "aes128-ctr"]}
@@ -14465,7 +14523,7 @@ Add the following to option `ssh_options`:
 For example:
 
 ```shell
---ssh-options=@json:'{"host_key":["rsa-sha2-512","rsa-sha2-256"],"kex":["curve25519-sha256","diffie-hellman-group14-sha256"],"encryption": ["aes256-ctr", "aes192-ctr", "aes128-ctr"]}'
+--ssh=@json:'{"host_key":["rsa-sha2-512","rsa-sha2-256"],"kex":["curve25519-sha256","diffie-hellman-group14-sha256"],"encryption": ["aes256-ctr", "aes192-ctr", "aes128-ctr"]}'
 ```
 
 ### Error: "SSL_read: unexpected eof while reading"
@@ -14536,7 +14594,7 @@ The detailed reasoning is in the [Security Assurance Case](ASSURANCE_CASE.md).
 | Area | How `ascli` protects it | Details |
 | ---- | ------------------------ | ------- |
 | Credentials | Secret values are hidden in logs, results and error messages. Secrets can be kept in a vault instead of the configuration file: encrypted file, HashiCorp Vault, Keeper, 1Password, macOS keychain, Linux Secret Service. The configuration folder is readable only by the current user. | [Secret Vault](#secret-vault) |
-| Communications | API calls use HTTPS, and the certificate of the server is verified by default (disabled only with `--insecure=yes`). | [SSL CA certificate bundle](#configuring-the-ssl-ca-certificate-bundle) |
+| Communications | API calls use HTTPS, and the certificate of the server is verified by default (disabled only with `--tls.insecure=yes`). | [SSL CA certificate bundle](#configuring-the-ssl-ca-certificate-bundle) |
 | File transfers | Transfers use the IBM Aspera transfer engine (`ascp`), with the encryption in transit and at rest defined by the server and the transfer specification. | [Transfer Specification](#transfer-specification) |
 | Execution by a client that is not fully trusted (AI assistant, program that builds commands) | A security level restricts what commands can do: reading local files, executing code, writing files. The MCP server uses level `high` by default, and the client cannot change it. | [Security Level](#security-level) |
 | AI assistants (MCP server) | The AI client cannot execute code, cannot write files outside the folders that the user allows, and never sees secrets. Over HTTP, a token is mandatory when the server is not on the loopback address, and OAuth 2.0 with PKCE is supported. | [MCP server security](#security) |

@@ -264,13 +264,31 @@ module Aspera
           end
 
           it 'skips a format' do
-            execute('trevents', '--skip-format=mp4')
+            execute('trevents', '--skip.formats=mp4')
             expect(transfers).to(eq(%w[receive send]))
           end
 
+          it 'skips formats given as a list' do
+            execute('trevents', '--skip.formats=@list:,mp4,png')
+            expect(transfers).to(be_empty)
+          end
+
           it 'skips types' do
+            execute('trevents', '--skip.types=image')
+            expect(transfers).to(be_empty)
+          end
+
+          it 'skips with the deprecated options' do
+            execute('trevents', '--skip-format=mp4')
+            expect(transfers).to(eq(%w[receive send]))
+            transfers.clear
             execute('trevents', '--skip-types=image')
             expect(transfers).to(be_empty)
+          end
+
+          it 'refuses an unknown format or type' do
+            expect { execute('trevents', '--skip.formats=gif') }.to(raise_error(Cli::BadArgument, /skip/))
+            expect { execute('trevents', '--skip.types=sound') }.to(raise_error(Cli::BadArgument, /skip/))
           end
         end
 

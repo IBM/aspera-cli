@@ -31,8 +31,8 @@ module Aspera
           match:       /(does not match the server certificate|certificate verify failed)/,
           remediation: [
             'You can ignore SSL errors with either of the following options:',
-            '--insecure=yes  (global skip)',
-            '--ignore-certificate=@list,https://<address>[:<port>]  (selective skip)'
+            '--tls.insecure=yes  (global skip)',
+            '--tls.ignore=https://<address>[:<port>]  (selective skip)'
           ]
         },
         {

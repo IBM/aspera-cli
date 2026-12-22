@@ -104,7 +104,7 @@ module Aspera
           super
           @sdk_default_location = false
           @wizard = Wizard.new(self, context.main_folder)
-          # Values set through `on_set` callbacks are used below (sdk_folder)
+          # Values set through `on_set` callbacks are used below (sdk.folder)
           options.parse_options!
           # Method of the module `AscpActions` mounted by bundle `xfer`: config still works if this mount failed (see `include_mounts`)
           set_sdk_dir if respond_to?(:set_sdk_dir)
@@ -424,8 +424,10 @@ module Aspera
         option :plugin_folder,      description: "Folders where to find additional plugins (#{SpecialValues::DEF}: folder plugins of the configuration folder)", allowed: Option::Type::STRING_ARRAY, complete: :folder, security: :low,
           on_set: :plugin_folder_converted, deprecation: {last: '4.30.0', message: 'use --plugin.folder'}
         option :smtp,               schema: Schema::Registry::SMTP_OPTIONS
-        option :notify_to,          description: 'Email: Recipient for notification of transfers'
-        option :notify_template,    description: 'Email: ERB template for notification of transfers', security: :low
+        option :notify,             schema: Schema::Registry::NOTIFY_OPTIONS
+        # Deprecated options: read when the key of option `notify` is not set, see `Mailer.notify_value`
+        option :notify_to,          description: 'Email: Recipient for notification of transfers', deprecation: {last: '4.30.0', message: 'use --notify.to'}
+        option :notify_template,    description: 'Email: ERB template for notification of transfers', security: :low, deprecation: {last: '4.30.0', message: 'use --notify.template'}
         option :cache_tokens,       description: 'Save and reuse OAuth tokens', allowed: Option::Type::BOOLEAN, default: true
         option :expand_mounts,      description: 'Commands: list commands of sub-trees provided by another plugin', allowed: Option::Type::BOOLEAN, default: false
         # `on_set` callbacks of HTTP options are methods of `http_config`
@@ -673,7 +675,7 @@ module Aspera
               'username'                               => ASPERA,
               'ssAP'.downcase.reverse + 'drow'.reverse => DEMO_SERVER + ASPERA,
               # The demo server offers only host key `ssh-rsa` (SHA-1), not enabled by default in `Net::SSH` (browse, delete...)
-              'ssh_options'                            => {'host_key' => DEMO_SERVER_HOST_KEYS}
+              'ssh'                                    => {'host_key' => DEMO_SERVER_HOST_KEYS}
             }
           end
           cp[PresetManager::Key::DEFAULTS] ||= {}

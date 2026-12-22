@@ -9,7 +9,8 @@ ASCLI_ROOT=$(dirname "$(readlink -f "$0")")
 export GEM_HOME="$ASCLI_ROOT/gems"
 export GEM_PATH="$GEM_HOME"
 unset RUBYLIB RUBYOPT BUNDLE_GEMFILE BUNDLE_BIN_PATH BUNDLER_SETUP
-if [ -z "$ASCLI_SDK_FOLDER" ]; then
-  export ASCLI_SDK_FOLDER="$ASCLI_ROOT/sdk"
+# Option sdk: a plain value is the SDK folder (deprecated env var ASCLI_SDK_FOLDER still accepted)
+if [ -z "$ASCLI_SDK" ] && [ -z "$ASCLI_SDK_FOLDER" ]; then
+  export ASCLI_SDK="$ASCLI_ROOT/sdk"
 fi
 exec "$ASCLI_ROOT/ruby/bin/ruby" "$GEM_HOME/bin/ascli" "$@"

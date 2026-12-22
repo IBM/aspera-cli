@@ -97,6 +97,44 @@ components:
               type: integer
               description: Path MTU in bytes below which the small-MTU diagnostic is emitted (ascp measures 1492, 1006, 508 or 296).
               default: 1400
+    SdkOptions:
+      type: object
+      description: >-
+        Transfer SDK: where `ascp` and `transferd` are installed from, and where they are.
+        A plain value, e.g. `--sdk=/opt/aspera/sdk`, is the `folder`.
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          # A downloaded archive is extracted, then its executables are run: refused at levels medium and high (as option `sdk_url`)
+          x-security: low
+          description: >-
+            URL of the archive of the Transfer SDK to install, e.g. `file:///<PATH>` for an air-gapped installation.
+            `DEF`: selected from the list of archives read from `locations`.
+          default: DEF
+        locations:
+          type:
+            - array
+            - string
+          # The list gives the URLs of the archives to install: refused at levels medium and high (as option `locations_url`)
+          x-security: low
+          description: >-
+            URLs of the list of archives of the Transfer SDK, for each version and platform, tried in order.
+            A single URL can be given as a string. Empty: the default list.
+          items:
+            type: string
+          default:
+            - https://ibm.biz/sdk_location
+            - https://raw.githubusercontent.com/IBM/aspera-cli/refs/heads/main/docs/sdk_location.yaml
+        folder:
+          type: string
+          x-cli-complete: folder
+          # Executables of this folder are run: refused at levels medium and high (as option `sdk_folder`)
+          x-security: low
+          description: >-
+            Folder of the Transfer SDK (`ascp`, `transferd`, keys, `aspera.conf`): where it is installed, and where `ascp` is found.
+            `product:<NAME>`: `ascp` of an installed Aspera product (`product:FIRST`: the first one found), other files from the default folder.
+            Default: folder `sdk` of the main folder of Aspera applications, e.g. `$HOME/.aspera/sdk`.
     TransferAgentOptions:
       description: >-
         Transfer agent selector and agent-specific parameters.

@@ -259,11 +259,47 @@ RSpec.describe(Aspera::Plugins::Server::Commands) do
       described_class.new(context: ctx).instance_variable_get(:@ssh_opts)
     end
 
-    it 'lets Net::SSH ask for a password only with option interactive, unless set in ssh_options' do
+    # The runner declares option `ui`: this parser alone has the deprecated option `interactive` (same state, see `Parser#interactive?`)
+    it 'lets Net::SSH ask for a password only with option interactive, unless set in option ssh' do
       expect(ssh_options_for([])[:non_interactive]).to(be(true))
       expect(ssh_options_for(['--interactive=no'])[:non_interactive]).to(be(true))
       expect(ssh_options_for(['--interactive=yes'])[:non_interactive]).to(be(false))
-      expect(ssh_options_for(['--ssh-options=@json:{"non_interactive":false}'])[:non_interactive]).to(be(false))
+      expect(ssh_options_for(['--ssh=@json:{"non_interactive":false}'])[:non_interactive]).to(be(false))
+      expect(ssh_options_for(['--ssh.non_interactive=no'])[:non_interactive]).to(be(false))
+    end
+
+    it 'merges deprecated option ssh_options with option ssh, which wins' do
+      warnings = []
+      allow(Aspera::Log.log).to(receive(:warn)) { |message = nil, &block| warnings.push(message || block&.call) }
+      opts = ssh_options_for(['--ssh-options=@json:{"timeout":1,"keepalive":true}', '--ssh.timeout=2'])
+      expect(opts).to(include(timeout: 2, keepalive: true))
+      expect(warnings).to(include('Option ssh_options is deprecated after 4.30.0: use --ssh'))
+    end
+
+    it 'does not take option ssh_keys for option ssh' do
+      opts = ssh_options_for(['--ssh-keys=@list:,a,b', '--ssh.timeout=3'])
+      expect(opts).to(include(timeout: 3))
+      expect(opts).not_to(have_key(:keys))
+    end
+
+    {
+      'password'    => 'password',
+      'passphrase'  => 'passphrase',
+      'keys'        => 'ssh_keys',
+      'key_data'    => 'ssh_keys',
+      'port'        => 'url',
+      'host_name'   => 'url',
+      'user'        => 'username',
+      'remote_user' => 'username'
+    }.each do |key, option|
+      it "refuses key #{key} in option ssh, given by option #{option}" do
+        expect { ssh_options_for(["--ssh=@json:{\"#{key}\":\"x\"}"]) }
+          .to(raise_error(Aspera::Cli::BadArgument, "option ssh: key #{key}: use option #{option}"))
+      end
+    end
+
+    it 'accepts these keys in deprecated option ssh_options' do
+      expect(ssh_options_for(['--ssh-options=@json:{"port":22}'])).to(include(port: 22))
     end
   end
 

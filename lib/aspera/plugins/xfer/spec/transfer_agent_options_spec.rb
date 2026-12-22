@@ -21,7 +21,7 @@ module Aspera
         context = Context.new
         context.options = Parser.new('test', argv)
         # Declared by the config plugin
-        context.options.declare(:notify_to, description: 'Notify')
+        context.options.declare(:notify, schema: Aspera::Schema::Registry::NOTIFY_OPTIONS)
         # Declared by the runner
         context.options.declare(:dry_run, description: 'Dry run', allowed: Option::Type::BOOLEAN, default: false)
         context.options.add_option_preset(preset, 'test') unless preset.nil?
@@ -209,7 +209,7 @@ module Aspera
         end
       end
 
-      # The email of option `notify_to` is sent out of the process: it shows the transfer spec without its secrets
+      # The email of option `notify.to` is sent out of the process: it shows the transfer spec without its secrets
       describe 'notification by email' do
         let(:password) { SecureRandom.hex(8) }
         let(:token) { "Bearer #{SecureRandom.hex(8)}" }
@@ -221,7 +221,7 @@ module Aspera
         let(:values) { [] }
 
         it 'does not contain the secrets of the transfer spec, but the other parameters' do
-          ta = build_transfer_agent(['--notify-to=recipient@example.com'])
+          ta = build_transfer_agent(['--notify.to=recipient@example.com'])
           mailer = instance_double(Mailer)
           allow(mailer).to(receive(:send_email_template)) { |**args| values.push(args[:values]) }
           ta.instance_variable_get(:@context).mailer = mailer
@@ -259,7 +259,7 @@ module Aspera
           Dir.mktmpdir do |folder|
             context = Context.new
             context.options = Parser.new('test', [])
-            context.options.declare(:notify_to, description: 'Notify')
+            context.options.declare(:notify, schema: Aspera::Schema::Registry::NOTIFY_OPTIONS)
             context.main_folder = folder
             described_class.new(context)
             expect(Ascp::Installation.instance.referer_url).to(eq("#{Info::GEM_URL}/versions/#{VERSION}"))

@@ -38,7 +38,7 @@ components:
     UiOptions:
       type: object
       description: >-
-        User interface: how URLs to open, secrets and files are presented to the user.
+        User interface: how URLs to open, secrets and files are presented to the user, and whether missing values are asked.
         A plain value, e.g. `--ui=terminal`, is the `mode`.
       additionalProperties: false
       properties:
@@ -92,6 +92,16 @@ components:
             When set, it is used to open URLs, whatever the `mode`.
           items:
             type: string
+        interactive:
+          type: boolean
+          description: >-
+            Ask the user for missing mandatory options and arguments (e.g. a password), instead of failing.
+          default: false
+        ask_optional:
+          type: boolean
+          description: >-
+            With `interactive`: also ask for optional options that are not set.
+          default: false
     SecurityOptions:
       type: object
       description: >-
@@ -383,6 +393,22 @@ components:
           type: boolean
           description: Validate MCP tool call arguments.
           default: true
+    NotifyOptions:
+      type: object
+      description: >-
+        Email notifications, sent with the server of option `smtp`: status of transfers, events of some commands (e.g. `aoc admin analytics transfers`).
+      additionalProperties: false
+      properties:
+        to:
+          type: string
+          description: Recipient of notifications. Notifications are sent only when it is set.
+        template:
+          type: string
+          # ERB template: Ruby code executed (as option `notify_template`)
+          x-security: low
+          description: >-
+            ERB template of the email, with its headers, instead of the default template of the command.
+            Use `@file:` to read it from a file.
     SmtpOptions:
       type: object
       additionalProperties: false
@@ -666,6 +692,52 @@ components:
             Validity of a generated JWT, used to request a token. (OAuth)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
           default: 3600
+    TlsOptions:
+      type: object
+      description: >-
+        Validation of the certificates of servers (TLS): for REST calls and HTTP Gateway, and for transfers of `ascp` over WSS (agent `direct`).
+        Keys `ca_file`, `verify_mode` and `ssl_options` of option `http` also set TLS for REST calls and HTTP Gateway only, after these keys.
+      additionalProperties: false
+      properties:
+        insecure:
+          type: boolean
+          # Disabling the validation of the server certificate (man-in-the-middle): available at level low only (as option `insecure`)
+          x-security: low
+          description: >-
+            Do not validate any certificate.
+            Do not use in production.
+          default: false
+        ignore:
+          type:
+            - array
+            - string
+          # Disabling the validation of the server certificate (man-in-the-middle): available at level low only (as option `ignore_certificate`)
+          x-security: low
+          description: >-
+            URLs whose certificate is not validated, e.g. `https://<ADDRESS>:<PORT>`: only the address and the port are used.
+            A single URL can be given as a string.
+          items:
+            type: string
+        warn:
+          type: boolean
+          description: Warn when a certificate is not validated (once for each address and port).
+          default: true
+        trusted_certs:
+          type:
+            - array
+            - string
+          x-cli-complete: file
+          # The client chooses which certificate authority the server trusts (man-in-the-middle): available at level low only (as option `cert_stores`)
+          x-security: low
+          description: >-
+            Trusted certificates, instead of the default store of the system.
+            Each item is a file (PEM, one or several certificates), a folder, or `DEF` for the default locations of the system (OpenSSL, or env vars `SSL_CERT_FILE` and `SSL_CERT_DIR`).
+            For REST calls, a folder is looked up by OpenSSL: certificates are found by the hash of their subject (`openssl rehash`).
+            For `ascp` (WSS), the files of a folder with extension `.crt`, `.cer`, `.pem` or `.der` are given.
+            A single location can be given as a string. Not set or empty: default locations of the system.
+            Given to agent `direct` as its parameter `trusted_certs`, unless set in option `transfer`.
+          items:
+            type: string
     VaultHashicorpOptions:
       type: object
       description: >-

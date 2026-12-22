@@ -248,7 +248,7 @@ module Aspera
         context = Context.new
         context.options = Parser.new('test', argv)
         # Declared by the config plugin and the bootstrapper
-        context.options.declare(:notify_to, description: 'Notify')
+        context.options.declare(:notify, schema: Aspera::Schema::Registry::NOTIFY_OPTIONS)
         context.options.declare(:progress_bar, description: 'Display progress bar', allowed: Option::Type::BOOLEAN, default: true)
         context.main_folder = '/config'
         context.http_config = http_config

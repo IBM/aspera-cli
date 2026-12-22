@@ -8,6 +8,7 @@ require_relative '../parser'
 require_relative '../../assert'
 require_relative '../result'
 require_relative '../poll'
+require_relative '../mailer'
 require_relative '../command/registry'
 require_relative '../option/declarator'
 require_relative '../security'
@@ -554,7 +555,7 @@ module Aspera
           end
           # Options that make a read-only command change state at each run
           Aspera.assert(!options.get_option(:once_only), type: Cli::BadArgument) { 'Option poll: refused with option once_only: it saves state at each run' }
-          Aspera.assert(options.get_option(:notify_to).nil?, type: Cli::BadArgument) { 'Option poll: refused with option notify_to: it sends emails at each run' }
+          Aspera.assert(Mailer.notify_to(options).nil?, type: Cli::BadArgument) { 'Option poll: refused with option notify.to: it sends emails at each run' }
           Result::Poll.new(parameters, format: formatter&.format_type)
         end
 

@@ -3,7 +3,7 @@ prev_check:
   args:
     - preview
     - check
-    - --skip-types=office
+    - --skip.types=office
 prev_dcm:
   args:
     - preview
@@ -114,7 +114,7 @@ prev_trevents:
     - preview
     - trevents
     - --once-only=yes
-    - --skip-types=office
+    - --skip.types=office
     - --log-level=info
 prev_events_prep:
   args:
@@ -132,24 +132,24 @@ prev_events:
     - preview
     - events
     - --once-only=yes
-    - --skip-types=office
+    - --skip.types=office
     - --log-level=info
 prev_scan_skip:
   args:
     - preview
     - scan
-    - --skip-types=office
+    - --skip.types=office
     - --log-level=info
-    - --skip-folders=/special/folder
+    - --skip.folders=/special/folder
 prev_scan_skip_folders_multi:
   tags:
     - no_doc
   args:
     - preview
     - scan
-    - --skip-folders=foo
-    - --skip-folders=bar
-    - --skip-folders=@list:,1,2
+    - --skip.folders.0=foo
+    - --skip.folders.1=bar
+    - --skip.folders.2=baz
 prev_scan_filter_glob:
   tags:
     - no_doc
@@ -169,7 +169,7 @@ prev_folder:
     - preview
     - scan
     - "%id:1"
-    - --skip-types=office
+    - --skip.types=office
     - --log-level=info
     - "--root-url=aspera:"
     - --ts.target_rate_kbps=1000000

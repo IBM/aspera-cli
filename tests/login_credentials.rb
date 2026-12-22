@@ -23,7 +23,7 @@ module LoginCredentials
       stdout, stderr, status = Aspera::Environment.secure_execute(
         # `--out.secrets=yes`: else a password is displayed as `***`
         # Colors as `ascli` would display them on this terminal (the output is captured, so it does not detect it)
-        File.join(Paths::BIN, 'ascli'), "--home=#{Paths::TMP / 'ascli_home'}", '--interactive=no', '--out.secrets=yes', "--out.colors=#{$stderr.tty? ? 'yes' : 'no'}",
+        File.join(Paths::BIN, 'ascli'), "--home=#{Paths::TMP / 'ascli_home'}", '--ui.interactive=no', '--out.secrets=yes', "--out.colors=#{$stderr.tty? ? 'yes' : 'no'}",
         'config', 'echo', "@preset:#{preset}.#{key}",
         mode:       :capture,
         exception:  false,

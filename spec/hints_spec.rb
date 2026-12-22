@@ -24,7 +24,7 @@ module Aspera
 
       it 'gives the built-in hints of an error' do
         described_class.hint_for(OpenSSL::SSL::SSLError.new('certificate verify failed'), nil)
-        expect(lines.join("\n")).to(include('--insecure=yes'))
+        expect(lines.join("\n")).to(include('--tls.insecure=yes'))
       end
 
       it 'gives the hints added by bundles, after the built-in ones: whole message (String) or Regexp' do

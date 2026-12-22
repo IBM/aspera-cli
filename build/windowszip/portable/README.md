@@ -36,7 +36,7 @@ This executes `ascli` at each start of PowerShell: to avoid it, save the complet
 
 Configuration files are stored in `%USERPROFILE%\.aspera\ascli`, like with a regular installation.
 
-The launcher sets the SDK folder to `sdk` in this folder, unless environment variable `ASCLI_SDK_FOLDER` is already set.
+The launcher sets the SDK folder (option `sdk`) to `sdk` in this folder, unless environment variable `ASCLI_SDK` is already set.
 
 ## Uninstall
 

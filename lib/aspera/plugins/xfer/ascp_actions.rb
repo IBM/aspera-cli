@@ -19,21 +19,56 @@ module Aspera
       # Mounted on plugin config (manifest `mounts`): ASCP / Transferd related actions
       module AscpActions
         TRANSFERD_APP_NAME = 'sdk'
+        # Schema of option `sdk`
+        SDK_OPTIONS = 'transfer_opts:components.schemas.SdkOptions'
+        # Key of option `sdk` => deprecated option that it replaces
+        SDK_DEPRECATED = {'url' => :sdk_url, 'locations' => :locations_url, 'folder' => :sdk_folder}.freeze
+        private_constant :SDK_DEPRECATED
 
         class << self
           # Options of `ascp`, in the plugin class that includes the module (config): before its option `smtp`
           # @param base [Class] Plugin class
           def included(base)
-            base.option(:sdk_url,       description: 'Ascp: URL to get Aspera Transfer Executables',                    default: Cli::SpecialValues::DEF, security: :low, before: :smtp)
-            base.option(:locations_url, description: 'Ascp: URLs to get download locations of Aspera Transfer Daemon', allowed: Cli::Option::Type::STRING_ARRAY, default: Ascp::Installation.instance.transferd_urls, on_set: Ascp::Installation.instance.method(:transferd_urls=), security: :low, before: :smtp)
-            base.option(:sdk_folder,    description: 'Ascp: Path to folder with ascp (or product with "product:")',    on_set: Ascp::Installation.instance.method(:sdk_folder=), complete: :folder, security: :low, before: :smtp)
+            # All its keys are available at level `low` only (`x-security` in the schema): executables are downloaded and run
+            base.option(:sdk, schema: SDK_OPTIONS, allowed: [Hash, String], shorthand: 'folder', on_set: method(:sdk_option=), security: :low, before: :smtp)
+            # Deprecated options: same state as the keys of option `sdk`, see `sdk_value`
+            base.option(:sdk_url,       description: 'Ascp: URL to get Aspera Transfer Executables', security: :low, before: :smtp,
+              deprecation: {last: '4.30.0', message: 'use --sdk.url'})
+            base.option(:locations_url, description: 'Ascp: URLs to get download locations of Aspera Transfer Daemon', allowed: Cli::Option::Type::STRING_ARRAY, on_set: Ascp::Installation.instance.method(:transferd_urls=), security: :low, before: :smtp,
+              deprecation: {last: '4.30.0', message: 'use --sdk.locations'})
+            base.option(:sdk_folder,    description: 'Ascp: Path to folder with ascp (or product with "product:")', on_set: Ascp::Installation.instance.method(:sdk_folder=), complete: :folder, security: :low, before: :smtp,
+              deprecation: {last: '4.30.0', message: 'use --sdk.folder'})
+          end
+
+          # Value of a key of option `sdk`, else of the deprecated option that it replaces.
+          # @param options [Cli::Parser] Options, with option `sdk` declared
+          # @param key     [String]      Key of option `sdk`: `url`, `locations` or `folder`
+          # @return [Object, nil] Value, `nil` if not set
+          def sdk_value(options, key)
+            value = options.get_option(:sdk).transform_keys(&:to_s)[key]
+            value.nil? ? options.get_option(SDK_DEPRECATED.fetch(key)) : value
+          end
+
+          # `on_set` callback of option `sdk`: keys `locations` and `folder` set the state of `Ascp::Installation`, `url` is read with `sdk_value`.
+          # @param value [Hash] Merged value of the option
+          # @return [nil]
+          def sdk_option=(value)
+            value.transform_keys(&:to_s).each do |k, v|
+              case k
+              when 'url' then nil
+              when 'locations' then Ascp::Installation.instance.transferd_urls = Array(v)
+              when 'folder' then Ascp::Installation.instance.sdk_folder = v unless v.nil?
+              else Aspera.error_unexpected_value(k, type: Cli::BadArgument) { 'Option sdk: key (url, locations, folder)' }
+              end
+            end
+            nil
           end
         end
 
         # Set the SDK directory, checking default and former locations
         # If a product is selected for `ascp`, the SDK directory is still needed (keys, conf, transferd)
         def set_sdk_dir
-          sdk_folder = options.get_option(:sdk_folder)
+          sdk_folder = AscpActions.sdk_value(options, 'folder')
           product_selected = Ascp::Installation.product_selector?(sdk_folder)
           return unless sdk_folder.nil? || product_selected
           @sdk_default_location = true
@@ -50,7 +85,7 @@ module Aspera
           if product_selected
             Products::Transferd.sdk_directory = sdk_dir
           else
-            options.set_option(:sdk_folder, sdk_dir, source: :default)
+            options.set_option(:sdk, {'folder' => sdk_dir}, source: :default)
           end
         end
 

@@ -41,7 +41,7 @@ The central green component in the diagram represents the Ruby gem that implemen
 The main executable script that:
 
 - Sets up UTF-8 encoding for internationalization
-- Pre-parses early logging options before full initialization: `--log-level` / `--log.level`, `--log-format` / `--log.format`, `--logger` / `--log.type`
+- Pre-parses early logging options before full initialization: `--log-level` / `--log.level`, `--log-format` / `--log.format`, `--logger` / `--log.type` (`--log-format` and `--logger` are deprecated)
 - Loads optional code coverage (`aspera/coverage`)
 - Fixes the home directory on Windows via `Environment.instance.fix_home`
 - Delegates to the main CLI processor
@@ -580,7 +580,7 @@ Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/resul
 - **Progress Tracking**: File upload/download progress
 - **Session Management**: Connection pooling, SSL/TLS configuration, proxy auto-config ([`proxy_auto_config.rb`](../lib/aspera/proxy_auto_config.rb))
 
-Global HTTP settings are held in the `Rest::Parameters` singleton. The CLI HTTP/S and TLS options (`insecure`, `ignore_certificate`, `cert_stores`, `http` with its key `proxy`, …) are declared and applied by [`Cli::Http`](../lib/aspera/cli/http.rb) (`Context#http_config`). Paginated listing is handled by `Rest::List`.
+Global HTTP settings are held in the `Rest::Parameters` singleton. The CLI HTTP/S and TLS options (`tls`, `http` with its key `proxy`, …) are declared and applied by [`Cli::Http`](../lib/aspera/cli/http.rb) (`Context#http_config`). Paginated listing is handled by `Rest::List`.
 
 #### Product API Clients
 
@@ -1258,7 +1258,7 @@ Commands sent by an MCP client (`mcp server`) are untrusted input: they run in t
 **MCP mode shall not allow the execution of custom code, nor writing where the client chooses.**
 A feature that does one of the following is available only at level `low`:
 
-- Executes code or a command: ERB (`notify_template`), JavaScript (`http.proxy.pac`), a command (`ui.command`), a downloaded executable (`sdk_url`), scripts (`faspex5 postprocessing`)
+- Executes code or a command: ERB (`notify.template`), JavaScript (`http.proxy.pac`), a command (`ui.command`), a downloaded executable (`sdk.url`), scripts (`faspex5 postprocessing`)
 - Loads code: Ruby plugins (folder `plugins` of the configuration folder, `plugin.folder`), and what selects where they are loaded from (`home`)
 - Writes a file chosen by the client: `out.file`, `pid_file`; downloaded files go only in `writable_paths`
 

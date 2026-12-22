@@ -11,7 +11,7 @@ Highlights:
 * `cos`: commands on the objects of a bucket (`ls`, `cat`, `rename`, `delete`...). `faspex5`: retention and purge of application events.
 * Email with OAuth (option `smtp`), e.g. for Microsoft 365 and Google Workspace.
 * Help: `-h` describes each key of structured options, hides deprecated options, and a mistyped command, option value or option is reported before anything is executed, with the closest valid values for commands and values.
-* New options `http` (with the proxy), `lock` and `plugin` group former options, which are deprecated and still accepted.
+* New options `http` (with the proxy), `tls`, `lock`, `plugin`, `sdk`, `notify` and preview `skip`, and new keys of options `ui` and `log`, group former options, which are deprecated and still accepted.
 * Web login sessions last: a cached token is kept as long as it can be refreshed (it was deleted after 30 minutes).
 * `mcp server` and security levels `medium` and `high` hardened further: secrets of the configuration, local files and local programs. A server can no longer choose the direction of a transfer, nor the local files sent.
 * Transfer spec: new parameters (e.g. `filters`), and the parameters supported by each agent are checked against the agents.
@@ -30,6 +30,11 @@ Highlights:
   * Option `http`: `retry_on_timeout` also accepts a list of HTTP methods, e.g. `--http.retry_on_timeout=@list:,GET,POST`: a request without response in `read_timeout` is retried if its method is in the list. `true` (default) is `GET`: a `GET` without response is now retried.
   * New option `lock` (`--lock=help` shows its schema): `--lock.port` replaces `lock_port` (deprecated, still accepted), and `--lock.file` locks a file, which works across containers that share a volume. See the manual, section "Option: `lock`".
   * New option `plugin` (`--plugin=help` shows its schema): its key `folder` replaces option `plugin_folder` (deprecated, still accepted), and its key `market` declares the markets of plugins.
+  * New option `tls` (`--tls=help` shows its schema): validation of the certificates of servers, for REST calls, HTTP Gateway and `ascp` WSS. Its keys `insecure`, `ignore`, `warn` and `trusted_certs` replace options `insecure`, `ignore_certificate`, `warn_insecure` and `cert_stores` (deprecated, still accepted, also in presets). See the manual, section "HTTP socket parameters".
+  * New option `sdk` (`--sdk=help` shows its schema): its keys `url`, `locations` and `folder` replace options `sdk_url`, `locations_url` and `sdk_folder` (deprecated, still accepted). A plain value is the folder, e.g. `--sdk=/opt/aspera/sdk`: the portable packages set environment variable `ASCLI_SDK` (`ASCLI_SDK_FOLDER` is still accepted).
+  * New option `notify` (`--notify=help` shows its schema): its keys `to` and `template` replace options `notify_to` and `notify_template` (deprecated, still accepted).
+  * Option `ui`: new keys `interactive` and `ask_optional`, which replace options `interactive` and `ask_options` (deprecated, still accepted), e.g. `--ui.interactive=yes`.
+  * Option `log`: options `logger`, `log_format` and `log_secrets` are deprecated (still accepted): use `log.type`, `log.format` and `log.secrets`. Option `log_level` stays, as a shorthand of `log.level`.
   * Option `config_file`: `--config-file=@none:` runs without configuration file: no preset is read, and a command that changes the configuration fails.
   * Option `smtp`: new keys `auth`, the login method (`login` by default, `plain`, `cram_md5`, `xoauth2`), and `oauth`, the parameters of the OAuth token used instead of `password` with `xoauth2`, e.g. for Microsoft 365, which turns off the login with a password for SMTP by default at the end of December 2026, or for Google Workspace with a service account. See the manual, section "SMTP for email notifications".
   * Gem `mime-types` is no longer a dependency.
@@ -57,6 +62,9 @@ Highlights:
   * New commands `admin events purge policies list|show|modify` (retention policies of application events) and `admin events purge once` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
 * `preview`:
   * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. The application also gets the technical details of the video (codec, bit rate, frame rate, color, time code, audio tracks). It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick (not on Windows). A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
+  * New option `skip` (`--skip=help` shows its schema): its keys `folders`, `formats` and `types` replace options `skip_folders`, `skip_format` and `skip_types` (deprecated, still accepted). `formats` accepts a list, e.g. `--skip.formats=@list:,png,mp4`.
+* `server`:
+  * New option `ssh` (`--ssh=help` shows its schema), e.g. `--ssh.timeout=10`: it replaces `ssh_options` (deprecated, still accepted, also in presets). The credentials and the address of the server are given by their options: keys `password`, `passphrase`, `keys`, `key_data`, `port`, `host_name`, `user` and `remote_user` are refused in `ssh`.
 * `shares`:
   * New patch of Shares `docs/shares/zz_oauth2_token_lifetimes.rb`: the session of `--auth=web` lasts as long as a command is executed at least once every 15 days (24 hours without it). See the manual.
 * `transferd`:
@@ -104,7 +112,7 @@ Highlights:
 * Security levels `medium` and `high` (`mcp server`):
   * A secret of the configuration could be sent to a host chosen by the client. These are now sent only to a URL of the configuration:
     * every option whose name denotes a secret, e.g. `apikey` of `orchestrator` and `cos`, `api_key` of `transferd` (only `password`, `client_secret`, `private_key` and `passphrase` were checked);
-    * the secrets of options of type `Hash`: `smtp` (key `server`), `ssh_options` of `server`, `service_credentials` of `cos`;
+    * the secrets of options of type `Hash`: `smtp` (key `server`), `ssh_options` (now `ssh`) of `server`, `service_credentials` of `cos`;
     * the secrets of the transfer spec of a command (e.g. the token of Aspera on Cloud or Faspex 5), given to the transfer agent at the `url` of option `transfer`.
   * `preview scan`, `events`, `trevents` and `check` at level `medium`: the local storage and the folder of previews are checked with `allowed_paths` and `writable_paths`.
   * Option `http_options`: a key not in its schema is available at level `low` only: it could disable the check of the host name of the certificate, or choose a proxy. `download_partial_suffix` with a folder separator is refused.
@@ -148,6 +156,7 @@ Highlights:
 
 * `ascli`:
   * Security level `high` (default of `mcp server`): these commands are refused. Use level `medium` for `preview scan`, `events`, `trevents`, `check` and `config documentation`. Use level `low` for `config open`, `config tokens flush`, `config ascp install`, `node asperabrowser`, `transferd install`, `transferd service install`, `configure`, `uninstall` and `use`, and URL scheme `local:` of `server`.
+  * Security levels `medium` and `high`, plugin `server`: keys of option `ssh` (and `ssh_options`) not in its schema (e.g. `proxy`, `config`, `verify_host_key`) and `use_agent` are refused. The paths of option `ssh_keys` are checked against `security.allowed_paths` (refused at level `high`), unless they are read from the configuration. With a `url` that is not in the configuration, a key path of the configuration is refused, and the default keys (`~/.ssh/id_*`), `~/.ssh/config`, the agent of the operator and the keys of `ssh_options` (e.g. `keys`, `key_data`) are not used.
   * Proxy of REST calls (option `http_proxy`, now `http.proxy.url`): environment variable `http_proxy` is no longer set, so the processes started by `ascli` do not receive it. With a PAC script (`fpac`, now `http.proxy.pac`), `DIRECT` is a direct connection (it was the proxy of environment variable `http_proxy`, if any), and the script receives the URL with its scheme (`https`: it was `http` for any URL).
   * Option `-N` (`--no-default`) skips also the global default preset, as the manual describes it. To skip only the one of the plugin: `-N -P@preset:default.config`.
   * Plugin folders (option `plugin.folder`, not on Windows): a folder or a plugin that the group or others can write, or that is owned by another user than the current one or `root`, is not used: another user could make `ascli` run code as the current user. The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.

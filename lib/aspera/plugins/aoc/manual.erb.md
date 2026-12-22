@@ -523,8 +523,8 @@ The activity app can be queried with:
 <%=cmd%> aoc admin analytics transfers
 ```
 
-It supports filters and can send notifications using option `notify_to`.
-A template is defined using option `notify_template`:
+It supports filters and can send notifications using `notify.to`.
+A template is defined using `notify.template`:
 
 `mytemplate.erb`:
 
@@ -547,14 +547,14 @@ The environment provided contains the following additional variable:
 Example:
 
 ```shell
-<%=cmd%> aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify-to=active --notify-template=@file:mytemplate.erb
+<%=cmd%> aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify.to=active --notify.template=@file:mytemplate.erb
 ```
 
 Options:
 
 - `once_only`: keep track of the last date it was called, so that the next call gets only new events
 - `query`: filter (on API call)
-- `notify_to`, `notify_template`: send an email as specified by the template; the template can be placed in a file with the `@file:` modifier.
+- `notify.to`, `notify.template`: send an email as specified by the template; the template can be placed in a file with the `@file:` modifier.
 
 > [!NOTE]
 > This must not be executed in less than 5 minutes because the analytics interface accepts only a period of time between 5 minutes and 6 months.

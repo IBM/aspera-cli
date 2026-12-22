@@ -8,6 +8,7 @@ asperaconf
 asperatransferd
 asuserdata
 authed
+autocrlf
 autoloaded
 binutils
 bootstrapper
@@ -63,6 +64,7 @@ graphviz
 gtar
 gzipped
 hardlink
+headerlink
 hmac
 ICCP
 icode
@@ -92,10 +94,12 @@ linkname
 llms
 lualatex
 luatex
+Lucide
 LZMA
 mainfont
 markdownlint
 Matroska
+maxcount
 mergeable
 mfra
 millis
@@ -111,6 +115,7 @@ MSVC
 msys
 multiprocess
 mxfile
+Nagle
 noblanks
 nocheck
 noded
@@ -172,6 +177,7 @@ soffice
 soname
 squashfs
 SSEAR
+subsampling
 subshell
 substr
 superfences
@@ -179,7 +185,9 @@ systemsetup
 tamatebako
 tebako
 texlive
+timecode
 TOCTOU
+Toolset
 totp
 Tpng
 TRUNC
@@ -194,9 +202,3 @@ WRONLY
 XPDS
 xumlidot
 zipfile
-headerlink
-Lucide
-autocrlf
-Toolset
-subsampling
-timecode

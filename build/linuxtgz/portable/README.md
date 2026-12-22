@@ -31,7 +31,7 @@ ascli -v
 
 Configuration files are stored in `~/.aspera/ascli`, like with a regular installation.
 
-The launcher sets the SDK folder to `sdk` in this folder, unless environment variable `ASCLI_SDK_FOLDER` is already set.
+The launcher sets the SDK folder (option `sdk`) to `sdk` in this folder, unless environment variable `ASCLI_SDK` is already set.
 So, `ascli config transferd install` is not needed.
 
 ## Uninstall

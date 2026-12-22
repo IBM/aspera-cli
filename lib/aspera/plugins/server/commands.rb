@@ -36,13 +36,24 @@ module Aspera
         LOCAL_SCHEME = 'local'
         HTTPS_SCHEME = 'https'
         URI_SCHEMES = [SSH_SCHEME, LOCAL_SCHEME, HTTPS_SCHEME].freeze
-        # Schema of option `ssh_options`, in the schemas of the bundle (manifest `schemas`)
+        # Schema of option `ssh` (and deprecated `ssh_options`), in the schemas of the bundle (manifest `schemas`)
         SSH_OPTIONS = 'server_opts:components.schemas.SshOptions'
+        # Keys of `Net::SSH.start` refused in option `ssh`: the option that gives them (deprecated `ssh_options` accepts them)
+        SSH_DEDICATED_KEYS = {
+          password:    :password,
+          passphrase:  :passphrase,
+          keys:        :ssh_keys,
+          key_data:    :ssh_keys,
+          port:        :url,
+          host_name:   :url,
+          user:        :username,
+          remote_user: :username
+        }.freeze
 
         # Seconds allowed to connect to a server, and then to receive its SSH banner, when detecting it
         DETECT_TIMEOUT_SEC = 5
 
-        private_constant :SSH_SCHEME, :URI_SCHEMES
+        private_constant :SSH_SCHEME, :URI_SCHEMES, :SSH_DEDICATED_KEYS
 
         # A command of `ascmd` refused by the server exits with the code of its category
         Cli::ExitCode.add_error(AsCmd::Error, label: 'ascmd', code: Cli::ExitCode::API)
@@ -113,9 +124,14 @@ module Aspera
           @connection_type = :ssh
           @ascmd_executor = nil
           @server_transfer_spec = nil
-          @ssh_opts = options.get_option(:ssh_options).symbolize_keys
+          ssh = options.get_option(:ssh).symbolize_keys
+          SSH_DEDICATED_KEYS.each do |key, option|
+            Aspera.assert(!ssh.key?(key), type: Cli::BadArgument) { "option ssh: key #{key}: use option #{option}" }
+          end
+          # Deprecated option `ssh_options` (any key), overridden by option `ssh`
+          @ssh_opts = options.get_option(:ssh_options).symbolize_keys.merge(ssh)
           # After a failed authentication, Net::SSH asks for a password (or the passphrase of a key) in a terminal: only with option `interactive`
-          @ssh_opts[:non_interactive] = !options.get_option(:interactive) unless @ssh_opts.key?(:non_interactive)
+          @ssh_opts[:non_interactive] = !options.interactive? unless @ssh_opts.key?(:non_interactive)
         end
 
         # Read command line options
@@ -158,6 +174,7 @@ module Aspera
             Log.log.info { "No username provided: Assuming default transfer user: #{Aspera::Transfer::Spec::ACCESS_KEY_TRANSFER_USER}" }
           end
           server_transfer_spec['remote_user'] = options.get_option(:username, mandatory: true)
+          url_option = options.option_def(:url)
           if !server_uri.port.nil?
             @ssh_opts[:port] = server_uri.port
             server_transfer_spec['ssh_port'] = server_uri.port
@@ -171,7 +188,7 @@ module Aspera
           end
           ssh_key_list = options.get_option(:ssh_keys)
           if !ssh_key_list.nil?
-            ssh_key_list.map! { |p| File.expand_path(p) }
+            ssh_key_list = ssh_key_list.map { |path| ssh_key_path(path, options.option_def(:ssh_keys).source, url_option) }
             Log.dump(:ssh_keys, ssh_key_list)
             if !ssh_key_list.empty?
               @ssh_opts[:keys] = ssh_key_list
@@ -189,7 +206,30 @@ module Aspera
           # if user provided transfer spec has a token, we will use bypass keys
           cred_set = true if transfer.user_transfer_spec['token'].is_a?(String)
           Aspera.assert(cred_set, 'Either password, key, or transfer spec token must be provided', type: Cli::BadArgument)
+          if Cli::Security.instance.client_url?(url_option.value, url_option.source)
+            # At levels medium and high, with a server chosen by a client, no implicit credential of the operator:
+            # neither `~/.ssh/config` (identities, proxy command), nor the agent, nor the default keys `~/.ssh/id_*` (when no key is given),
+            # nor keys of a preset given in deprecated option `ssh_options`: only the keys of option `ssh_keys`, checked above
+            @ssh_opts[:config] = false
+            @ssh_opts[:use_agent] = false
+            @ssh_opts[:keys] = ssh_key_list || []
+            %i[key_data keycerts keycert_data].each { |key| @ssh_opts.delete(key) }
+          end
           return server_transfer_spec
+        end
+
+        # A key path given by the client is read only as allowed by the security level (as `@file:`).
+        # A key path of the operator (configuration, environment) is used as is, but, at levels medium and high, only with a URL of the configuration (as a secret).
+        # @param path       [String]            Path of a private key, from option `ssh_keys`
+        # @param source     [Symbol]            Source of option `ssh_keys` (`Option::Source`)
+        # @param url_option [Cli::Option::Value] Option `url`
+        # @return [String] Path to read
+        # @raise [Cli::BadArgument] If reading the key is refused at current level
+        def ssh_key_path(path, source, url_option)
+          security = Cli::Security.instance
+          return security.readable_path(path) unless security.operator_value?(path, source)
+          security.check_credential_host(what: 'option ssh_keys', secret: path, secret_source: source, url: url_option.value, url_source: url_option.source)
+          File.expand_path(path)
         end
 
         Sync::Operations::DIRECTIONS.each do |dir|
@@ -200,7 +240,8 @@ module Aspera
 
         option :ssh_keys,    description: 'SSH key path list', allowed: Cli::Option::Type::STRING_ARRAY
         option :passphrase,  description: 'SSH private key passphrase'
-        option :ssh_options, description: 'SSH options', schema: SSH_OPTIONS, sent_to: :url
+        option :ssh,         schema: SSH_OPTIONS, sent_to: :url
+        option :ssh_options, schema: SSH_OPTIONS, sent_to: :url, deprecation: {last: '4.30.0', message: 'use --ssh'}
 
         command :health, description: 'Check transfer health'
         command(:upload, description: 'Upload files to server', transfer_paths: :send, action: lambda do |**|

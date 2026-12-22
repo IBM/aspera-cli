@@ -74,7 +74,9 @@ class DocHelper
       Aspera::Log.log.info { "Generating: #{template}" }
       configuration.each do |k, preset_hash|
         preset_hash.each do |param_name, param_value|
-          param_value.map! { |fqdn| fqdn.gsub('aspera-emea', 'example') } if param_name.eql?('ignore_certificate') && param_value.is_a?(Array) && param_value.all?(String)
+          # URLs of `tls.ignore` (or of deprecated option `ignore_certificate`)
+          urls = param_name.eql?('tls') && param_value.is_a?(Hash) ? param_value['ignore'] : (param_value if param_name.eql?('ignore_certificate'))
+          urls.map! { |fqdn| fqdn.gsub('aspera-emea', 'example') } if urls.is_a?(Array) && urls.all?(String)
           next unless param_value.is_a?(String)
           next if param_value.start_with?('@preset:')
           if k.eql?('config') && param_name.eql?('version')

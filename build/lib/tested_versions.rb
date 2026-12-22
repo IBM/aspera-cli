@@ -141,7 +141,7 @@ module TestedVersions
     # @return [Array<Hash>] `agent`, `product`, `version`
     def detect_agents(servers)
       agents = []
-      # Default SDK folder, as `ascli` (the test configuration does not set `sdk_folder`)
+      # Default SDK folder, as `ascli` (the test configuration does not set `sdk.folder`)
       require 'aspera/cli/plugins/config'
       Aspera::Products::Transferd.sdk_directory = Aspera::Cli::Plugins::Config.default_app_main_folder(app_name: Aspera::Plugins::Xfer::AscpActions::TRANSFERD_APP_NAME)
       sdk = find_product(Aspera::Products::Transferd)

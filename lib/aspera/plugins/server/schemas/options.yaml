@@ -11,22 +11,145 @@ components:
   schemas:
     SshOptions:
       type: object
-      # `passphrase` decrypts the local private keys: not sent (the key signs, the server is option `url`)
+      # No key of the object is a host: the secrets (e.g. `password` of deprecated option `ssh_options`) go to option `url`
       x-sent-to: []
       description: >-
         Options of the SSH client library `Net::SSH` (method `start`), for the commands executed over SSH (e.g. `browse`, `delete`).
         Refer to https://net-ssh.github.io/net-ssh/Net/SSH.html#method-c-start
-      # Open: any option of `Net::SSH.start`, checked by the gem (the list depends on its version)
-      additionalProperties: true
+        A key not in the list is available at security level `low` only.
+        Credentials and the address of the server are given by options `password`, `passphrase`, `ssh_keys`, `url` and `username`.
+      # Any other option of `Net::SSH.start` (checked by the gem, the list depends on its version) can change the host (`proxy`, `host_name`),
+      # run a local program (`proxy`), read local files or use the credentials of the operator (`config`, `keycerts`, `forward_agent`, `identity_agent`),
+      # or disable the verification of the host key (`verify_host_key`, `known_hosts`): a client could reach another host with the credentials of the server,
+      # or a man-in-the-middle: available at level low only
+      additionalProperties:
+        x-security: low
       properties:
         use_agent:
           type: boolean
+          # The keys of the agent are the ones of the operator
+          x-security: low
           description: Use the keys of a running `ssh-agent`.
           default: false
-        passphrase:
-          type: string
-          description: Passphrase of the SSH private keys (also set by option `passphrase`).
         verbose:
           description: >-
             Log level of `Net::SSH`: an `Integer`, from `0` (debug) to `4` (fatal).
             Default: warnings.
+        timeout:
+          type: number
+          minimum: 0
+          description: Maximum time in seconds to wait for the connection to be established.
+        keepalive:
+          type: boolean
+          description: Send keep-alive messages when the connection is idle.
+          default: false
+        keepalive_interval:
+          type: integer
+          minimum: 1
+          description: Seconds of inactivity before a keep-alive message is sent.
+          default: 300
+        keepalive_maxcount:
+          type: integer
+          minimum: 0
+          description: Number of keep-alive messages without response before the connection is closed.
+          default: 3
+        compression:
+          oneOf:
+            - type: boolean
+            - type: string
+          description: Compression of the SSH session, `true`, or a method, e.g. `zlib@openssh.com`.
+          default: false
+        compression_level:
+          type: integer
+          minimum: 0
+          maximum: 9
+          description: Level of compression, when compression is used.
+        encryption:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: Encryption algorithms (ciphers), in order of preference.
+        hmac:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: MAC algorithms, in order of preference.
+        kex:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: Key exchange algorithms, in order of preference.
+        host_key:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+          description: Host key algorithms, in order of preference, e.g. `ssh-rsa` for an old server.
+        pubkey_algorithms:
+          type: array
+          items:
+            type: string
+          description: Public key algorithms for user authentication, in order of preference.
+        append_all_supported_algorithms:
+          type: boolean
+          description: Append all the algorithms supported by `Net::SSH` to the ones given.
+          default: false
+        auth_methods:
+          type: array
+          items:
+            type: string
+          description: Authentication methods to try, in order, e.g. `publickey`, `password`, `keyboard-interactive`.
+        keys_only:
+          type: boolean
+          description: Use only the keys given (option `ssh_keys`), not those of an agent.
+          default: false
+        number_of_password_prompts:
+          type: integer
+          minimum: 0
+          description: Number of times a password is asked (with option `interactive`).
+          default: 3
+        non_interactive:
+          type: boolean
+          description: Never ask for a password or a passphrase. Default from option `interactive`.
+        rekey_limit:
+          type: integer
+          minimum: 0
+          description: Bytes after which the session keys are renegotiated.
+        rekey_blocks_limit:
+          type: integer
+          minimum: 0
+          description: Blocks after which the session keys are renegotiated.
+        rekey_packet_limit:
+          type: integer
+          minimum: 0
+          description: Packets after which the session keys are renegotiated.
+        max_pkt_size:
+          type: integer
+          minimum: 1
+          description: Maximum size of a packet, in bytes.
+        max_win_size:
+          type: integer
+          minimum: 1
+          description: Maximum size of the window, in bytes.
+        minimum_dh_bits:
+          type: integer
+          minimum: 1
+          description: Minimum size in bits of the modulus of a Diffie-Hellman key exchange.
+        fingerprint_hash:
+          type: string
+          enum:
+            - MD5
+            - SHA256
+          description: Hash used for the fingerprints of host keys in messages.
+          default: SHA256
+        no_delay:
+          type: boolean
+          description: Disable the Nagle algorithm (`TCP_NODELAY`).
+          default: false

@@ -221,7 +221,7 @@ module Aspera
             File.write(File.join(home, 'config.yaml'), {
               'config'  => {'version' => VERSION},
               'default' => {'config' => 'glob'},
-              'glob'    => {'notify_to' => 'glob@example.com'}
+              'glob'    => {'notify' => {'to' => 'glob@example.com'}}
             }.to_yaml)
             example.run
           end
@@ -231,13 +231,13 @@ module Aspera
         def options_of(*argv) = Runner.new([*argv, '--show-config'], main_folder: @home).run_with_result.data
 
         it 'loads the global default preset' do
-          expect(options_of['notify_to']).to(eq('glob@example.com'))
+          expect(options_of['notify']['to']).to(eq('glob@example.com'))
         end
 
         it 'does not load the global default preset with -N, unless loaded by its name' do
-          expect(options_of('-N')).not_to(have_key('notify_to'))
-          expect(options_of('--no-default')).not_to(have_key('notify_to'))
-          expect(options_of('-N', '-P@preset:default.config')['notify_to']).to(eq('glob@example.com'))
+          expect(options_of('-N')['notify']).not_to(have_key('to'))
+          expect(options_of('--no-default')['notify']).not_to(have_key('to'))
+          expect(options_of('-N', '-P@preset:default.config')['notify']['to']).to(eq('glob@example.com'))
         end
 
         it 'uses the configuration file of option home by default' do
@@ -245,7 +245,7 @@ module Aspera
         end
 
         it 'has no configuration file with @none:, also when set by the program' do
-          expect(options_of('--config-file=@none:')).not_to(have_key('notify_to'))
+          expect(options_of('--config-file=@none:')['notify']).not_to(have_key('to'))
           expect(Runner.new(%w[config file --config-file=@none:], main_folder: @home).run_with_result).to(be_a(Result::Null))
           expect(Runner.new(%w[config file], main_folder: @home, config_file: nil).run_with_result).to(be_a(Result::Null))
           expect { Runner.new(%w[config preset set p1 key val], main_folder: @home, config_file: nil).run_with_result }

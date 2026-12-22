@@ -109,6 +109,26 @@ def human_challenge?(browser)
   browser.css(HUMAN_CHALLENGE_SELECTORS).any? { |e| element_visible?(e) }
 end
 
+# Enter the user name, then, for a two-step login (e.g. IBMid: no password field yet), click the button that continues
+# @param browser    [Ferrum::Browser] Browser on a login page
+# @param user_field [Ferrum::Node]    Field of the user name
+# @param username   [String]          User name
+# @param two_step   [Boolean]         `true` if the page has no password field
+# @param delay      [Float]           Visual delay
+# @param char_delay [Float]           Character delay
+def enter_username(browser, user_field, username, two_step:, delay:, char_delay:)
+  if user_field.value.to_s.empty?
+    type_slowly(user_field, username, char_delay)
+    sleep(delay) if delay.positive?
+  end
+  return unless two_step
+  next_btn = browser.css('button#continue-button, button[type="submit"], input[type="submit"]').find { |b| element_visible?(b) }
+  next_btn ||= browser.xpath('//button[contains(translate(., "CONTINUEXTSAV", "continuextsav"), "continue") or contains(translate(., "CONTINUEXTSAV", "continuextsav"), "next") or contains(translate(., "CONTINUEXTSAV", "continuextsav"), "suivant")]').find { |b| element_visible?(b) }
+  return unless next_btn
+  next_btn.click
+  sleep(1)
+end
+
 # Automate external OAuth login in browser (e.g. Aspera on Cloud / Faspex 5)
 # @param browser      [Ferrum::Browser] Chrome browser instance
 # @param target_uri   [URI] Target URL
@@ -169,20 +189,7 @@ def automate_external_login(browser, target_uri, login_preset, delay, char_delay
       user_field = visible_inputs.find { |i| user_names.include?(i.attribute('name')) || user_ids.include?(i.attribute('id')) || i.attribute('type') == 'email' }
       # Unknown names (e.g. Faspex 5 login page): first visible text input, other than the password
       user_field ||= visible_inputs.find { |i| text_types.include?(i.attribute('type')) && !i.equal?(pass_field) }
-      if user_field
-        if user_field.value.to_s.empty?
-          type_slowly(user_field, creds[:username], char_delay)
-          sleep(delay) if delay.positive?
-        end
-        unless pass_field
-          next_btn = browser.css('button#continue-button, button[type="submit"], input[type="submit"]').find { |b| element_visible?(b) }
-          next_btn ||= browser.xpath('//button[contains(translate(., "CONTINUEXTSAV", "continuextsav"), "continue") or contains(translate(., "CONTINUEXTSAV", "continuextsav"), "next") or contains(translate(., "CONTINUEXTSAV", "continuextsav"), "suivant")]').find { |b| element_visible?(b) }
-          if next_btn
-            next_btn.click
-            sleep(1)
-          end
-        end
-      end
+      enter_username(browser, user_field, creds[:username], two_step: pass_field.nil?, delay: delay, char_delay: char_delay) if user_field
     end
 
     # Step 2: enter password and submit when password field is visible

@@ -69,7 +69,7 @@ module Aspera
             detection_info = plugin_klass.detect(app_url)
           rescue OpenSSL::SSL::SSLError => e
             Log.log.warn(e.message)
-            Log.log.warn('Use option --insecure=yes to allow unchecked certificate') if e.message.include?('cert')
+            Log.log.warn('Use option --tls.insecure=yes to allow unchecked certificate') if e.message.include?('cert')
           rescue StandardError => e
             Log.log.debug { "detect error: [#{e.class}] #{e}" }
             next

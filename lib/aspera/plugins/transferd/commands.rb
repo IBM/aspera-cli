@@ -13,6 +13,7 @@ require_relative '../../log'
 require_relative '../../assert'
 require_relative 'service'
 require_relative 'product'
+require_relative '../xfer/ascp_actions'
 
 module Aspera
   module Plugins
@@ -89,7 +90,7 @@ module Aspera
           command(
             :versions, description: 'List the installed versions of the SDK (SDK folder named current)',
             action: lambda do |**|
-              sdk_folder = options.get_option(:sdk_folder, mandatory: true)
+              sdk_folder = sdk_folder_option
               Cli::Result::ObjectList.new(Service.versions(sdk_folder), fields: %w[version folder current])
             end
           )
@@ -132,7 +133,7 @@ module Aspera
 
         # Install the transfer SDK (ascp + transferd) from a URL or using the default source.
         # Version defaults to `Cli::Info::SDK_VERSION`; pass `LATEST` as argument to install the latest available version.
-        # Nothing is done if this version is already installed in the SDK folder (not checked if option `sdk_url` is set).
+        # Nothing is done if this version is already installed in the SDK folder (not checked if option `sdk.url` is set).
         # SDK locations are read once, and only if needed (each read is counted as a download in statistics):
         # not if the given version is already installed, but always for `LATEST` (to know that version).
         # Also called by the deprecated command `config ascp install`.
@@ -209,22 +210,30 @@ module Aspera
           return transfer_options.slice('url', 'api_key', 'ca_file')
         end
 
-        # @return [String, nil] Value of option `sdk_url`, or nil to select the archive from the SDK locations (`DEF`)
+        # @return [String, nil] Value of `sdk.url`, or nil to select the archive from the SDK locations (`DEF`, or not set)
         def sdk_url_option
-          sdk_url = options.get_option(:sdk_url, mandatory: true)
-          return sdk_url.eql?(Cli::SpecialValues::DEF) ? nil : sdk_url
+          sdk_url = Xfer::AscpActions.sdk_value(options, 'url')
+          return sdk_url.nil? || sdk_url.eql?(Cli::SpecialValues::DEF) ? nil : sdk_url
+        end
+
+        # @return [String] Value of `sdk.folder`: SDK folder, or product selector
+        # @raise [Cli::BadArgument] if not set
+        def sdk_folder_option
+          sdk_folder = Xfer::AscpActions.sdk_value(options, 'folder')
+          Aspera.assert(!sdk_folder.nil?, type: Cli::BadArgument) { 'Missing mandatory option: sdk.folder' }
+          sdk_folder
         end
 
         # Common processing of the commands of `transferd service` that act on the system.
         # Refuses to run if the system is not supported or the user is not root, unless `--dry-run=yes`.
         # @yieldparam host       [Service::Host] Access to the system
-        # @yieldparam sdk_folder [String]  Option `sdk_folder`, or link `current` of the layout
+        # @yieldparam sdk_folder [String]  Option `sdk.folder`, or link `current` of the layout
         # @yieldparam dry_run    [Boolean] Option `dry_run`
         def transferd_service
           host = Service::Host.new
           dry_run = options.get_option(:dry_run)
           Service.assert_supported(host, dry_run: dry_run)
-          sdk_folder = options.get_option(:sdk_folder, mandatory: true)
+          sdk_folder = sdk_folder_option
           Aspera.assert(!Ascp::Installation.product_selector?(sdk_folder), type: Cli::BadArgument) { 'The service requires a SDK folder, not a product' }
           yield(host, sdk_folder, dry_run)
         end

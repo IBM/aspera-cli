@@ -1224,7 +1224,7 @@ properties:
   wss_cert_auth_path:
     description: >-
       Path of the file of the certificate authority (PEM) that verifies the certificate of the Web Socket service.
-      Agent `direct`: by default, the certificate stores of option `cert_stores`.
+      Agent `direct`: by default, the trusted certificates of option `tls` (`trusted_certs`).
     type: string
     x-agents:
       - direct
