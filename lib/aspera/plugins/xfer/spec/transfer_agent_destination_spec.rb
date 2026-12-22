@@ -3,8 +3,8 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-# Tests for TransferAgent#start: the restriction on written files (option `security`, `writable_paths`)
-# applies to the destination folder only when the transfer agent writes on the local system.
+# Tests for TransferAgent#start: the restrictions on written files (option `security`, `writable_paths`) and on read files (`allowed_paths`)
+# apply to the destination folder and to the sources of the user only when the transfer agent works on the local system.
 # The agent_instance is doubled; no real transfer is started.
 
 require_relative '../../../hash_ext'
@@ -14,6 +14,7 @@ require_relative '../../../cli/security'
 require_relative '../transfer_agent'
 require_relative '../../../agent/base'
 require_relative '../../node/agent'
+require_relative '../../transferd/agent'
 require 'bundler/setup'
 require 'tmpdir'
 
@@ -30,13 +31,15 @@ module Aspera
         FileUtils.rm_rf(tmpdir)
       end
 
-      # @param local     [Boolean] Value of `local_destination?` of the agent
-      # @param to_folder [String]  Destination folder (option `to_folder`)
+      # @param local     [Boolean]     Value of `local_files?` of the agent
+      # @param to_folder [String]      Destination folder (option `to_folder`)
+      # @param sources   [Array<Hash>] Paths of the user
+      # @param ts        [Hash]        Option `ts`
       # @return [TransferAgent] with a doubled agent, in asynchronous mode (no wait for completion)
-      def transfer_agent(local:, to_folder:)
+      def transfer_agent(local:, to_folder:, sources: [{'source' => '/src/file.txt'}], ts: {})
         ta = described_class.allocate
-        ta.instance_variable_set(:@user_transfer_spec, {})
-        ta.instance_variable_set(:@transfer_paths, [{'source' => '/src/file.txt'}])
+        ta.instance_variable_set(:@user_transfer_spec, ts)
+        ta.instance_variable_set(:@transfer_paths, sources)
         ta.instance_variable_set(:@notification_cb, nil)
         ta.instance_variable_set(:@httpgw_url_lambda, nil)
         options = double('Options')
@@ -45,7 +48,7 @@ module Aspera
         allow(options).to(receive(:get_option).with(:transfer_info).and_return({}))
         allow(options).to(receive(:get_option).with(:transfer).and_return({'agent' => 'httpgw', 'asynchronous' => true}))
         ta.instance_variable_set(:@context, double('Context', persistency: Aspera::PersistencyFolder.new(tmpdir), main_folder: tmpdir, options: options))
-        agent = double('Agent', local_destination?: local, last_job_id: 'job', in_process?: true, transfer_id: 'job', async_params: {})
+        agent = double('Agent', local_files?: local, last_job_id: 'job', in_process?: true, transfer_id: 'job', async_params: {})
         allow(agent).to(receive(:start_transfer)) { |spec, **| started.push(spec) }
         # The agent is a double: its name is the one of the option
         allow(Aspera::Agent::Factory.instance).to(receive(:agent_name).with(agent).and_return(:httpgw))
@@ -58,9 +61,68 @@ module Aspera
         {'direction' => 'receive', 'remote_host' => 'host.example.com', 'remote_user' => 'xfer', 'paths' => [{'source' => '/file.txt'}]}
       end
 
-      it 'tells that agents write on the local system, except agent node' do
-        expect(Agent::Base.allocate.local_destination?).to(be(true))
-        expect(Aspera::Plugins::Node::Agent.allocate.local_destination?).to(be(false))
+      # @return [Hash] Transfer spec that sends files
+      def send_spec
+        {'direction' => 'send', 'remote_host' => 'host.example.com', 'remote_user' => 'xfer'}
+      end
+
+      it 'tells that agents work on the local system, except agent node and a remote daemon of transferd' do
+        expect(Agent::Base.allocate.local_files?).to(be(true))
+        expect(Aspera::Plugins::Node::Agent.allocate.local_files?).to(be(false))
+        transferd = Aspera::Plugins::Transferd::Agent.allocate
+        transferd.instance_variable_set(:@local, false)
+        expect(transferd.local_files?).to(be(false))
+        transferd.instance_variable_set(:@local, true)
+        expect(transferd.local_files?).to(be(true))
+      end
+
+      it 'sends any local file at level low' do
+        transfer_agent(local: true, to_folder: nil).start(send_spec, direction: 'send')
+        expect(started.first['paths']).to(eq([{'source' => '/src/file.txt'}]))
+      end
+
+      context 'with security level medium' do
+        let(:allowed) { File.join(tmpdir, 'allowed') }
+        let(:file) { File.join(allowed, 'file.txt') }
+
+        before do
+          FileUtils.mkdir_p(allowed)
+          File.write(file, 'x')
+          File.write(File.join(tmpdir, 'other.txt'), 'x')
+          security.options = {'level' => 'medium', 'allowed_paths' => [allowed]}
+        end
+
+        it 'refuses a local source that is not in allowed paths' do
+          sources = [{'source' => file}, {'source' => File.join(tmpdir, 'other.txt')}]
+          expect { transfer_agent(local: true, to_folder: nil, sources: sources).start(send_spec, direction: 'send') }.to(raise_error(BadArgument, /no such file in security.allowed_paths/))
+          expect(started).to(be_empty)
+        end
+
+        it 'refuses a link in allowed paths to a file outside' do
+          File.symlink(File.join(tmpdir, 'other.txt'), File.join(allowed, 'link.txt'))
+          expect { transfer_agent(local: true, to_folder: nil, sources: [{'source' => File.join(allowed, 'link.txt')}]).start(send_spec, direction: 'send') }
+            .to(raise_error(BadArgument, /no such file in security.allowed_paths/))
+        end
+
+        it 'sends a source in allowed paths, path unchanged, and a faux file' do
+          sources = [{'source' => file, 'destination' => 'renamed.txt'}, {'source' => 'faux:///big.bin?10m'}]
+          transfer_agent(local: true, to_folder: nil, sources: sources).start(send_spec, direction: 'send')
+          expect(started.first['paths']).to(eq(sources))
+        end
+
+        it 'checks a source relative to source_root of option ts' do
+          transfer_agent(local: true, to_folder: nil, sources: [{'source' => 'file.txt'}], ts: {'source_root' => allowed}).start(send_spec, direction: 'send')
+          expect(started.first['paths']).to(eq([{'source' => 'file.txt'}]))
+          expect { transfer_agent(local: true, to_folder: nil, sources: [{'source' => 'other.txt'}], ts: {'source_root' => tmpdir}).start(send_spec, direction: 'send') }
+            .to(raise_error(BadArgument, /no such file in security.allowed_paths/))
+        end
+
+        it 'does not check the sources on a remote system, nor the paths set by the command' do
+          outside = [{'source' => File.join(tmpdir, 'other.txt')}]
+          transfer_agent(local: false, to_folder: nil, sources: outside).start(send_spec, direction: 'send')
+          transfer_agent(local: true, to_folder: nil).start(send_spec, direction: 'send', paths: outside)
+          expect(started.map { |spec| spec['paths'] }).to(eq([outside, outside]))
+        end
       end
 
       it 'gives the destination as is at level low' do

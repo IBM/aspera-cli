@@ -144,7 +144,7 @@ module Aspera
         it 'receives the files of the server' do
           server_spec = transfer_spec.merge('direction' => 'receive', 'paths' => [{'source' => '/package/file'}])
           ta = build_transfer_agent(['--dry-run=yes'])
-          allow(ta).to(receive(:agent_instance).and_return(double('Agent', local_destination?: false)))
+          allow(ta).to(receive(:agent_instance).and_return(double('Agent', local_files?: false)))
           expect(ta.start(server_spec, direction: 'receive').transfer_spec['paths']).to(eq([{'source' => '/package/file'}]))
         end
 
@@ -220,7 +220,7 @@ module Aspera
 
       # The agent of option `transfer` receives the final transfer spec, with the secrets of the command (e.g. token of the application)
       describe 'agent URL at security level high' do
-        let(:agent) { double('Agent', local_destination?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
+        let(:agent) { double('Agent', local_files?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
         let(:transfer_spec) { {'remote_host' => 'server.example.com', 'direction' => 'send', 'token' => "Bearer #{SecureRandom.hex(8)}"} }
 
         before do
@@ -270,7 +270,7 @@ module Aspera
         let(:transfer_spec) do
           {'remote_host' => 'server.example.com', 'direction' => 'send', 'remote_password' => password, 'token' => token, 'ssh_private_key' => key}
         end
-        let(:agent) { double('Agent', local_destination?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
+        let(:agent) { double('Agent', local_files?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
         let(:values) { [] }
 
         it 'does not contain the secrets of the transfer spec, but the other parameters' do

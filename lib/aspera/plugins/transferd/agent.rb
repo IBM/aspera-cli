@@ -161,6 +161,7 @@ module Aspera
           addresses = self.class.checked_addresses(url)
           # Same decision as `required_security_level`, on the same addresses: a daemon is started only on the local host (level `medium`)
           local = Product.local_addresses?(addresses)
+          @local = local
           # A remote daemon is connected to at the address checked, not at its name
           @connect_endpoint = Product.pinned_endpoint(@daemon_endpoint, addresses) unless local
           begin
@@ -175,6 +176,12 @@ module Aspera
             raise Aspera::Transfer::Error, "No transfer daemon answers on #{@daemon_endpoint}: a daemon is started only on an address of the local host" unless local
             start_daemon(api_key, ca_file, auto_port: is_local_auto_port)
           end
+        end
+
+        # A remote daemon reads and writes the files of its own host
+        # @return [Boolean] `true` for a daemon on the local host (see `Agent::Base#local_files?`)
+        def local_files?
+          @local
         end
 
         # Actual endpoint the daemon is listening on (resolved after connect, e.g. when port 0 was used)

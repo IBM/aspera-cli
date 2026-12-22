@@ -280,7 +280,7 @@ module Aspera
       end
 
       # Read a local file chosen by the caller, e.g. `@file:`, or a command that reads a file to display something about it.
-      # Not for a file that a command sends (e.g. upload, import of a workflow): not restricted, as transfers.
+      # For the local files of an upload, see `readable_path` in `TransferAgent#start`.
       # @param path [String] Path of a file to read
       # Other arguments are those of `File.read`, e.g. `binmode: true` for bytes
       # @return [String] Content of the file
@@ -302,7 +302,7 @@ module Aspera
       # At level `medium` and `high`, files can be written only in `writable_paths` (none by default): the real path of the folder is checked,
       # so that neither `..` nor a symbolic link leads outside of them.
       # @param path [String] Local path of a file or folder to write, that may not exist yet
-      #   (not called for a transfer agent that writes on a remote system, see `Agent::Base#local_destination?`)
+      #   (not called for a transfer agent that writes on a remote system, see `Agent::Base#local_files?`)
       # @return [String] Path to write: unchanged at level `low` (no restriction), else the real path
       # @raise [BadArgument] If writing is refused at current level
       def writable_path(path)

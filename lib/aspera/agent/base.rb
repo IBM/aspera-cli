@@ -56,10 +56,10 @@ module Aspera
         end
       end
 
-      # Where received files are written (direction `receive`).
-      # Override in agents that write on a remote system (node): the destination is then not a local path.
-      # @return [Boolean] `true` if the destination folder is on the local system: restrictions on local writes apply (see `Cli::Security`)
-      def local_destination?
+      # Where the files of the transfer are: sources read (direction `send`) and destination written (direction `receive`).
+      # Override in agents whose files are on a remote system (node, remote daemon of transferd): the paths are then not local paths.
+      # @return [Boolean] `true` if the files are on the local system: restrictions on local reads and writes apply (see `Cli::Security`)
+      def local_files?
         true
       end
 

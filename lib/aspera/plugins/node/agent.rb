@@ -76,9 +76,9 @@ module Aspera
           @transfer_id = nil
         end
 
-        # Received files are written on the node, not on the local system
+        # Files are read and written on the node, not on the local system
         # @return [Boolean] `false`
-        def local_destination?
+        def local_files?
           false
         end
 
