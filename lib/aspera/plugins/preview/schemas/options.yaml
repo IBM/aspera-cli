@@ -23,6 +23,8 @@ properties:
   thumb_vid_scale:
     description: 'PNG thumbnail of video: frame size, as `ffmpeg` scale filter argument.'
     type: string
+    # Inside quotes of the filter: no quote, no escape, nothing that ends the filter
+    pattern: '^[-+*/A-Za-z0-9_(),:.= ]+$'
     default: '-1:min(ih,100)'
   thumb_vid_fraction:
     description: 'PNG thumbnail of video (`fixed`): position of the snapshot, as a fraction of the video duration.'
@@ -59,6 +61,8 @@ properties:
   video_scale:
     description: 'MP4 video preview: frame size, as `ffmpeg` scale filter argument.'
     type: string
+    # Inside quotes of the filter: no quote, no escape, nothing that ends the filter
+    pattern: '^[-+*/A-Za-z0-9_(),:.= ]+$'
     default: 'min(iw,360):-2'
   video_start_sec:
     description: 'Video: start offset (in seconds) of MP4 video preview and of `animated` PNG thumbnail.'
@@ -70,10 +74,13 @@ properties:
       MP4 video preview (`reencode`): `ffmpeg` video codec, e.g. `libx264`, `h264_videotoolbox`, `h264_nvenc`.
       Default: first available H.264 encoder.
     type: string
+    pattern: '^[A-Za-z0-9][A-Za-z0-9_-]*$'
   reencode_ffmpeg:
     description: >-
       MP4 video preview (`reencode`): `ffmpeg` options replacing the default ones.
     type: object
+    # Any `ffmpeg` option: other inputs (`-i`) and outputs read and write any local file
+    x-security: low
     additionalProperties: false
     properties:
       in:

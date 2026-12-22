@@ -3061,7 +3061,8 @@ A sub-option of an option is restricted in the same way: it is marked `x-securit
 At level `high`, a transfer uses an agent that runs on a host that the user controls, not the local host: agent `node`, or agent `transferd` attached to a remote daemon (parameter `url` of a daemon on another host).
 An agent that runs on the local host is refused: `direct` (local `ascp`), a local `transferd` daemon (started by `ascli`, or on a loopback address), `connect` and `desktop` (local applications), and `httpgw` (the files pass through the process).
 These agents read and write local files and run local programs, so they are available at levels `low` and `medium` only.
-For the same reason, commands `preview scan`, `events`, `trevents` and `check` (they run `ffmpeg` and ImageMagick on local copies of the files), and `config documentation` (starts the browser), are available at levels `low` and `medium` only.
+For the same reason, commands `preview scan`, `events`, `trevents`, `check`, `test` and `show` (they run `ffmpeg` and ImageMagick on local copies of the files), and `config documentation` (starts the browser), are available at levels `low` and `medium` only.
+Option `reencode_ffmpeg` of `preview` gives any option to `ffmpeg` (for example another input or output file): it is available at level `low` only.
 The default agent is `direct`, so a transfer at level `high` without an agent is refused: set option `transfer` to a remote agent, for example `--transfer.agent=node`.
 
 Options are evaluated in the order of the command line: place `--security` before options that use extended values.
@@ -12628,6 +12629,7 @@ When generating preview files, the following options can be modified on command 
 | `video_start_sec` | `Integer` | Video: start offset (in seconds) of MP4 video preview and of `animated` PNG thumbnail.<br/>Default: `10`. |
 
 For video preview with method `reencode`, the whole set of `ffmpeg` options can be overridden with option `reencode_ffmpeg`: it is a `Hash` with two keys: `in` and `out`, each is an `Array` with the native options to `ffmpeg`.
+As these options can read and write any local file, `reencode_ffmpeg` is available at security level `low` only.
 
 ### Execution
 

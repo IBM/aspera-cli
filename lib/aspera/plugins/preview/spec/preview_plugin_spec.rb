@@ -173,6 +173,63 @@ module Aspera
           end
         end
 
+        describe 'test and show: local files and tool options by security level' do
+          let(:events) { [] }
+          let(:security) { Cli::Security.instance }
+          let(:allowed) { File.join(tmp, 'allowed').tap { |dir| FileUtils.mkdir_p(dir) } }
+          let(:writable) { File.join(tmp, 'writable').tap { |dir| FileUtils.mkdir_p(dir) } }
+          let(:outside) { File.join(tmp, 'outside').tap { |dir| FileUtils.mkdir_p(dir) } }
+          let(:source) { File.join(allowed, 'a.mp4').tap { |f| File.write(f, 'mp4') } }
+
+          before { allow(generator).to(receive(:generate)) }
+
+          after { security.reset }
+
+          # @param level [String] Security level
+          def set_security(level)
+            security.reset
+            security.options = {'level' => level, 'allowed_paths' => [allowed], 'writable_paths' => [writable]}
+          end
+
+          it 'refuses test and show at level high (local programs)' do
+            set_security('high')
+            %w[test show].each do |command|
+              expect { execute(command, source) }.to(raise_error(Cli::BadArgument, /disabled by security level high/))
+            end
+            expect(Generator).not_to(have_received(:new))
+          end
+
+          it 'does not write the preview outside of writable paths at level medium' do
+            set_security('medium')
+            expect { execute('test', source, 'mp4', "--base=#{File.join(outside, 'p')}") }.to(raise_error(Cli::BadArgument, /not in security.writable_paths/))
+            expect(Generator).not_to(have_received(:new))
+          end
+
+          it 'writes the preview in writable paths at level medium' do
+            set_security('medium')
+            expect(execute('test', source, 'mp4', "--base=#{File.join(writable, 'p')}").data).to(start_with('Generated: ').and(end_with('p.mp4')))
+          end
+
+          it 'refuses options given to ffmpeg as they are at level medium (other inputs and outputs)' do
+            set_security('medium')
+            expect { execute('test', source, 'mp4', "--base=#{File.join(writable, 'p')}", '--reencode-ffmpeg=@json:{"in":["-i","/etc/hosts"]}') }
+              .to(raise_error(Cli::BadArgument, /option reencode_ffmpeg: disabled by security level medium/))
+          end
+
+          it 'accepts options given to ffmpeg as they are at level low' do
+            set_security('low')
+            expect(execute('test', source, 'mp4', "--base=#{File.join(writable, 'p')}", '--reencode-ffmpeg=@json:{"out":["-crf","30"]}').data).to(start_with('Generated: '))
+          end
+
+          it 'refuses a scale that leaves the quotes of the ffmpeg filter, at any level' do
+            set_security('low')
+            expect { execute('test', source, 'mp4', "--video-scale=1:1',movie=/etc/hosts") }.to(raise_error(Cli::BadArgument, /video_scale: invalid value/))
+            expect { execute('test', source, 'png', '--thumb-vid-scale=1:1\\') }.to(raise_error(Cli::BadArgument, /thumb_vid_scale: invalid value/))
+            expect { execute('test', source, 'mp4', '--video-codec=-i') }.to(raise_error(Cli::BadArgument, /video_codec: invalid value/))
+            expect(execute('test', source, 'mp4', "--base=#{File.join(writable, 'p')}", '--video-scale=w=min(iw,360):h=-2').data).to(start_with('Generated: '))
+          end
+        end
+
         describe 'scan: previews of deleted files' do
           let(:events) { [] }
           # @param id [String] file id

@@ -204,6 +204,7 @@ When generating preview files, the following options can be modified on command 
 <%=schema_to_table('preview')%>
 
 For video preview with method `reencode`, the whole set of `ffmpeg` options can be overridden with option `reencode_ffmpeg`: it is a `Hash` with two keys: `in` and `out`, each is an `Array` with the native options to `ffmpeg`.
+As these options can read and write any local file, `reencode_ffmpeg` is available at security level `low` only.
 
 ### Execution
 

@@ -90,7 +90,15 @@ module Aspera
             default:     property['default'],
             # `Hash` value: validated with schema
             schema:      ("#{Generator::OPTIONS_SCHEMA}:properties.#{name}" if property['type'].eql?('object')),
-            on_set:      ->(value) { @gen_options[key] = value }
+            # e.g. options given to `ffmpeg` as they are
+            security:    property['x-security']&.to_sym,
+            on_set:      ->(value) do
+              # A string inserted in an argument of a tool (e.g. `ffmpeg` filter): only the characters of the schema
+              Aspera.assert(value.nil? || !property.key?('pattern') || Regexp.new(property['pattern']).match?(value.to_s), type: Cli::BadArgument) do
+                "#{name}: invalid value: #{value} (pattern: #{property['pattern']})"
+              end
+              @gen_options[key] = value
+            end
           )
         end
 
@@ -517,9 +525,9 @@ module Aspera
         command :events,   description: 'Process file events and generate previews',        setup: :setup_node_api, security: :medium, action: ->(**) { run_event_loop(:events) }
         command :trevents, description: 'Process transfer events and generate previews',    setup: :setup_node_api, security: :medium, action: ->(**) { run_event_loop(:trevents) }
         command :check,    description: 'Check required tools are installed', security: :medium, action: ->(**) { tools_cleanup { Cli::Result::Status.new('Tools validated') } }
-        command :show,     read_only: false, description: 'Generate and display preview of a source file',
+        command :show,     read_only: false, description: 'Generate and display preview of a source file', security: :medium,
           arguments: [{name: :source_file, description: 'Local file to preview', complete: :file, access: :read}]
-        command :test,     description: 'Test preview generation for a source file',
+        command :test,     description: 'Test preview generation for a source file', security: :medium,
           arguments: [
             {name: :source_file, description: 'Local file to preview', complete: :file, access: :read},
             {name: :format, description: 'Preview output format', allowed: Generator::PREVIEW_FORMATS, mandatory: false, default: :png}
@@ -600,7 +608,8 @@ module Aspera
 
         def action_test(source_file:, format:, **)
           tools_cleanup do
-            generated_file_path = preview_filename(format, options.get_option(:base))
+            # Written where the caller chooses: in `writable_paths` at level `medium`
+            generated_file_path = Cli::Security.instance.writable_path(preview_filename(format, options.get_option(:base)))
             Generator.new(source_file, generated_file_path, @gen_options, @tmp_folder).generate
             Cli::Result::Status.new("#{MSG_GEN_TITLE}#{generated_file_path}")
           end
