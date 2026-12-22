@@ -88,15 +88,23 @@ module Aspera
         # Removed:
         # - a parameter that only the user sets (`x-security` in the schema, in option `ts` at a security level that allows it), e.g. `ssh_args`, which can start a local program
         # - a key that is not a parameter of the schema: an agent could read it, e.g. `extra_opts` of `transferd` (any `ascp` option), or the keys of the transfer spec v2 of `transferd`
+        # - with `direction`: a parameter that acts on the local host in that direction (`x-local-effect` in the schema), e.g. `remove_after_transfer` of an upload deletes local files,
+        #   `source_root` of an upload chooses the local folder of the sources, `proxy` receives the proxy password of the local environment (`ASPERA_PROXY_PASS`)
+        # A parameter with a local effect left unset by the peer (`null`, `false`: no effect) is removed, not reported: the Node API returns `source_root: null` for an upload.
         # @param transfer_spec [Hash]        Transfer spec, modified in place
         # @param from          [Symbol, nil] Agent whose names the transfer spec uses (e.g. `node` for the Node API emulator), `nil`: names of the schema
-        # @return [Array<String>] Keys removed
-        def restrict_to_peer(transfer_spec, from: nil)
+        # @param direction     [String, nil] Direction of the command on the local host (`send`, `receive`), `nil`: parameters with a local effect are kept (the Node API emulator: its client sets them as on a real node)
+        # @return [Array<String>] Keys removed, except the unset parameters with a local effect
+        def restrict_to_peer(transfer_spec, from: nil, direction: nil)
+          Aspera.assert_values(direction, [nil] + DIRECTION_ENUM_VALUES) { 'direction' }
           names = from.nil? ? {} : agent_name_map(from)
           allowed = PEER_PARAMETERS + PEER_PARAMETERS.filter_map { |name| names[name] }
-          removed = transfer_spec.keys.reject { |key| allowed.include?(key.to_s) }
-          removed.each { |key| transfer_spec.delete(key) }
-          removed.map(&:to_s)
+          local = direction.nil? ? [] : LOCAL_EFFECT.select { |_, directions| directions.include?(direction) }.keys
+          removed = transfer_spec.keys.reject { |key| allowed.include?(key.to_s) && !local.include?(key.to_s) }
+          removed.filter_map do |key|
+            value = transfer_spec.delete(key)
+            key.to_s unless local.include?(key.to_s) && (value.nil? || value.eql?(false))
+          end
         end
 
         # Adapt the transfer spec to an agent that reads some names or values differently (`x-agent-read` of the schema).
@@ -234,6 +242,14 @@ module Aspera
           const_set("#{name.to_s.upcase}_#{enum.to_s.upcase.gsub(/[^A-Z0-9]/, '_')}", enum.freeze)
         end
       end
+      # Parameters that act on the local host, with the directions of the command in which they do (`x-local-effect`), see `restrict_to_peer`
+      LOCAL_EFFECT = SCHEMA.current['properties'].each_with_object({}) do |(name, node), result|
+        next unless node.key?('x-local-effect')
+        directions = node['x-local-effect']
+        Aspera.assert(directions.is_a?(Array) && !directions.empty? && (directions - DIRECTION_ENUM_VALUES).empty?) { "x-local-effect of #{name}: #{directions.inspect}" }
+        result[name] = directions.freeze
+      end.freeze
+      private_constant :LOCAL_EFFECT
       # DIRECTION_* are read from yaml
       XFER_TYPE_TO_DIR = {upload: DIRECTION_SEND, download: DIRECTION_RECEIVE}.freeze
       XFER_DIR_TO_TYPE = XFER_TYPE_TO_DIR.invert.freeze

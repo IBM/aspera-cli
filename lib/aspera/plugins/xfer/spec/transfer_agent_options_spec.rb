@@ -118,6 +118,16 @@ module Aspera
           expect(build_transfer_agent(['--dry-run=yes', '--ts.ssh_args=@json:["-v"]']).start(server_spec.dup, **start_args).transfer_spec).to(include('ssh_args' => ['-v']))
         end
 
+        it 'ignores the parameters of the server that act on the local host in the direction of the command, keeps those of option ts' do
+          local = {'remove_after_transfer' => true, 'move_after_transfer' => '/archive', 'source_root' => '/home', 'proxy' => 'dnat://proxy:9091', 'delete_before_transfer' => true}
+          result = build_transfer_agent(['--dry-run=yes', 'file']).start(transfer_spec.merge(local), direction: 'send').transfer_spec
+          expect(result.keys).not_to(include('remove_after_transfer', 'move_after_transfer', 'source_root', 'proxy'))
+          # deletes local files of the destination only for a download
+          expect(result).to(include('delete_before_transfer' => true))
+          result = build_transfer_agent(['--dry-run=yes', '--ts.remove_after_transfer=yes', '--ts.proxy=dnat://user:9091', 'file']).start(transfer_spec.merge(local), direction: 'send').transfer_spec
+          expect(result).to(include('remove_after_transfer' => true, 'proxy' => 'dnat://user:9091'))
+        end
+
         it 'refuses a direction of the server or of option ts that is not the one of the command' do
           expect { build_transfer_agent(['--dry-run=yes', 'file']).start(transfer_spec.dup, direction: 'receive') }
             .to(raise_error(Cli::Error, /Transfer spec of the server: direction is send, the command is receive/))

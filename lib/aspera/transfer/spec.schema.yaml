@@ -16,6 +16,7 @@ $comment: >-
                                   values: [Hash]   value => value read by the agent, for the values it reads differently
   x-deprecation  [String]       Deprecation message for doc
   x-replaced-by  [String]       Name of the parameter that replaces this deprecated one: renamed before the transfer, with a warning
+  x-local-effect [Array]        Directions of the command (`send`, `receive`) in which the parameter acts on the local host: a server does not set it then (see `Spec.restrict_to_peer`)
   `x-` fields are also documented in `command_line_builder.rb`
 type: object
 # Open: the transfer spec is also given as is to other agents (Node API, Connect, transferd), which accept parameters not described here.
@@ -114,6 +115,8 @@ properties:
     x-cli-option: -d
     x-cli-switch: true
   delete_before_transfer:
+    x-local-effect:
+      - receive
     description: >-
       Before transfer, delete files that exist at the destination but not at the source.
 
@@ -130,6 +133,8 @@ properties:
       - transferd
     x-cli-switch: true
   delete_source:
+    x-local-effect:
+      - send
     $comment: "TODO: implement"
     description: >-
       Remove transferred source files after transfer success.
@@ -223,6 +228,9 @@ properties:
     default: 33001
     x-cli-option: -O
   fasp_proxy:
+    x-local-effect:
+      - send
+      - receive
     description: Proxy for communications between the remote server and the (local) client.
     type: object
     # Open: parameters of the proxy, given as is to the transfer agent
@@ -324,6 +332,9 @@ properties:
     x-cli-option: -t
     x-cli-special: true
   http_fallback_proxy:
+    x-local-effect:
+      - send
+      - receive
     description: HTTP proxy for HTTP fallback.
     type: object
     additionalProperties: false
@@ -420,6 +431,8 @@ properties:
     x-agents:
       - transferd
   move_after_transfer:
+    x-local-effect:
+      - send
     description: >-
       Move source files to the specified `archive-dir` directory after they are transferred correctly.
 
@@ -763,20 +776,28 @@ properties:
     type: string
     x-cli-option: --user
   remove_after_transfer:
+    x-local-effect:
+      - send
     description: Remove SRC files after transfer success.
     type: boolean
     x-cli-switch: true
   remove_empty_directories:
+    x-local-effect:
+      - send
     description: Specifies whether to remove empty directories.
     type: boolean
     x-cli-switch: true
   remove_empty_source_dir:
+    x-local-effect:
+      - send
     description: Remove empty source subdirectories and remove the source directory itself, if empty.
     type: boolean
     x-cli-special: true
     x-deprecation: Use `remove_empty_source_directory`.
     x-replaced-by: remove_empty_source_directory
   remove_empty_source_directory:
+    x-local-effect:
+      - send
     description: Remove empty source subdirectories and remove the source directory itself, if empty.
     type: boolean
     x-agents:
@@ -794,6 +815,8 @@ properties:
         name: remove_empty_source_dir
     x-cli-switch: true
   remove_skipped:
+    x-local-effect:
+      - send
     description: Must also have `remove_after_transfer` set to `true`.
       Defaults to `false`.
       If `true`, skipped files will be removed as well.
@@ -805,6 +828,9 @@ properties:
       - transferd
     x-cli-switch: true
   proxy:
+    x-local-effect:
+      - send
+      - receive
     description: >-
       Specify the address of the Aspera high-speed proxy server.
 
@@ -919,6 +945,8 @@ properties:
       - transferd
     x-cli-switch: true
   source_root:
+    x-local-effect:
+      - send
     description: >-
       Path to be prepended to each source path.
 

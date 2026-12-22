@@ -118,6 +118,24 @@ module Aspera
           expect(ts).to(eq({'remote_host' => 'h', :cipher => 'none'}))
         end
 
+        it 'removes the parameters that act on the local host in the direction of the command' do
+          ts = {'remote_host' => 'h', 'remove_after_transfer' => true, 'source_root' => '/home', 'proxy' => 'dnat://p', 'delete_before_transfer' => true}
+          expect(described_class.restrict_to_peer(ts.dup, direction: 'send')).to(eq(%w[remove_after_transfer source_root proxy]))
+          expect(described_class.restrict_to_peer(ts.dup, direction: 'receive')).to(eq(%w[proxy delete_before_transfer]))
+          # the Node API emulator: its client sets them, as on a real node
+          expect(described_class.restrict_to_peer(ts.dup)).to(be_empty)
+        end
+
+        it 'removes without report a parameter with a local effect that the peer leaves unset' do
+          ts = {'remote_host' => 'h', 'source_root' => nil, 'delete_source' => false, 'ssh_args' => nil}
+          expect(described_class.restrict_to_peer(ts, direction: 'send')).to(eq(['ssh_args']))
+          expect(ts).to(eq({'remote_host' => 'h'}))
+        end
+
+        it 'refuses an unknown direction' do
+          expect { described_class.restrict_to_peer({}, direction: 'upload') }.to(raise_error(AssertError, /direction/))
+        end
+
         it 'accepts the names of the agent of the peer' do
           ts = {'ssh_fingerprint' => 'fp', 'sshfp' => 'fp', 'ssh_args' => ['-v']}
           expect(described_class.restrict_to_peer(ts, from: :node)).to(eq(['ssh_args']))

@@ -5447,6 +5447,13 @@ The [**transfer-spec**](#transfer-specification) of a command often comes from t
 <%=tool%> keeps only the parameters of the [Transfer Specification Reference](#transfer-specification-reference) that a server sets: a key that is not a parameter (for example `extra_opts`, which `transferd` reads), and a parameter restricted by the [security level](#security-level) (`ssh_args`, `use_system_ssh`, `ssh_private_key_path`, `wss_cert_auth_path`), are ignored with a warning, at all levels.
 Only option `ts` sets them.
 The [Node emulator](#node-emulator) refuses them in a transfer request of a client.
+The parameters that act on the local host in the direction of the command are also ignored, with a warning, in the transfer spec of a server, and only option `ts` sets them:
+
+- for an upload: `remove_after_transfer`, `remove_empty_directories`, `remove_empty_source_directory`, `remove_skipped`, `move_after_transfer`, `delete_source` (they remove or move the local files) and `source_root` (folder of the local files),
+- for a download: `delete_before_transfer` (removes local files of the destination folder),
+- for both: `proxy`, `fasp_proxy`, `http_fallback_proxy` (a proxy receives the proxy password of the local environment, for example `ASPERA_PROXY_PASS`).
+
+A value `null` or `false` of the server has no effect: it is ignored without a warning.
 The direction (`send` or `receive`) is the one of the command: a different direction in the transfer spec of the server, or in option `ts`, is refused.
 The local files of an upload are the ones of the user (or of the command), never the `paths` of the server; the `paths` of the server are used for a download: they are its files.
 

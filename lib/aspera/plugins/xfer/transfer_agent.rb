@@ -365,8 +365,9 @@ module Aspera
           Aspera.assert_values(direction, [Aspera::Transfer::Spec::DIRECTION_SEND, Aspera::Transfer::Spec::DIRECTION_RECEIVE]) { 'direction' }
           Aspera.assert_type(paths, Array, NilClass) { 'paths' }
           raise "Wrong remote host: #{CP4I_REMOTE_HOST_LB}" if transfer_spec['remote_host'].eql?(CP4I_REMOTE_HOST_LB)
-          # The transfer spec of the command comes from the server (e.g. `upload_setup`): only the user sets a parameter that acts on the local host, e.g. `ssh_args`
-          removed = Aspera::Transfer::Spec.restrict_to_peer(transfer_spec)
+          # The transfer spec of the command comes from the server (e.g. `upload_setup`): only the user sets a parameter that acts on the local host,
+          # e.g. `ssh_args`, or `remove_after_transfer` for an upload
+          removed = Aspera::Transfer::Spec.restrict_to_peer(transfer_spec, direction: direction)
           Log.log.warn { "Transfer spec of the server: ignored #{removed.join(', ')}: not a parameter, or only option ts sets it" } unless removed.empty?
           # The direction is the one of the command: a download does not send local files, an upload does not write local files
           Aspera.assert(transfer_spec['direction'].nil? || transfer_spec['direction'].eql?(direction), type: Cli::Error) do
