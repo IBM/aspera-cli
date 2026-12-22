@@ -87,6 +87,7 @@ module Aspera
       end
 
       # Place source files on command line or in a temp file list, controlled by @file_list and file_list_folder
+      # @return [Array<String>] Sources to place on the command line as operands (empty if in a file list)
       def process_file_list
         # is the file list provided through ascp parameters?
         ascp_file_list_provided = self.class.ascp_args_file_list?(@ascp_args)
@@ -95,6 +96,7 @@ module Aspera
         # get paths in transfer spec (after setting if it is mandatory)
         ts_paths_array = @builder.read_param('paths')
         file_list_option = nil
+        sources = []
         # transfer spec contains paths ?
         if !ts_paths_array.nil?
           Aspera.assert(!ascp_file_list_provided, 'file list provided both in transfer spec and ascp file list. Remove one of them.', type: ParameterError)
@@ -105,7 +107,7 @@ module Aspera
             Aspera.assert(!is_pair_list, 'file pair list is not supported when file list folder is not set', type: ParameterError)
             # not safe for special characters ? (maybe not, depends on OS)
             Log.log.debug('placing source file list on command line (no file list file)')
-            @builder.add_command_line_options(ts_paths_array.map { |i| i['source'] })
+            sources = ts_paths_array.map { |i| i['source'].to_s }
           else
             # safer option: generate a file list file if there is storage defined for it
             if is_pair_list
@@ -115,6 +117,8 @@ module Aspera
               file_list_option = '--file-list'
               lines = ts_paths_array.map { |i| i['source'] }
             end
+            # One path per line: a line break would add a path, or shift the pairs of a pair list
+            Aspera.assert(lines.none? { |i| i.to_s.match?(/[\r\n]/) }, type: ParameterError) { 'paths: a source or destination cannot contain a line break' }
             file_list_file = TempFileManager.instance.new_file_path_in_folder(self.class.file_list_folder)
             @temp_files.push(file_list_file)
             Log.dump(:file_list, lines)
@@ -123,6 +127,7 @@ module Aspera
           end
         end
         @builder.add_command_line_options("#{file_list_option}=#{file_list_file}") unless file_list_option.nil?
+        return sources
       end
 
       # @return [Array<String>] the list of certificates (option `-i`) to use when token/ssh or wss are used
@@ -246,14 +251,24 @@ module Aspera
         @builder.add_command_line_options('--dest64') if base64_destination
         # optional arguments, at the end to override previous ones (to allow override)
         @builder.add_command_line_options(@ascp_args)
-        # get list of source files to transfer and build arg for ascp
-        process_file_list
+        # get list of source files to transfer: in a file list option, or as operands
+        sources = process_file_list
         # process destination folder
         destination_folder = @builder.read_param('destination_root') || '/'
         # ascp4 does not support base64 encoding of destination
         destination_folder = Base64.strict_encode64(destination_folder) if base64_destination
         # destination MUST be last command line argument to ascp
-        @builder.add_command_line_options(destination_folder)
+        operands = sources + [destination_folder]
+        if use_ascp4
+          # Not verified that `ascp4` supports `--`: an operand that starts with `-` would be an option
+          operands.each do |operand|
+            Aspera.assert(!operand.start_with?('-'), type: ParameterError) { "ascp4: a source or destination_root cannot start with '-': #{operand}" }
+          end
+        else
+          # End of options: a source or destination that starts with `-` is a path, not an option (e.g. --ssh-arg)
+          @builder.add_command_line_options('--')
+        end
+        @builder.add_command_line_options(operands)
         @builder.add_to_exec_spec(exec_spec)
         exec_spec.args.unshift('-q') if @quiet
         # add fallback cert and key as arguments if needed

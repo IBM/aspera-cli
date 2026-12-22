@@ -104,7 +104,7 @@ RSpec.describe(Aspera::Plugins::Transferd::Service, if: !Gem.win_platform?) do
     it 'switches the link and restarts the service' do
       described_class.use(user_config, current, '1.1.9', host: host)
       expect(File.readlink(current)).to(eq('1.1.9'))
-      expect(commands).to(eq([%w[systemctl restart aspera-transferd]]))
+      expect(commands).to(eq([%w[systemctl restart -- aspera-transferd]]))
     end
 
     it 'does nothing when the version is in use' do
@@ -121,7 +121,7 @@ RSpec.describe(Aspera::Plugins::Transferd::Service, if: !Gem.win_platform?) do
       restart_fails.push(true)
       expect { described_class.use(user_config, current, '1.1.9', host: host) }.to(raise_error(Aspera::Error, /boom/))
       expect(File.readlink(current)).to(eq('1.1.10'))
-      expect(commands).to(eq([%w[systemctl restart aspera-transferd], %w[systemctl restart aspera-transferd]]))
+      expect(commands).to(eq([%w[systemctl restart -- aspera-transferd], %w[systemctl restart -- aspera-transferd]]))
     end
 
     it 'changes nothing with dry_run' do

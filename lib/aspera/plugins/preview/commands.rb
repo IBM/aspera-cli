@@ -83,6 +83,8 @@ module Aspera
         # Generator options, defined in schema: values set in @gen_options
         Schema::Registry.instance.reader(Generator::OPTIONS_SCHEMA).current['properties'].each do |name, property|
           key = name.to_sym
+          # Semantics of JSON Schema (`\A`, `\z`): a Ruby `^`/`$` matches at any line, a line break would pass the pattern
+          pattern = (require 'json_schemer'; Regexp.new(JSONSchemer::EcmaRegexp.ruby_equivalent(property['pattern']))) if property.key?('pattern') # rubocop:disable Style/Semicolon
           option(
             key,
             description: property['description'].lines.first.strip.delete_suffix('.'),
@@ -94,7 +96,7 @@ module Aspera
             security:    property['x-security']&.to_sym,
             on_set:      ->(value) do
               # A string inserted in an argument of a tool (e.g. `ffmpeg` filter): only the characters of the schema
-              Aspera.assert(value.nil? || !property.key?('pattern') || Regexp.new(property['pattern']).match?(value.to_s), type: Cli::BadArgument) do
+              Aspera.assert(value.nil? || pattern.nil? || pattern.match?(value.to_s), type: Cli::BadArgument) do
                 "#{name}: invalid value: #{value} (pattern: #{property['pattern']})"
               end
               @gen_options[key] = value

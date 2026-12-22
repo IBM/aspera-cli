@@ -22,7 +22,9 @@ components:
             Name of the service.
             The unit file is `<name>.service`.
           default: aspera-transferd
-          minLength: 1
+          # A unit name: given to `systemctl`, a name starting with `-` would be an option (e.g. `-H<HOST>`: `ssh` with the keys of this user)
+          pattern: '^[A-Za-z0-9_][A-Za-z0-9_.:@-]*$'
+          maxLength: 255
         user:
           type: string
           description: >-

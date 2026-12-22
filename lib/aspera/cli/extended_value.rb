@@ -119,6 +119,7 @@ module Aspera
           date:   lambda { |i| Units::Timestamp.parse(i).getutc.iso8601 },
           env:    lambda { |i| ENV.fetch(i) { raise BadArgument, "environment variable #{i} is not set" } },
           file:   lambda { |i| Security.instance.read_file(i) },
+          # Any local file (`file:`, bare path): allowed at level `low` only, see `Security::EXTENDED_VALUE_LEVELS`
           uri:    lambda { |i| UriReader.read(i) },
           json:   lambda { |i| ExtendedValue.JSON_parse(i) },
           lines:  lambda { |i| i.split("\n") },

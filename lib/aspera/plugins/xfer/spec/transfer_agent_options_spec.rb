@@ -17,14 +17,15 @@ module Aspera
       def start_args = {direction: 'send', paths: [{'source' => 'file'}]}
 
       # @return [TransferAgent] transfer agent with options from the given command line and preset
-      def build_transfer_agent(argv, preset: nil)
+      # @param configured [Boolean] `true`: the preset is read from the configuration (the operator's), else given by the client
+      def build_transfer_agent(argv, preset: nil, configured: false)
         context = Context.new
         context.options = Parser.new('test', argv)
         # Declared by the config plugin
         context.options.declare(:notify, schema: Aspera::Schema::Registry::NOTIFY_OPTIONS)
         # Declared by the runner
         context.options.declare(:dry_run, description: 'Dry run', allowed: Option::Type::BOOLEAN, default: false)
-        context.options.add_option_preset(preset, 'test') unless preset.nil?
+        context.options.add_option_preset(preset, 'test', configured: configured) unless preset.nil?
         # Needed by `agent_instance`, which sets the agent's trusted certificates from the HTTP configuration
         context.http_config = instance_double('Aspera::Cli::Http', trusted_cert_locations: [])
         described_class.new(context)
@@ -162,6 +163,48 @@ module Aspera
 
         it 'refuses ssh_args in the transfer spec (they can start a local program)' do
           expect { build_transfer_agent(['--ts=@json:{"ssh_args":["-x"]}']).user_transfer_spec }.to(raise_error(BadArgument, /ssh_args: disabled by security level high/))
+        end
+
+        it 'refuses a key of the transfer spec that is not a parameter (e.g. extra_opts of transferd, a remote agent at this level)' do
+          expect { build_transfer_agent(['--ts=@json:{"extra_opts":[{"key":"-v"}]}']) }.to(raise_error(BadArgument, /ts.extra_opts: disabled by security level high/))
+        end
+      end
+
+      # Security level `medium`: in option `ts`, a key that is not a parameter of the schema is given as is to the agent
+      # (e.g. `extra_opts` or the transfer spec v2 of `transferd`: any `ascp` option, e.g. `--ssh-arg`), and some parameters use the identity or files of the operator.
+      describe 'option ts at security level medium' do
+        before { Security.instance.options = {'level' => 'medium'} }
+        after  { Security.instance.reset }
+
+        {
+          'extra_opts'           => '[{"key":"--ssh-arg","value":"-v"}]',
+          'session_initiation'   => '{"ssh":{"ssh_args":["-v"]}}',
+          'use_system_ssh'       => 'true',
+          'ssh_private_key_path' => '"id_rsa"',
+          'wss_cert_auth_path'   => '"ca.pem"'
+        }.each do |key, json|
+          it "refuses #{key}" do
+            expect { build_transfer_agent(["--ts=@json:{\"#{key}\":#{json}}"]) }.to(raise_error(BadArgument, /option ts.#{key}: disabled by security level medium/))
+          end
+        end
+
+        it 'refuses a key that is not a parameter, given by dot notation or in a preset given as a Hash' do
+          expect { build_transfer_agent(['--ts.extra_opts=@json:[{"key":"-v"}]']) }.to(raise_error(BadArgument, /option ts.extra_opts: disabled/))
+          expect { build_transfer_agent([], preset: {ts: {'extra_opts' => [{'key' => '-v'}]}}) }.to(raise_error(BadArgument, /option ts.extra_opts: disabled/))
+        end
+
+        it 'accepts the other parameters of the schema, the removal of a key, and a preset of the configuration' do
+          expect(build_transfer_agent(['--ts.target_rate_kbps=1000', '--ts.remote_user=x']).user_transfer_spec).to(include('target_rate_kbps' => 1000, 'remote_user' => 'x'))
+          expect(build_transfer_agent(['--ts=@json:{"extra_opts":null}']).user_transfer_spec).to(include('extra_opts' => nil))
+          expect(build_transfer_agent([], preset: {ts: {'extra_opts' => [{'key' => '-v'}], 'use_system_ssh' => true}}, configured: true).user_transfer_spec)
+            .to(include('extra_opts' => [{'key' => '-v'}], 'use_system_ssh' => true))
+        end
+      end
+
+      describe 'option ts at security level low' do
+        it 'accepts any key' do
+          expect(build_transfer_agent(['--ts=@json:{"extra_opts":[{"key":"-v"}],"use_system_ssh":true,"ssh_private_key_path":"id_rsa"}']).user_transfer_spec)
+            .to(include('extra_opts' => [{'key' => '-v'}], 'use_system_ssh' => true, 'ssh_private_key_path' => 'id_rsa'))
         end
       end
 

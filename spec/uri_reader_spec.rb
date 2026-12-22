@@ -30,6 +30,19 @@ RSpec.describe(Aspera::UriReader) do
     expect(path).to(eq(__FILE__))
   end
 
+  describe '.local_path' do
+    it 'gives the local file of a file: URL or a bare path' do
+      expect(described_class.local_path('file:////tmp/a.yml')).to(eq('/tmp/a.yml'))
+      expect(described_class.local_path('file:///rel/a.yml')).to(eq('rel/a.yml'))
+      expect(described_class.local_path('/tmp/a.yml')).to(eq('/tmp/a.yml'))
+    end
+
+    it 'gives nil for a URL that is not a local file' do
+      expect(described_class.local_path('https://example.com/a.yml')).to(be_nil)
+      expect(described_class.local_path('data:text/plain,abc')).to(be_nil)
+    end
+  end
+
   describe 'read_as_file of a https URL' do
     include Aspera::Cli::TestKit
 

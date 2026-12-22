@@ -5,7 +5,9 @@
   "description": "Information defining an Aspera transfer.",
   "$comment": "DO NOT EDIT, this file was generated from the YAML.",
   "type": "object",
-  "additionalProperties": true,
+  "additionalProperties": {
+    "x-security": "low"
+  },
   "required": [
     "destination_root",
     "direction",
@@ -1040,7 +1042,8 @@
         "direct",
         "transferd"
       ],
-      "x-cli-option": "-i"
+      "x-cli-option": "-i",
+      "x-security": "low"
     },
     "sshfp": {
       "description": "Check it against server SSH host key fingerprint.",
@@ -1165,7 +1168,8 @@
         "transferd"
       ],
       "x-cli-option": "-SSH",
-      "x-cli-switch": true
+      "x-cli-switch": true,
+      "x-security": "low"
     },
     "write_block_size": {
       "description": "Size, in bytes, of the blocks written to the destination files.",
@@ -1202,7 +1206,8 @@
         "transferd"
       ],
       "x-cli-option": "-i",
-      "x-cli-special": true
+      "x-cli-special": true,
+      "x-security": "low"
     },
     "wss_enabled": {
       "description": "Server has Web Socket service enabled. `transferd` accepts it, but does not connect with Web Socket.",

@@ -36,18 +36,25 @@ module Aspera
         # Seconds between two connection attempts to a daemon started here
         START_RETRY_SEC = 0.2
 
-        # Daemon addresses that run on the local host (loopback or wildcard bind): a daemon there is started or attached to locally
-        LOCAL_DAEMON_HOSTS = ['127.0.0.1', 'localhost', '::1', '0.0.0.0', '::'].freeze
+        # Key of `Thread.current`: addresses of the daemon checked by `required_security_level`, used by the agent created next in the same thread
+        CHECKED_ADDRESSES = :aspera_transferd_checked_addresses
 
-        private_constant :PORT_SEP, :AUTO_LOCAL_TCP_PORT, :LOCAL_DAEMON_HOSTS, :START_TIMEOUT_SEC, :START_RETRY_SEC
+        private_constant :PORT_SEP, :AUTO_LOCAL_TCP_PORT, :START_TIMEOUT_SEC, :START_RETRY_SEC, :CHECKED_ADDRESSES
 
         class << self
           # A daemon started here, or attached to on the local host, runs on the local host: refused at level `high` (see `Cli::Security`).
           # A daemon on a remote host is provided and controlled by the user: allowed at any level.
+          # Local or remote by the addresses of the host, not by its name (see `Product.local_addresses?`):
+          # another form of a local address (`localhost.`, `127.0.0.2`, `0`, own IP) taken as remote would start a local daemon at level `high`.
+          # The addresses checked are kept for the agent created next in this thread: it connects to them (see `checked_addresses`).
           # @param options [Hash] agent parameters (`url` is the daemon endpoint, default: a local daemon)
           # @return [Symbol, nil] `:medium` for a local daemon, `nil` (any level) for a remote one
           def required_security_level(options)
-            remote_daemon?(options[:url]) ? nil : :medium
+            url = options[:url]
+            return :medium if url.nil?
+            addresses = Product.endpoint_addresses(url)
+            Thread.current[CHECKED_ADDRESSES] = {url => addresses}
+            Product.local_addresses?(addresses) ? :medium : nil
           end
 
           # A daemon is started here on a random port (port zero): it is not a server given by the parameters.
@@ -58,13 +65,15 @@ module Aspera
             options[:url] unless options[:url].eql?(AUTO_LOCAL_TCP_PORT)
           end
 
-          # @param url [String, nil] daemon endpoint `<address>:<port>` (or `:<port>`, or absent: a local daemon)
-          # @return [Boolean] `true` if the daemon is on a remote host
-          def remote_daemon?(url)
-            return false if url.nil?
-            host = url.to_s.sub(%r{\A\w+://}, '')
-            host = host[0...host.rindex(':')] if host.include?(':')
-            !host.empty? && !LOCAL_DAEMON_HOSTS.include?(host.downcase)
+          # Addresses of the daemon of `url`: the ones checked by `required_security_level` in this thread (taken once), else resolved now.
+          # So the address connected to is the one checked: resolved again, a name could give another address (DNS rebinding).
+          # @param url [String] daemon endpoint
+          # @return [Array<Addrinfo>] see `Product.endpoint_addresses`
+          def checked_addresses(url)
+            checked = Thread.current[CHECKED_ADDRESSES]
+            Thread.current[CHECKED_ADDRESSES] = nil
+            return checked[url] if checked&.key?(url)
+            Product.endpoint_addresses(url)
           end
 
           # Native `ascp` options, as transfer spec parameter `extra_opts` of `transferd`: one option, with its name and value, per element.
@@ -149,6 +158,11 @@ module Aspera
           # no address: local address
           @daemon_endpoint = Api.endpoint(url)
           Log.dump(:daemon_endpoint, @daemon_endpoint)
+          addresses = self.class.checked_addresses(url)
+          # Same decision as `required_security_level`, on the same addresses: a daemon is started only on the local host (level `medium`)
+          local = Product.local_addresses?(addresses)
+          # A remote daemon is connected to at the address checked, not at its name
+          @connect_endpoint = Product.pinned_endpoint(@daemon_endpoint, addresses) unless local
           begin
             connect(api_key, ca_file)
             Log.log.warn('Attached to existing daemon') if start && @stop
@@ -157,6 +171,8 @@ module Aspera
           rescue GRPC::Unavailable => e
             # if transferd is external: do not start it, or other error
             raise if !start || !e.message.include?('failed to connect')
+            # A remote URL is allowed at level `high`: starting a daemon for it would be a local process and listener at `high`
+            raise Aspera::Transfer::Error, "No transfer daemon answers on #{@daemon_endpoint}: a daemon is started only on an address of the local host" unless local
             start_daemon(api_key, ca_file, auto_port: is_local_auto_port)
           end
         end
@@ -244,7 +260,7 @@ module Aspera
         # @raise [GRPC::BadStatus] The daemon does not answer
         def connect(api_key, ca_file, deadline: nil)
           # Create stub: API key of the daemon (given, or the one of the daemon started here)
-          @transfer_client = Api.create_client(@daemon_endpoint, api_key: api_key, ca_file: ca_file)
+          @transfer_client = Api.create_client(@daemon_endpoint, api_key: api_key, ca_file: ca_file, address: @connect_endpoint)
           get_info_response = @transfer_client.get_info(::Transferd::Api::InstanceInfoRequest.new, deadline: deadline)
           Log.log.debug { "Daemon info: #{get_info_response}" }
         end

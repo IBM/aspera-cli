@@ -62,7 +62,8 @@ module Aspera
             end
           )
           command(
-            :status, description: 'Show the state of the service (the API key is not shown)',
+            # Runs local programs (`transferd version`, `systemctl`) and reads system files
+            :status, description: 'Show the state of the service (the API key is not shown)', security: :medium,
             arguments: [service_config_arg],
             action: lambda do |config:, **|
               transferd_service { |host, sdk_folder, _dry_run| Cli::Result::SingleObject.new(Service.status(config, sdk_folder, host: host)) }
@@ -88,7 +89,8 @@ module Aspera
             end
           )
           command(
-            :versions, description: 'List the installed versions of the SDK (SDK folder named current)',
+            # Reads the local SDK folder
+            :versions, description: 'List the installed versions of the SDK (SDK folder named current)', security: :medium,
             action: lambda do |**|
               sdk_folder = sdk_folder_option
               Cli::Result::ObjectList.new(Service.versions(sdk_folder), fields: %w[version folder current])
@@ -200,6 +202,17 @@ module Aspera
           end
           # Options and keys of option `transfer` are merged: an API key of the configuration must not go to a URL of the client
           Cli::Security.instance.check_credentials_in(params, what: 'transferd daemon')
+          unless Cli::Security.instance.allowed?(:medium)
+            # Local by address, as the agent: else a URL of the client that resolves to a local address (`localhost.`, `127.0.0.2`, own IP)
+            # queries or cancels the transfers of a daemon of this host at level high
+            addresses = Product.endpoint_addresses(params['url'])
+            Aspera.assert(!Product.local_addresses?(addresses), type: Cli::BadArgument) do
+              "transferd daemon on the local host (#{params['url']}): disabled by security level #{Cli::Security.instance.level}"
+            end
+            # Connected at the address checked: resolved again, the name could give a local address (DNS rebinding)
+            pinned = Product.pinned_endpoint(params['url'], addresses)
+            params['address'] = pinned unless pinned.nil?
+          end
           return params
         end
 

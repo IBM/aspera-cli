@@ -115,6 +115,26 @@ RSpec.describe(Aspera::Plugins::Transferd::Service) do
       expect(validator.errors({'user' => 'aspweb', 'environment' => {'TRANSFERD_PORT' => '1'}}, path)).to(be_empty)
       expect(validator.errors({'usr' => 'aspweb'}, path)).not_to(be_empty)
     end
+
+    it 'accepts a unit name' do
+      ['aspera-transferd', 'transferd@1', 'a_b.c:d'].each do |name|
+        expect(validator.errors({'name' => name}, path)).to(be_empty, name)
+      end
+    end
+
+    # Given to `systemctl`: a name starting with `-` would be an option, a `/` would be a path
+    it 'refuses a name that is not a unit name' do
+      ['-H<USER>@<HOST>', '--root=/tmp', '-M', '../x', 'a/b', 'a b', ''].each do |name|
+        expect(validator.errors({'name' => name}, path)).not_to(be_empty, name)
+      end
+    end
+
+    # Also a name with a new line: `$` of the pattern of the schema matches before it
+    it 'refuses a name that is not a unit name before running systemctl' do
+      ['-H<USER>@<HOST>', "a\n-H<USER>@<HOST>", "a\nb"].each do |name|
+        expect { described_class.service_options({'service' => {'name' => name}}) }.to(raise_error(Aspera::ParameterError, /Invalid service parameters/), name)
+      end
+    end
   end
 
   describe 'service config schema' do

@@ -20,7 +20,10 @@ $comment: >-
 type: object
 # Open: the transfer spec is also given as is to other agents (Node API, Connect, transferd), which accept parameters not described here.
 # Agent `direct` warns about a parameter it does not use.
-additionalProperties: true
+# Level `low` only: an undeclared key reaches the agent unchecked, e.g. `extra_opts` of `transferd` (`--ssh-arg=-oProxyCommand=...`) or the transfer spec v2
+# (`session_initiation.ssh.ssh_args`), and would bypass `x-security` of `ssh_args`: a local program started by a client (a peer never sets them, see `Spec.restrict_to_peer`)
+additionalProperties:
+  x-security: low
 required:
   - destination_root
   - direction
@@ -992,6 +995,9 @@ properties:
       - direct
       - transferd
     x-cli-option: -i
+    # A local key file (a relative name is looked up in `~/.ssh`): the identity of the operator toward a host of the client, allowed at level `low` only.
+    # At other levels, give the key itself in `ssh_private_key` (e.g. `@file:` of a file in `security.allowed_paths`)
+    x-security: low
   symlink_policy:
     description: >-
       Handle source side symbolic links.
@@ -1100,6 +1106,9 @@ properties:
       - transferd
     x-cli-option: -SSH
     x-cli-switch: true
+    # The system `ssh` (`ascp` gives no `-F` nor `IdentitiesOnly`) uses the default keys, the agent and `~/.ssh/config` (e.g. `ProxyCommand`)
+    # of the operator toward a host of the client: allowed at level `low` only
+    x-security: low
   ssh_args:
     description: >-
       Add arguments to the command-line arguments passed to the external ssh program (implies -SSH).
@@ -1232,6 +1241,8 @@ properties:
       - transferd
     x-cli-option: -i
     x-cli-special: true
+    # A local file that the client chooses as certificate authority: TLS trust, as key `trusted_certs` of option `tls`, allowed at level `low` only
+    x-security: low
   compression:
     description: Compression method, e.g. `lz4` or `zlib` (`use_ascp4` only).
     type: string

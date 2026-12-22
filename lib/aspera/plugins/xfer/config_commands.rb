@@ -33,7 +33,8 @@ module Aspera
               command :ascp, description: 'Manage FASP/ascp transfer engine'
               commands_under :ascp do
                 command :show,    description: 'Show ascp binary path', action: ->(**) { Cli::Result::Text.new(Ascp::Installation.instance.path(:ascp)) }
-                command :info,    description: 'Show ascp and transfer spec information'
+                # Runs the local `ascp`
+                command :info,    description: 'Show ascp and transfer spec information', security: :medium
                 command :install, description: "Install the transfer SDK (#{Cli::Deprecation.new(last: Cli::Plugins::Config::DEPRECATED_LAST, message: 'use transferd install')})", security: :low,
                   arguments: [{name: :version, mandatory: false, default: nil}],
                   action: ->(version: nil, **) { transferd_plugin(command: 'config ascp install', replacement: 'transferd install').action_install(version: version) }
@@ -51,7 +52,7 @@ module Aspera
                   arguments: [{name: :kind, allowed: %i[management session], mandatory: false, default: :management}]
                 ascp_logs_commands :logs
                 commands_under :logs do
-                  command :find, description: 'Find the ascp log files of this system: of installed products, and default locations', action: :action_ascp_logs_find
+                  command :find, description: 'Find the ascp log files of this system: of installed products, and default locations', security: :medium, action: :action_ascp_logs_find
                 end
                 command :products, description: 'Manage installed Aspera products'
                 commands_under :products do

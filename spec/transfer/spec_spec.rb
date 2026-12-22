@@ -113,7 +113,8 @@ module Aspera
       describe '.restrict_to_peer' do
         it 'removes the parameters restricted by the security level, and the keys that are not parameters' do
           ts = {'remote_host' => 'h', 'ssh_args' => ['-v'], 'extra_opts' => [{'key' => '-v'}], 'session_initiation' => {}, :cipher => 'none'}
-          expect(described_class.restrict_to_peer(ts)).to(eq(%w[ssh_args extra_opts session_initiation]))
+          ts.merge!('use_system_ssh' => true, 'ssh_private_key_path' => 'id_rsa', 'wss_cert_auth_path' => 'ca.pem')
+          expect(described_class.restrict_to_peer(ts)).to(eq(%w[ssh_args extra_opts session_initiation use_system_ssh ssh_private_key_path wss_cert_auth_path]))
           expect(ts).to(eq({'remote_host' => 'h', :cipher => 'none'}))
         end
 

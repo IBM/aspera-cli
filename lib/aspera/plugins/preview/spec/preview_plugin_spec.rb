@@ -226,6 +226,8 @@ module Aspera
             expect { execute('test', source, 'mp4', "--video-scale=1:1',movie=/etc/hosts") }.to(raise_error(Cli::BadArgument, /video_scale: invalid value/))
             expect { execute('test', source, 'png', '--thumb-vid-scale=1:1\\') }.to(raise_error(Cli::BadArgument, /thumb_vid_scale: invalid value/))
             expect { execute('test', source, 'mp4', '--video-codec=-i') }.to(raise_error(Cli::BadArgument, /video_codec: invalid value/))
+            # A line break: `^`/`$` of Ruby would match the first line only
+            expect { execute('test', source, 'mp4', "--video-scale=1:1\n',movie=/etc/hosts") }.to(raise_error(Cli::BadArgument, /video_scale: invalid value/))
             expect(execute('test', source, 'mp4', "--base=#{File.join(writable, 'p')}", '--video-scale=w=min(iw,360):h=-2').data).to(start_with('Generated: '))
           end
         end

@@ -10,6 +10,7 @@ require_relative '../log'
 require_relative '../environment'
 require_relative '../uri_reader'
 require_relative 'terminal_image'
+require_relative 'security'
 require_relative '../dot_container'
 require 'base64'
 require 'uri'
@@ -66,8 +67,13 @@ module Aspera
               # just validate
               URI.parse(@data)
               if Environment.instance.url_method.eql?(:text)
-                UriReader.read(@data)
+                # A bare path or `file:` URL reads a local file: it may come from a server, so check it against the security level
+                local_path = UriReader.local_path(@data)
+                local_path.nil? ? UriReader.read(@data) : File.read(Security.instance.readable_path(local_path))
               else
+                # The browser is a local program, and `open` of a local path or of a value starting with `-` runs a program or an option
+                Security.instance.check_level(:medium, 'display of an image in a browser')
+                Aspera.assert(%w[http https].include?(URI.parse(@data).scheme), type: Cli::BadArgument) { 'image to open in a browser shall be an http(s) URL' } unless Security.instance.allowed?(:low)
                 Environment.instance.open_uri(@data)
                 formatter.display_message(:info, "Opened URL in browser: #{@data}")
                 :done

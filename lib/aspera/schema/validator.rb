@@ -58,7 +58,11 @@ module Aspera
           when /^3\.0\./ then JSONSchemer.openapi30
           when /^3\.1\./ then JSONSchemer.openapi31
           end
-        compiled = meta ? JSONSchemer.schema(root, meta_schema: meta) : JSONSchemer.schema(root)
+        # `pattern` with the semantics of JSON Schema (ECMA): `^` and `$` are the start and end of the value.
+        # With Ruby regexps (default of `json_schemer`) they match at any line: a value with a line break passes a pattern that restricts a value for security
+        options = {regexp_resolver: 'ecma'}
+        options[:meta_schema] = meta if meta
+        compiled = JSONSchemer.schema(root, **options)
         @documents[[key, partial]] = [source, compiled]
         compiled
       end

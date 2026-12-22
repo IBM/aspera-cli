@@ -205,6 +205,17 @@ RSpec.describe(Aspera::Plugins::Transferd::Api) do
       allow(stub).to(receive(:query_transfer).and_return(query_response(:RUNNING)))
       described_class.transfer_status('tid', {'url' => 'h:1', 'api_key' => '<API_KEY>', 'ca_file' => ca_file})
     end
+
+    # Connected at the address checked (DNS rebinding): the name stays the authority, and the name checked in the certificate
+    it 'connects to the address given, with the name of the URL' do
+      credentials = instance_double(GRPC::Core::ChannelCredentials)
+      allow(GRPC::Core::ChannelCredentials).to(receive(:new).and_return(credentials))
+      expect(Transferd::Api::TransferService::Stub).to(receive(:new).with('192.0.2.10:1', :this_channel_is_insecure, channel_args: {'grpc.default_authority' => 'h:1'}).and_return(stub))
+      described_class.create_client('h:1', address: '192.0.2.10:1')
+      expect(Transferd::Api::TransferService::Stub).to(receive(:new)
+        .with('192.0.2.10:1', credentials, channel_args: {'grpc.default_authority' => 'h:1', 'grpc.ssl_target_name_override' => 'h'}).and_return(stub))
+      described_class.create_client('h:1', ca_file: ca_file, address: '192.0.2.10:1')
+    end
   end
 end
 
@@ -241,16 +252,50 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
   end
 
   describe '.required_security_level' do
+    let(:agent_class) { Aspera::Plugins::Transferd::Agent }
+
+    before do
+      allow(Addrinfo).to(receive(:getaddrinfo).and_call_original)
+      # Names resolved without DNS: a remote host (TEST-NET address, never one of this host), and a name that does not resolve
+      allow(Addrinfo).to(receive(:getaddrinfo).with('daemon.example.com', nil, nil, :STREAM).and_return([Addrinfo.tcp('192.0.2.10', 0)]))
+      allow(Addrinfo).to(receive(:getaddrinfo).with('unknown.example.com', nil, nil, :STREAM).and_raise(SocketError, 'getaddrinfo: nodename nor servname provided'))
+    end
+
+    # Addresses kept for the agent created next in the thread (none here)
+    after { agent_class.checked_addresses('') }
+
     # A daemon on a remote host is provided and controlled by the user: allowed at any level (`nil`)
     it 'is any level for a daemon on a remote host' do
-      expect(Aspera::Plugins::Transferd::Agent.required_security_level(url: 'daemon.example.com:55002')).to(be_nil)
+      ['daemon.example.com:55002', '192.0.2.10:55002', '[2001:db8::1]:55002'].each do |url|
+        expect(agent_class.required_security_level(url: url)).to(be_nil)
+      end
     end
 
     # A daemon started here, or attached to on the local host, runs on the local host: refused at `high` (`:medium`)
     it 'is medium for a local daemon (default, loopback, wildcard)' do
       [nil, ':0', ':55002', '127.0.0.1:55002', 'localhost:55002', '::1:55002', '0.0.0.0:55002'].each do |url|
-        expect(Aspera::Plugins::Transferd::Agent.required_security_level(url: url)).to(eq(:medium))
+        expect(agent_class.required_security_level(url: url)).to(eq(:medium))
       end
+    end
+
+    # Local by address, not by name: these were taken as remote (any level), and a daemon was started there
+    it 'is medium for other forms of a local address' do
+      ['localhost.:55002', 'LOCALHOST:55002', '127.0.0.2:55002', '127.1:55002', '0:55002', '[::1]:55002', '[::]:55002',
+       '[::ffff:127.0.0.1]:55002', '::ffff:127.0.0.1:55002', '[::ffff:0.0.0.0]:55002'].each do |url|
+        expect(agent_class.required_security_level(url: url)).to(eq(:medium), url)
+      end
+    end
+
+    it 'is medium for an address of a local interface' do
+      Socket.ip_address_list.map { |addr| addr.ip_address.sub(/%.*\z/, '') }.each do |ip|
+        url = ip.include?(':') ? "[#{ip}]:55002" : "#{ip}:55002"
+        expect(agent_class.required_security_level(url: url)).to(eq(:medium), url)
+      end
+    end
+
+    # Not known to be remote
+    it 'is medium for a host that does not resolve' do
+      expect(agent_class.required_security_level(url: 'unknown.example.com:55002')).to(eq(:medium))
     end
   end
 

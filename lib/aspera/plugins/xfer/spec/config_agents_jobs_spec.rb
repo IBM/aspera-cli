@@ -30,6 +30,15 @@ RSpec.describe('config agents jobs') do
     end
   end
 
+  # They run the local ascp or browse local folders: refused at level high, like other commands that use local programs
+  ['info', 'logs find'].each do |command|
+    it "refuses config ascp #{command} at security level high" do
+      _stdout, stderr, status = run_cli('config', 'ascp', *command.split, '--security.level=high')
+      expect(status.exitstatus).not_to(eq(0))
+      expect(stderr).to(include('disabled by security level high'))
+    end
+  end
+
   it 'lists jobs, with no deprecation warning' do
     stdout, stderr, status = run_cli('config', 'agents', 'jobs', 'list', '--format=json')
     expect(status.exitstatus).to(eq(0), stderr)

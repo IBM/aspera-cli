@@ -62,19 +62,26 @@ module Aspera
           # @param url     [String]      Endpoint of the daemon, e.g. `127.0.0.1:55002`, or `:55002` for address `127.0.0.1` (see `endpoint`)
           # @param api_key [String, nil] API key, if the daemon has `authentication` enabled
           # @param ca_file [String, nil] File with the certificate authority of the daemon (PEM), if the daemon has `tls` enabled
+          # @param address [String, nil] Endpoint to connect to instead of `url`: the address checked of its host (see `Product.pinned_endpoint`), `nil`: `url`
           # @return [Transferd::Api::TransferService::Stub] gRPC client
-          def create_client(url, api_key: nil, ca_file: nil)
+          def create_client(url, api_key: nil, ca_file: nil, address: nil)
             url = endpoint(url)
             credentials = ca_file.nil? ? :this_channel_is_insecure : GRPC::Core::ChannelCredentials.new(File.read(ca_file))
-            return ::Transferd::Api::TransferService::Stub.new(url, credentials) if api_key.nil?
-            ::Transferd::Api::TransferService::Stub.new(url, credentials, interceptors: [ApiKeyInterceptor.new(api_key)])
+            stub_options = {}
+            stub_options[:interceptors] = [ApiKeyInterceptor.new(api_key)] unless api_key.nil?
+            unless address.nil?
+              # Connected by address: the name of `url` is still the authority, and the name checked in the certificate of the daemon
+              stub_options[:channel_args] = {'grpc.default_authority' => url}
+              stub_options[:channel_args]['grpc.ssl_target_name_override'] = Product.endpoint_host(url) unless ca_file.nil?
+            end
+            ::Transferd::Api::TransferService::Stub.new(address || url, credentials, **stub_options)
           end
 
-          # @param agent_params [Hash] `url`: endpoint of the daemon (see `create_client`); optional `api_key`, `ca_file`
+          # @param agent_params [Hash] `url`: endpoint of the daemon (see `create_client`); optional `api_key`, `ca_file`, `address`
           # @return [Transferd::Api::TransferService::Stub] Client of the daemon
           def client(agent_params)
             Aspera.assert(agent_params['url'].is_a?(String) && !agent_params['url'].empty?) { 'agent_params: missing url' }
-            create_client(agent_params['url'], api_key: agent_params['api_key'], ca_file: agent_params['ca_file'])
+            create_client(agent_params['url'], api_key: agent_params['api_key'], ca_file: agent_params['ca_file'], address: agent_params['address'])
           end
 
           # Re-query a previously started transfer from a running transferd daemon (unary call `QueryTransfer`).

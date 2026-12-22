@@ -106,6 +106,34 @@ module Aspera
         expect(fake.calls).to(be_empty)
       end
 
+      describe 'at security level high' do
+        before do
+          allow(Addrinfo).to(receive(:getaddrinfo).and_call_original)
+          # A remote host, resolved without DNS (TEST-NET address, never one of this host)
+          allow(Addrinfo).to(receive(:getaddrinfo).with('daemon.example.com', nil, nil, :STREAM).and_return([Addrinfo.tcp('192.0.2.10', 0)]))
+        end
+
+        after { Aspera::Cli::Security.instance.reset }
+
+        # A daemon of this host: as for the agent, refused at high, whatever the form of its address
+        ['127.0.0.1:55002', ':55002', 'localhost.:55002', '127.0.0.2:55002', '0:55002', '[::1]:55002'].each do |url|
+          it "refuses a daemon on the local host: #{url}" do
+            expect { run_cli('transferd', 'info', "--url=#{url}", '--security.level=high') }.to(raise_error(SystemExit))
+            expect(fake.calls).to(be_empty)
+          end
+        end
+
+        it 'connects to a remote daemon at the address checked' do
+          run_cli('transferd', 'transfers', 'show', 'tid', '--url=daemon.example.com:55002', '--security.level=high')
+          expect(fake.calls).to(eq([[:transfer_status, 'tid', {'url' => 'daemon.example.com:55002', 'address' => '192.0.2.10:55002'}]]))
+        end
+
+        it 'connects to a remote daemon given by address' do
+          run_cli('transferd', 'transfers', 'cancel', 'tid', '--url=192.0.2.10:55002', '--security.level=high')
+          expect(fake.calls).to(eq([[:transfer_cancel, 'tid', {'url' => '192.0.2.10:55002'}]]))
+        end
+      end
+
       it 'requires the option url' do
         expect { run_cli('transferd', 'info') }.to(raise_error(SystemExit))
         expect(fake.calls).to(be_empty)

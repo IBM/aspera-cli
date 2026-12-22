@@ -13,6 +13,8 @@ require 'json'
 require 'fileutils'
 require 'securerandom'
 require 'timeout'
+require 'socket'
+require 'ipaddr'
 
 module Aspera
   module Plugins
@@ -41,6 +43,60 @@ module Aspera
           # @return [String] The endpoint, with address `127.0.0.1` if it has none
           def endpoint(url)
             url.match?(/\A:[0-9]+\z/) ? "#{LOCAL_ADDRESS}#{url}" : url
+          end
+
+          # @param url [String] Endpoint of a daemon, e.g. `127.0.0.1:55002`, `[::1]:55002`, `:55002` (see `endpoint`)
+          # @return [String] Its host, without the brackets of an IPv6 address, e.g. `127.0.0.1`, `::1`
+          def endpoint_host(url)
+            host = endpoint(url.to_s).sub(%r{\A\w+://}, '')
+            host = host[0...host.rindex(':')] if host.include?(':')
+            host.delete_prefix('[').delete_suffix(']')
+          end
+
+          # Addresses of the host of an endpoint, as the connection gets them.
+          # By address, not by name: `localhost.`, `127.0.0.2`, `0`, `[::1]`, `::ffff:127.0.0.1`, the name or an address of this host are local too.
+          # @param url [String] Endpoint of a daemon (see `endpoint_host`)
+          # @return [Array<Addrinfo>] Its addresses, empty if its host does not resolve (then taken as local, see `local_addresses?`)
+          def endpoint_addresses(url)
+            host = endpoint_host(url)
+            return [] if host.empty?
+            Addrinfo.getaddrinfo(host, nil, nil, :STREAM).uniq(&:ip_address)
+          rescue SocketError => e
+            Log.log.debug { "transferd daemon host #{host} does not resolve: #{e}" }
+            []
+          end
+
+          # A daemon on one of these addresses runs on the local host.
+          # A host that does not resolve (no address) is taken as local: it is not known to be remote.
+          # @param addresses [Array<Addrinfo>] Addresses of a daemon (see `endpoint_addresses`)
+          # @return [Boolean] `true` if none, or one is loopback, unspecified (`0.0.0.0/8`, `::`), or an address of a local interface
+          def local_addresses?(addresses)
+            return true if addresses.empty?
+            local_ips = Socket.ip_address_list.map { |addr| ip_of(addr) }
+            addresses.any? do |addr|
+              # IPv4-mapped (`::ffff:127.0.0.1`) and IPv4-compatible (`::127.0.0.1`) IPv6 addresses are those IPv4 addresses
+              addr = addr.ipv6_to_ipv4 || addr if addr.ipv6?
+              addr.ipv4_loopback? || addr.ipv6_loopback? || addr.ipv6_unspecified? ||
+                (addr.ipv4? && addr.ip_address.start_with?('0.')) || local_ips.include?(ip_of(addr))
+            end
+          end
+
+          # @param url [String] Endpoint of a daemon (see `endpoint`)
+          # @return [Boolean] `true` if the daemon runs on the local host (see `local_addresses?`)
+          def local_endpoint?(url)
+            local_addresses?(endpoint_addresses(url))
+          end
+
+          # Endpoint to connect to a remote daemon at the address that was checked, not at its name: resolved again, the name could give another address (DNS rebinding).
+          # @param url       [String]         Endpoint of a remote daemon (see `endpoint`)
+          # @param addresses [Array<Addrinfo>] Its addresses, see `endpoint_addresses`
+          # @return [String, nil] `<IP>:<port>`, `[<IPv6>]:<port>`, `nil` if the host is already an IP address, or none
+          def pinned_endpoint(url, addresses)
+            url = endpoint(url)
+            host = endpoint_host(url)
+            return if addresses.empty? || addresses.any? { |addr| addr.ip_address.eql?(host) }
+            address = addresses.first
+            "#{address.ipv6? ? "[#{address.ip_address}]" : address.ip_address}#{url[url.rindex(':')..]}"
           end
 
           # Folder of the files of a daemon left running (`stop` is `false`): configuration, logs and PID, kept until `stop_left_running`.
@@ -87,6 +143,12 @@ module Aspera
           end
 
           private
+
+          # @param addr [Addrinfo] An IP address
+          # @return [IPAddr] The address, without the zone of an IPv6 link-local address (`%en0`)
+          def ip_of(addr)
+            IPAddr.new(addr.ip_address.sub(/%.*\z/, ''))
+          end
 
           # @param pid       [Integer] PID of a process
           # @param conf_file [String]  Configuration file of a daemon

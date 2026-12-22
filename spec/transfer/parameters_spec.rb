@@ -5,6 +5,8 @@
 
 require_relative '../../lib/aspera/transfer/parameters'
 require 'securerandom'
+require 'tmpdir'
+require 'base64'
 require 'bundler/setup'
 
 module Aspera
@@ -129,6 +131,47 @@ module Aspera
         it 'is not used without Web Socket, without warning' do
           expect(Log.log).not_to(receive(:warn))
           expect(ascp_args(wss_cert_auth_path: '/ca.pem')).not_to(include('/ca.pem'))
+        end
+      end
+
+      describe 'sources and destination (operands)' do
+        let(:dest64) { Base64.strict_encode64('/d') }
+
+        it 'places them after --: a source starting with - is a path, not an option' do
+          args = ascp_args(paths: [{'source' => '--ssh-arg=-oProxyCommand=x'}, {'source' => '-L.'}])
+          expect(args.last(4)).to(eq(['--', '--ssh-arg=-oProxyCommand=x', '-L.', dest64]))
+          expect(args.count('--')).to(eq(1))
+        end
+
+        it 'places --, after the options and ascp_args, before the destination given with a file list' do
+          Dir.mktmpdir do |folder|
+            described_class.file_list_folder = folder
+            args = described_class.new(job_spec.merge('paths' => [{'source' => '-a'}]), ascp_args: ['-DD']).ascp_args.args
+            expect(args.last(2)).to(eq(['--', dest64]))
+            expect(args.index('-DD')).to(be < args.index('--'))
+            expect(args.grep(/^--file-list=/).length).to(eq(1))
+          ensure
+            described_class.file_list_folder = nil
+          end
+        end
+
+        it 'refuses a line break in a file list: it would add a path or shift the pairs' do
+          Dir.mktmpdir do |folder|
+            described_class.file_list_folder = folder
+            expect { described_class.new(job_spec.merge('paths' => [{'source' => "a\n-b"}])).ascp_args }.to(raise_error(ParameterError, /line break/))
+            expect { described_class.new(job_spec.merge('paths' => [{'source' => 'a', 'destination' => "b\nc"}])).ascp_args }.to(raise_error(ParameterError, /line break/))
+          ensure
+            described_class.file_list_folder = nil
+          end
+        end
+
+        it 'refuses for ascp4 a source or destination_root starting with - (no end of options)' do
+          ascp4 = {'use_ascp4' => true}
+          expect { described_class.new(job_spec.merge(ascp4, 'paths' => [{'source' => '--ssh-arg=x'}]), file_list: false).ascp_args }.to(raise_error(ParameterError, /ascp4/))
+          expect { described_class.new(job_spec.merge(ascp4, 'destination_root' => '-L.'), file_list: false).ascp_args }.to(raise_error(ParameterError, /ascp4/))
+          args = described_class.new(job_spec.merge(ascp4), file_list: false).ascp_args.args
+          expect(args.last(2)).to(eq(['a', '/d']))
+          expect(args).not_to(include('--'))
         end
       end
 

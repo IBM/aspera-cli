@@ -3,6 +3,8 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+# cspell:words viewbox WEBPVP
+
 require_relative 'spec_helper'
 require_relative '../lib/aspera/cli/terminal_image'
 require 'chunky_png'
@@ -102,6 +104,31 @@ RSpec.describe(Aspera::Cli::TerminalImage) do
 
     it 'uses the default size' do
       expect(described_class.build(png_blob, text: true, reserve: 0)).to(include('▄'))
+    end
+  end
+
+  describe 'formats' do
+    it 'accepts the raster formats by their signature' do
+      expect(described_class.raster_image?(png_blob)).to(be(true))
+      expect(described_class.raster_image?("\xFF\xD8\xFF\xE0abc".b)).to(be(true))
+      expect(described_class.raster_image?('GIF89a'.b)).to(be(true))
+      expect(described_class.raster_image?("RIFF\x00\x00\x00\x00WEBPVP8 ".b)).to(be(true))
+    end
+
+    it 'refuses formats that ImageMagick decodes with side effects' do
+      ['push graphic-context viewbox 0 0 4 4 image over 0,0 0,0 "label:@/etc/hosts" pop graphic-context',
+       '<svg xmlns="http://www.w3.org/2000/svg"><image href="/etc/hosts"/></svg>',
+       '<?xml version="1.0"?><image><read filename="/etc/hosts"/></image>',
+       ''].each do |blob|
+        expect(described_class.raster_image?(blob)).to(be(false))
+      end
+    end
+
+    it 'does not give a vector image to ImageMagick' do
+      skip('requires gem rmagick') unless defined?(Magick)
+      mvg = 'push graphic-context viewbox 0 0 4 4 fill red rectangle 0,0 3,3 pop graphic-context'
+      expect(Magick::ImageList).not_to(receive(:new))
+      expect { described_class.build(mvg, text: true) }.to(raise_error(RuntimeError, 'Cannot decode picture.'))
     end
   end
 end

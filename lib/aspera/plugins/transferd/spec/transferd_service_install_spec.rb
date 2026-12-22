@@ -48,8 +48,8 @@ RSpec.describe(Aspera::Plugins::Transferd::Service, if: !Gem.win_platform?) do
       expect(File.read(unit_file)).to(include("ExecStart=#{sdk_folder}/transferd --config /etc/transferd/transferd.json"))
       expect(commands).to(eq([
         %w[systemctl daemon-reload],
-        %w[systemctl enable aspera-transferd],
-        %w[systemctl restart aspera-transferd]
+        %w[systemctl enable -- aspera-transferd],
+        %w[systemctl restart -- aspera-transferd]
       ]))
       expect(listening_calls).to(eq([['127.0.0.1', 55002]]))
     end
@@ -174,7 +174,7 @@ RSpec.describe(Aspera::Plugins::Transferd::Service, if: !Gem.win_platform?) do
       described_class.uninstall(user_config, host: host)
       expect(File.exist?(unit_file)).to(be(false))
       expect(File.exist?(config_file)).to(be(true))
-      expect(commands).to(eq([%w[systemctl disable --now aspera-transferd], %w[systemctl daemon-reload]]))
+      expect(commands).to(eq([%w[systemctl disable --now -- aspera-transferd], %w[systemctl daemon-reload]]))
     end
 
     it 'removes configuration with purge' do

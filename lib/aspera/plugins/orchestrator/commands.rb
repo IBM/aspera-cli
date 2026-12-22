@@ -591,7 +591,10 @@ module Aspera
           return @plugin_specs if @plugin_specs
           require_relative '../../uri_reader'
           require_relative '../../yaml'
-          specs = Yaml.safe_load(UriReader.read(options.get_option(:plugin_specs, mandatory: true)))
+          url = options.get_option(:plugin_specs, mandatory: true)
+          # A local file chosen by the client: same rules as `@file:`
+          local_file = UriReader.local_path(url)
+          specs = Yaml.safe_load(local_file.nil? ? UriReader.read(url) : Cli::Security.instance.read_file(local_file))
           Aspera.assert_type(specs, Hash, type: Cli::Error) { 'plugin specifications' }
           @plugin_specs = specs
         end

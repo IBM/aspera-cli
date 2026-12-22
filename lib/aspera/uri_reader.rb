@@ -62,6 +62,20 @@ module Aspera
         return url.start_with?(SCHEME_FILE_PFX2) ? url.delete_prefix(SCHEME_FILE_PFX2) : url.delete_prefix(SCHEME_FILE_PFX1)
       end
 
+      # Local file read by {read} for this URI: `file:` URL or bare path.
+      # Callers that get the URI from the user shall check this path against the security level (`Cli::Security#readable_path`) before {read}.
+      # @param uri_to_read [String] URI to read
+      # @return [String, nil] path of the local file, or nil if the URI is not a local file (http, https, data)
+      def local_path(uri_to_read)
+        return file_path(uri_to_read) if file?(uri_to_read)
+        uri = URI.parse(uri_to_read)
+        return unless uri.scheme.nil?
+        local_file_path = uri.path
+        Aspera.assert(!local_file_path.nil?, type: ParameterError) { 'URL shall have a path, check syntax' }
+        local_file_path = File.expand_path(local_file_path.gsub(%r{^/}, '')) if %r{^/(~|.|..)/}.match?(local_file_path)
+        return local_file_path
+      end
+
       # Read content from a URI and return it as a String.
       # Supported schemes: `http`, `https`, `data`, `file`, and bare paths (no scheme).
       # For file: URLs the path is extracted via {file_path} to respect the module convention
@@ -70,12 +84,15 @@ module Aspera
       # Bare paths (no scheme) are passed to File.read directly; leading `/~/`, `/./`, `/../`
       # are expanded via `File.expand_path` after stripping the synthetic leading slash added by
       # URI.
+      # Security: no check of the security level here (library): a URI given by the client of `ascli` can read any local file.
+      # Callers check {local_path} first (`Cli::Security#readable_path`), or the extended value `@uri:` is refused (level `low` only).
       # @param uri_to_read [String] URI to read
       # @param headers [Hash{String => String}] Additional HTTP request headers (schemes `http` and `https` only)
       # @return [String] content
       def read(uri_to_read, headers: {})
         # Handle file: URLs directly to honour the file:///relative vs file:////absolute convention.
-        return File.read(file_path(uri_to_read)) if file?(uri_to_read)
+        local_file_path = local_path(uri_to_read)
+        return File.read(local_file_path) unless local_file_path.nil?
         uri = URI.parse(uri_to_read)
         case uri.scheme
         when 'http', 'https'
@@ -87,11 +104,6 @@ module Aspera
           else
             URI.decode_www_form_component(encoded_data)
           end
-        when NilClass
-          local_file_path = uri.path
-          Aspera.assert(!local_file_path.nil?, type: ParameterError) { 'URL shall have a path, check syntax' }
-          local_file_path = File.expand_path(local_file_path.gsub(%r{^/}, '')) if %r{^/(~|.|..)/}.match?(local_file_path)
-          return File.read(local_file_path)
         else Aspera.error_unexpected_value(uri.scheme) { "scheme for [#{uri_to_read}]" }
         end
       end

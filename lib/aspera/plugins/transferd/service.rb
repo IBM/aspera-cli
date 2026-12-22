@@ -25,6 +25,8 @@ module Aspera
         # Number of random bytes of a generated API key
         API_KEY_BYTES = 32
         DEFAULT_SERVICE_NAME = 'aspera-transferd'
+        # Name of a unit: same as pattern of `ServiceOptions.name` in the schema, checked here too as the name reaches `systemctl` (see `service_options`)
+        UNIT_NAME = /\A[A-Za-z0-9_][A-Za-z0-9_.:@-]*\z/
         DEFAULT_USER = 'asperadaemon'
         DEFAULT_UNIT_DIR = '/etc/systemd/system'
         DEFAULT_AFTER = ['network.target'].freeze
@@ -218,7 +220,7 @@ module Aspera
             if File.exist?(unit_path(host, opts))
               config_file = host.path(CONFIG_FILE)
               conf = File.exist?(config_file) ? read_config(config_file) : {}
-              steps << ["restart #{opts['name']}", -> { systemctl(host, 'restart', opts['name']) }]
+              steps << ["restart #{opts['name']}", -> { systemctl(host, 'restart', '--', opts['name']) }]
               steps.concat(wait_steps(host, opts, conf))
             end
             return with_rollback(sdk_folder, previous, opts, host) { run_steps(steps, dry_run) }
@@ -278,8 +280,8 @@ module Aspera
               'sdk_folder'     => resolve(sdk_folder),
               'installed'      => File.exist?(unit_file),
               'version'        => version[/\d+\.\d+\.\d+/],
-              'enabled'        => host.run('systemctl', 'is-enabled', opts['name']).first.strip,
-              'active'         => host.run('systemctl', 'is-active', opts['name']).first.strip,
+              'enabled'        => host.run('systemctl', 'is-enabled', '--', opts['name']).first.strip,
+              'active'         => host.run('systemctl', 'is-active', '--', opts['name']).first.strip,
               'config_file'    => CONFIG_FILE,
               'address'        => address,
               'port'           => port,
@@ -298,7 +300,7 @@ module Aspera
             unit_file = host.path(File.join(opts['unit_dir'], "#{opts['name']}.service"))
             steps = []
             if File.exist?(unit_file)
-              steps << ["stop and disable #{opts['name']}", -> { systemctl(host, 'disable', '--now', opts['name'], check: false) }]
+              steps << ["stop and disable #{opts['name']}", -> { systemctl(host, 'disable', '--now', '--', opts['name'], check: false) }]
               steps << ["remove #{unit_file}", -> { File.delete(unit_file) }]
               steps << ['reload systemd', -> { systemctl(host, 'daemon-reload') }]
             end
@@ -314,6 +316,8 @@ module Aspera
             service = conf['service'] || {}
             errors = Schema::Validator.instance.errors(service, SERVICE_OPTIONS)
             Aspera.assert(errors.empty?, type: ParameterError) { "Invalid service parameters:\n#{errors.join("\n")}" }
+            # Given to `systemctl`: a name starting with `-` is an option (e.g. `-H<HOST>`: `ssh` with the keys of this user), a `/` leaves `unit_dir`
+            Aspera.assert(!service.key?('name') || service['name'].match?(UNIT_NAME), type: ParameterError) { "Invalid service parameters: name: not a unit name: #{service['name'].inspect}" }
             return {
               'name'        => DEFAULT_SERVICE_NAME,
               'user'        => DEFAULT_USER,
@@ -395,7 +399,7 @@ module Aspera
               File.delete(sdk_folder) if File.symlink?(sdk_folder)
             else
               switch_link(sdk_folder, previous)
-              systemctl(host, 'restart', opts['name'], check: false) if File.exist?(unit_path(host, opts))
+              systemctl(host, 'restart', '--', opts['name'], check: false) if File.exist?(unit_path(host, opts))
             end
             raise
           end
@@ -488,7 +492,7 @@ module Aspera
                       -> { write_file(config_file, "#{JSON.pretty_generate(conf)}\n", uid, gid) }]
             steps << ["write #{unit_file} (mode #{FILE_MODE.to_s(8)}):\n#{unit_text}", -> { write_file(unit_file, unit_text, nil, nil) }]
             steps << ['reload systemd', -> { systemctl(host, 'daemon-reload') }]
-            steps << ["enable and restart #{opts['name']}", -> { %w[enable restart].each { |action| systemctl(host, action, opts['name']) } }]
+            steps << ["enable and restart #{opts['name']}", -> { %w[enable restart].each { |action| systemctl(host, action, '--', opts['name']) } }]
             steps.concat(wait_steps(host, opts, conf))
             return steps
           end

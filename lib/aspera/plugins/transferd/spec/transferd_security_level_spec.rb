@@ -41,7 +41,14 @@ module Aspera
           end
         end
 
-        [[:list], %i[service status], %i[service spec], %i[service versions]].each do |path|
+        # Run local programs (`transferd version`, `systemctl`) or read local folders
+        [%i[service status], %i[service versions]].each do |path|
+          it "of #{path.join(' ')} is medium" do
+            expect(registry[path].security).to(eq(:medium))
+          end
+        end
+
+        [[:list], %i[service spec]].each do |path|
           it "of #{path.join(' ')} is none" do
             expect(registry[path].security).to(be_nil)
           end
@@ -56,6 +63,12 @@ module Aspera
         %w[install configure uninstall].each do |command|
           it "refuses service #{command}" do
             expect { run('high', 'transferd', 'service', command) }.to(raise_error(BadArgument, /command (service )?#{command}: disabled by security level high/))
+          end
+        end
+
+        %w[status versions].each do |command|
+          it "refuses service #{command}" do
+            expect { run('high', 'transferd', 'service', command, '--dry-run=yes') }.to(raise_error(BadArgument, /command (service )?#{command}: disabled by security level high/))
           end
         end
 

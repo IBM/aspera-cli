@@ -6,6 +6,7 @@
 # cspell:words MAGICKCORE ITERM
 
 require_relative '../assert'
+require_relative 'error'
 require_relative '../log'
 require_relative '../environment'
 require_relative '../rainbow'
@@ -57,6 +58,8 @@ module Aspera
             super(**kwargs)
             # Load lazily because this dependency is optional.
             require 'rmagick' # https://rmagick.github.io/index.html
+            # Only raster images: other formats may make ImageMagick read a file or run a program
+            Aspera.assert(TerminalImage.raster_image?(blob), type: Cli::BadArgument) { 'image is not PNG, JPEG, GIF or WebP' }
             @image = Magick::ImageList.new.from_blob(blob)
           end
 
@@ -127,7 +130,22 @@ module Aspera
       # Ratio = font height / font width.
       DEFAULT_FONT_RATIO = 32.0 / 14.0
       private_constant :TERM_ENV_VARS, :ITERM_NAMES, :DEFAULT_FONT_RATIO
+      # Raster formats shown: ImageMagick decodes others too (MSL, MVG, SVG, TEXT, URL, EPHEMERAL...), some read files or run programs
+      MAGIC_BYTES = {
+        png:  "\x89PNG\r\n\x1a\n".b,
+        jpeg: "\xFF\xD8\xFF".b,
+        gif:  'GIF8'.b
+      }.freeze
+      private_constant :MAGIC_BYTES
       class << self
+        # @param blob [String] The image as a binary string
+        # @return [Boolean] `true` if the blob starts with the signature of PNG, JPEG, GIF or WebP
+        def raster_image?(blob)
+          head = blob.byteslice(0, 12).to_s.b
+          return true if MAGIC_BYTES.values.any? { |magic| head.start_with?(magic) }
+          head.start_with?('RIFF'.b) && head.byteslice(8, 4).eql?('WEBP'.b)
+        end
+
         # Render an image blob for display in the current terminal.
         #
         # @param blob       [String]  The image as a binary string

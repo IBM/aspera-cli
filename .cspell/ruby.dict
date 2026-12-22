@@ -146,3 +146,6 @@ yieldreturn
 Zvby
 zxcvbn
 srand
+getaddrinfo
+nodename
+servname

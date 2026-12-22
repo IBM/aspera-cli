@@ -371,6 +371,33 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       expect(started.dig('config', 'authentication')).to(eq('enabled' => true, 'api_key' => '<API_KEY>'))
     end
 
+    # Remote by its address: allowed at any level, so never a local process and listener
+    it 'never starts a daemon for a remote host' do
+      allow(Transferd::Api::TransferService::Stub).to(receive(:new).with('192.0.2.10:55002', :this_channel_is_insecure).and_return(offline))
+      expect { described_class.new(url: '192.0.2.10:55002') }.to(raise_error(Aspera::Transfer::Error, /No transfer daemon answers on 192.0.2.10:55002: a daemon is started only on an address of the local host/))
+      expect(started).to(be_empty)
+    end
+
+    # The name resolves to a remote address when checked, then to a local one (DNS rebinding): the address checked is the one connected to
+    it 'connects to a remote daemon at the address checked by the security level' do
+      answers = [[Addrinfo.tcp('192.0.2.10', 0)], [Addrinfo.tcp('127.0.0.1', 0)]]
+      allow(Addrinfo).to(receive(:getaddrinfo).with('daemon.example.com', nil, nil, :STREAM)) { answers.shift }
+      expect(described_class.required_security_level(url: 'daemon.example.com:55002')).to(be_nil)
+      allow(Transferd::Api::TransferService::Stub).to(receive(:new)
+        .with('192.0.2.10:55002', :this_channel_is_insecure, channel_args: {'grpc.default_authority' => 'daemon.example.com:55002'}).and_return(offline))
+      expect { described_class.new(url: 'daemon.example.com:55002') }.to(raise_error(Aspera::Transfer::Error, /a daemon is started only on an address of the local host/))
+      expect(started).to(be_empty)
+      expect(answers.size).to(eq(1))
+    end
+
+    # A local address in another form than before: a daemon is started there (level medium)
+    it 'starts a daemon on a local address given by name' do
+      allow(Transferd::Api::TransferService::Stub).to(receive(:new).with('localhost.:55002', :this_channel_is_insecure).and_return(offline))
+      allow(Transferd::Api::TransferService::Stub).to(receive(:new).with('localhost.:55002', :this_channel_is_insecure, interceptors: anything).and_return(daemon))
+      agents.push(described_class.new(url: 'localhost.:55002'))
+      expect(started.dig('config', 'address')).to(eq('localhost.'))
+    end
+
     it 'refuses an address without port, before starting the daemon' do
       allow(Transferd::Api::TransferService::Stub).to(receive(:new).with('localhost', :this_channel_is_insecure).and_return(offline))
       expect { described_class.new(url: 'localhost') }.to(raise_error(Aspera::ParameterError, 'Invalid address of daemon: localhost, expecting <ADDRESS>:<PORT> or :<PORT>'))

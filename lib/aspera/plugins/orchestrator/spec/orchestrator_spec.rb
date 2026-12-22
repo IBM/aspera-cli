@@ -706,6 +706,74 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
       expect { run_spec(:show, plugin: 'Ascp') }
         .to(raise_error(Aspera::Cli::BadArgument, /Unknown plugin: Ascp, similar: AscpClient/))
     end
+
+    describe 'local file as specifications, by security level' do
+      let(:security) { Aspera::Cli::Security.instance }
+      let(:folder) { Dir.mktmpdir('orch_specs') }
+      let(:spec_file) { File.join(folder, 'plugins.yml') }
+
+      before do
+        File.write(spec_file, content)
+        # not the stub of the parent: really read
+        allow(Aspera::UriReader).to(receive(:read).and_call_original)
+      end
+
+      after do
+        security.reset
+        FileUtils.rm_rf(folder)
+      end
+
+      def set_security(level, **paths)
+        security.reset
+        security.options = {'level' => level}.merge(paths.transform_keys(&:to_s))
+      end
+
+      def use_specs(location)
+        p = Aspera::Cli::Parser.new('orchestrator', ["--plugin-specs=#{location}"])
+        described_class.declare_options(p, target: orchestrator)
+        p.parse_options!
+        context.options = p
+      end
+
+      ['path', 'file: URL'].each do |kind|
+        context "with a #{kind}" do
+          let(:location) { kind.eql?('path') ? spec_file : Aspera::UriReader.file_url(spec_file) }
+
+          it 'is refused at level high' do
+            set_security('high')
+            use_specs(location)
+            expect { run_spec(:toc) }.to(raise_error(Aspera::Cli::BadArgument, /disabled by security level high/))
+          end
+
+          it 'is refused at level medium outside of allowed_paths' do
+            other = File.join(folder, 'other')
+            FileUtils.mkdir_p(other)
+            set_security('medium', allowed_paths: [other])
+            use_specs(location)
+            expect { run_spec(:toc) }.to(raise_error(Aspera::Cli::BadArgument, /no such file in security.allowed_paths/))
+          end
+
+          it 'is read at level medium inside allowed_paths' do
+            set_security('medium', allowed_paths: [folder])
+            use_specs(location)
+            expect(run_spec(:toc).data.map { |e| e['name'] }).to(eq(%w[AscpClient LocalFileWatcher]))
+          end
+
+          it 'is read at level low' do
+            set_security('low')
+            use_specs(location)
+            expect(run_spec(:toc).data.map { |e| e['name'] }).to(eq(%w[AscpClient LocalFileWatcher]))
+          end
+        end
+      end
+
+      it 'reads a https URL at level high' do
+        set_security('high')
+        allow(Aspera::UriReader).to(receive(:read).with('https://example.com/plugins.yml').and_return(content))
+        use_specs('https://example.com/plugins.yml')
+        expect(run_spec(:toc).data.map { |e| e['name'] }).to(eq(%w[AscpClient LocalFileWatcher]))
+      end
+    end
   end
 
   describe '#action_workflows_start' do
