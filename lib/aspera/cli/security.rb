@@ -200,12 +200,13 @@ module Aspera
       # @param secret_source [Symbol, nil] Source of the secret option value (`Option::Source`)
       # @param url           [String, nil] Value of option `url`
       # @param url_source    [Symbol, nil] Source of option `url`
+      # @param hint          [String]      For the error message: how to send a secret to that URL
       # @raise [BadArgument] If, at level `medium` or `high`, the secret is the one of the server, and the URL is not one of its configuration
-      def check_credential_host(what:, secret:, secret_source:, url:, url_source:)
+      def check_credential_host(what:, secret:, secret_source:, url:, url_source:, hint: 'use the preset that has both the URL and the secret')
         # The secret is not the one of the server (the client's own), or the URL is one of the configuration
         return unless client_url?(url, url_source) && operator_value?(secret, secret_source)
         raise BadArgument, "#{what}: a secret of the configuration cannot be sent to a URL that is not in the configuration at security level #{level}: " \
-          "use the preset that has both the URL and the secret, or give the secret itself (#{where_to_set})"
+          "#{hint}, or give the secret itself (#{where_to_set})"
       end
 
       # Same as #check_credential_host for the secret keys (by name, see `Secret::Hider#secret?`) of a `Hash`, at any depth,

@@ -2927,6 +2927,8 @@ With levels `medium` and `high`, a secret must be the whole value of an option o
 
 At levels `medium` and `high`, a secret of the configuration of the server is sent only to a URL of its configuration: a secret (an option whose name denotes a secret, for example `password`, `client_secret`, `private_key`, `passphrase`, `apikey`, `api_key`, `secret`) read from a preset or from the vault, or set in the environment, is refused when option `url` is neither read from the configuration nor set in the environment.
 For `cos`, option `apikey` is sent to option `identity`, and the token obtained with it to option `endpoint`, which also receives option `crn`: these options are checked instead of `url`.
+Option `secret` (secret of an access key) is checked against the URL that receives it: the URL of the access key, for example that of a node returned by Aspera on Cloud (`aoc admin node do`, files of a node with Basic authentication), which a client can change, not option `url`.
+A secret of the configuration is refused for a node whose URL is not in the configuration: set option `secret` to `PRESET` (see [Configuration Finder](#configuration-finder)), with a preset for the node.
 The value is checked, whatever the way it is given: `--preset=<%=ph :preset_name%>` with another `--url`, a reference to the secret (`@preset:<%=ph :preset_name%>.password` or `@vault:...`) as value of option `password` with another `--url`, or a preset given as a `Hash` (`--preset=@json:...`) that refers to a secret of the configuration.
 The same URL as the one of the preset, given on the command line, is accepted, and so is a secret given by the client itself.
 The same applies to the keys of an option that is a `Hash` with a secret (a key whose name denotes a secret, for example `password`, `api_key`, at any depth) and the host that receives it: key `url`, for example the parameters of agent `node` of option `transfer` (`--transfer=@preset:<%=ph :preset_name%> --transfer.url=...` is refused), and the endpoint of `transferd` commands, made of options `url` and `api_key` and of the keys of option `transfer`.
@@ -3937,7 +3939,16 @@ To check that a reference can be read, without its value (store, version, time o
 
 When a secret is needed by a sub command, the command can search for existing configurations in the configuration file by setting option `secret` to the special value `PRESET`.
 
-The lookup is done by comparing the service URL and username (or access key).
+The lookup is done by comparing the service URL and username (or access key): the secret is the `password` of the preset, and is sent only to the URL of that preset.
+For example, for a node of Aspera on Cloud:
+
+```shell
+<%=cmd%> config preset set <%=ph :preset_name%> @: url=https://<%=ph :node_address%> username=<%=ph :access_key_id%> password=@val:@vault:<%=ph(:vault_label)%>.password
+<%=cmd%> aoc admin node do <%=ph :node_id%> v3 info --secret=PRESET
+```
+
+The value of option `secret`, other than `PRESET`, is used for every access key of the command.
+At [Security Level](#security-level) `medium` and `high`, a value read from the configuration is sent only to a URL of the configuration.
 
 #### Securing passwords and secrets
 

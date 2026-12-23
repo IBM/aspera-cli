@@ -322,11 +322,11 @@ module Aspera
       # @param username [String] User name
       # @return [Hash, nil] Copy of the preset, or `nil` if none matches
       def lookup_preset(url:, username:)
-        url = canonical_url(url)
+        url = self.class.canonical_url(url)
         Log.log.debug { "Lookup preset for #{username}@#{url}" }
         @config_presets.each_value do |v|
           next unless v.is_a?(Hash)
-          conf_url = v['url'].is_a?(String) ? canonical_url(v['url']) : nil
+          conf_url = v['url'].is_a?(String) ? self.class.canonical_url(v['url']) : nil
           return self.class.deep_clone(v) if conf_url.eql?(url) && v['username'].eql?(username)
         end
         nil
@@ -337,6 +337,13 @@ module Aspera
       # ------------------------------------------------------------------
 
       class << self
+        # Normalize a URL for comparison: no trailing `/`, no default HTTPS port.
+        # @param url [String] URL
+        # @return [String] Normalized URL
+        def canonical_url(url)
+          url.chomp('/').sub(%r{^(https://[^/]+):443$}, '\1')
+        end
+
         # Deep copy of a value (containers included).
         # @param val [Object] Value to copy
         # @return [Object] Copy of val
@@ -375,13 +382,6 @@ module Aspera
       end
 
       private
-
-      # Normalize a URL for comparison: no trailing `/`, no default HTTPS port.
-      # @param url [String] URL
-      # @return [String] Normalized URL
-      def canonical_url(url)
-        url.chomp('/').sub(%r{^(https://[^/]+):443$}, '\1')
-      end
 
       # Structural validation and compatibility fixes on @config_presets, stamped with the current version.
       # @return [void]

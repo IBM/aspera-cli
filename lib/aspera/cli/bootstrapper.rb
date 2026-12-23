@@ -139,7 +139,8 @@ module Aspera
 
       # context.vault + register @preset and @vault extended-value handlers + global config default preset
       def setup_extended_value_handlers
-        @context.options.declare(:secret, description: 'Secret for access keys')
+        # Sent to the URL of the access key (e.g. of a node returned by AoC), not to option `url`: checked where it is used, see `SecretFinder#lookup`
+        @context.options.declare(:secret, description: 'Secret for access keys', sent_to: false)
         @context.options.declare(:vault, schema: Schema::Registry::VAULT_OPTIONS, convert: VaultManager.method(:convert_option), security: :low)
         @context.options.declare(:vault_password, description: 'Vault password', security: :low, sent_to: false)
         # Set by code before parsing: a value on the command line has the same priority, and is refused if the security level does not allow these options

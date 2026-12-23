@@ -225,7 +225,8 @@ module Aspera
             auth:     {
               type:     :basic,
               username: access_key_id,
-              password: context.secret_finder.lookup(url: node_url, username: access_key_id)
+              # From the public server list of the ATS service at the URL of the code: not chosen by a client
+              password: context.secret_finder.lookup(url: node_url, username: access_key_id, url_source: :code)
             }
           )
           [Node::Commands.new(context: context, api: api_node), {do_root_file_id: ak_data['root_file_id']}]
@@ -238,7 +239,7 @@ module Aspera
             auth:     {
               type:     :basic,
               username: access_key_id,
-              password: context.secret_finder.lookup(url: ats_url, username: access_key_id)
+              password: context.secret_finder.lookup(url: ats_url, username: access_key_id, url_source: :code)
             }
           )
           return Cli::Result::SingleObject.new(api_ak_auth.read('servers'))

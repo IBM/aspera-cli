@@ -515,6 +515,9 @@ For example, in a command like:
 
 It is also possible to store secrets in the [secret vault](#secret-vault) and then automatically find the related secret using the [config finder](#configuration-finder).
 
+The secret is sent to the URL of the node, given by Aspera on Cloud.
+At [Security Level](#security-level) `medium` and `high` (for example, `mcp server`), a secret read from the configuration is refused for a node whose URL is not in the configuration: use `--secret=PRESET` with a preset that has the URL of the node, its access key as `username`, and the secret as `password`.
+
 #### Activity
 
 The activity app can be queried with:
