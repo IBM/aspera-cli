@@ -129,6 +129,41 @@ module Aspera
             expect { execute('telemetry', '@json:{"url":"https://otel.example.com"}') }.to(raise_error(BadArgument, /key/))
             expect { execute('telemetry', '@json:{"url":"https://otel.example.com","key":"<API_KEY>","interval":-1.0}') }.to(raise_error(BadArgument, /positive/))
           end
+
+          # It runs until stopped (default interval), and sends the local host name to the URL it is given
+          it 'is refused at security level medium' do
+            Security.instance.options = {'level' => 'medium'}
+            expect { execute('telemetry', '@json:{"url":"https://otel.example.com","key":"<API_KEY>","interval":0}') }
+              .to(raise_error(BadArgument, /command telemetry: disabled by security level medium/))
+            expect(Rest::Client).not_to(have_received(:new))
+          ensure
+            Security.instance.reset
+          end
+        end
+
+        # e.g. a preset given whole (`@preset:<NAME>`) as the body of a request
+        describe 'secret of the configuration in an argument' do
+          let(:secret) { SecureRandom.hex(16) }
+
+          before do
+            Security.instance.options = {'level' => 'high'}
+            Security.instance.add_configured(secret)
+            Security.instance.add_configured('https://node.example.com')
+            allow(api).to(receive(:create).and_return({'id' => 'k1'}))
+          end
+
+          after { Security.instance.reset }
+
+          it 'is not sent to option url of the client' do
+            expect { execute('access_keys', 'create', %(@json:{"secret":"#{secret}"}), '--url=https://elsewhere.example.com') }
+              .to(raise_error(BadArgument, /argument access_key: secret: a secret of the configuration cannot be sent/))
+            expect(api).not_to(have_received(:create))
+          end
+
+          it 'is sent to option url of the configuration' do
+            execute('access_keys', 'create', %(@json:{"secret":"#{secret}"}), '--url=https://node.example.com')
+            expect(api).to(have_received(:create).with('access_keys', {'secret' => secret}))
+          end
         end
       end
     end

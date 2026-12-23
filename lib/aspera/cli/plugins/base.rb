@@ -700,9 +700,33 @@ module Aspera
               when Symbol then ->(f, v) { send(lookup_cb, f, v, **current) }
               else ->(f, v) { instance_exec(f, v, **current, &lookup_cb) }
               end
-            ctx = ctx.merge(arg_spec.name => check_argument_access(arg_spec, resolve_argument(arg_spec, &block)))
+            value = check_argument_access(arg_spec, resolve_argument(arg_spec, &block))
+            check_argument_credentials(arg_spec, value)
+            ctx = ctx.merge(arg_spec.name => value)
           end
           ctx
+        end
+
+        # A secret of the configuration in an argument (e.g. a preset given whole, `@preset:<NAME>`, sent as the body of a request) is checked as in an option
+        # (see `Security#check_credentials_in`): at levels `medium` and `high`, it cannot go to a host that is not in the configuration:
+        # a host given in the value (key `url`, or the keys named by `x-sent-to` in the schema of the argument), or option `url` of the plugin.
+        # @param arg_spec [Argument] declaration of the argument
+        # @param value    [Object]   resolved value: a `Hash` or an `Array` is checked (each item of a bulk argument)
+        # @raise [BadArgument] If a secret of the configuration in the value goes to a host that is not in the configuration
+        def check_argument_credentials(arg_spec, value)
+          security = Security.instance
+          return if security.level.eql?(:low)
+          hosts = []
+          if options.option_declared?(:url)
+            url = options.option_def(:url)
+            hosts.push([url.value, url.source])
+          end
+          # `x-sent-to` is in the schemas of the options of `ascli`, which are owned: not in the OpenAPI documents of a server
+          schema = Schema::Registry.instance.reader(arg_spec.schema) if arg_spec.schema.is_a?(String) && Schema::Registry.owned?(arg_spec.schema)
+          (arg_spec.bulk ? Array(value) : [value]).each do |item|
+            next unless item.is_a?(Hash) || item.is_a?(Array)
+            security.check_credentials_in(item, what: "argument #{arg_spec.name}", schema: schema, hosts: hosts)
+          end
         end
 
         # A local path given as an argument (`access: :read` or `:write`) is checked against the security level when it is read,

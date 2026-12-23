@@ -455,6 +455,7 @@ The `node` plugin supports Open Telemetry (OTel) for monitoring and tracing.
 > This is an experimental feature and currently only available for the `node` plugin and Instana backend.
 
 <%=tool%> polls the Node API for transfer events and sends them to an OTel collector.
+It runs until stopped (unless `interval` is `0`), and sends the local host name: it is available at [security level](#security-level) `low` only.
 
 The command expects the following parameters provided as a `Hash` positional parameter:
 

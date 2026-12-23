@@ -1098,6 +1098,53 @@ module Aspera
           end
         end
 
+        # A secret of the configuration in an argument (e.g. a preset given whole), applied by `resolve_arguments`.
+        describe '#check_argument_credentials' do
+          let(:options) { Parser.new('test', []) }
+          let(:secret) { SecureRandom.hex(16) }
+
+          # @param value      [Object]      Value of the argument
+          # @param url        [String, nil] Value of option `url`, `nil`: not set (not declared on the first call)
+          # @param url_source [Symbol]      Source of option `url` (`Option::Source`)
+          # @param bulk       [Boolean]     Argument declared bulk
+          def check(value, url: nil, url_source: :cmdline, bulk: false)
+            unless url.nil?
+              options.declare(:url, description: 'URL') unless options.option_declared?(:url)
+              options.set_option(:url, url, source: url_source)
+            end
+            plugin.send(:check_argument_credentials, Argument.new(name: :payload, type: Hash, bulk: bulk), value)
+          end
+
+          before do
+            Security.instance.options = {'level' => 'high'}
+            Security.instance.add_configured(secret)
+            Security.instance.add_configured('https://node.example.com')
+          end
+
+          after { Security.instance.reset }
+
+          it 'refuses a secret of the configuration sent to option url of the client' do
+            expect { check({'password' => secret}, url: 'https://elsewhere.example.com') }
+              .to(raise_error(BadArgument, /argument payload: password: a secret of the configuration cannot be sent to a URL that is not in the configuration at security level high/))
+          end
+
+          it 'refuses a secret of the configuration sent to a url of the value, at any depth, and in each item of a bulk argument' do
+            expect { check({'url' => 'https://elsewhere.example.com', 'auth' => {'password' => secret}}) }.to(raise_error(BadArgument, /argument payload: auth.password/))
+            expect { check([{'name' => 'a'}, {'url' => 'https://elsewhere.example.com', 'password' => secret}], bulk: true) }.to(raise_error(BadArgument, /argument payload: password/))
+          end
+
+          it 'accepts a secret of the configuration sent to its URLs, a secret of the client, and any value at level low' do
+            expect { check({'password' => secret}) }.not_to(raise_error)
+            # The command line has a higher priority than the environment: in this order
+            expect { check({'password' => secret}, url: 'https://elsewhere.example.com', url_source: :env) }.not_to(raise_error)
+            expect { check({'password' => secret}, url: 'https://node.example.com') }.not_to(raise_error)
+            expect { check({'password' => SecureRandom.hex(16)}, url: 'https://elsewhere.example.com') }.not_to(raise_error)
+            expect { check(secret, url: 'https://elsewhere.example.com') }.not_to(raise_error)
+            Security.instance.options = {'level' => 'low'}
+            expect { check({'url' => 'https://elsewhere.example.com', 'password' => secret}) }.not_to(raise_error)
+          end
+        end
+
         describe '#session_store' do
           it 'stores the session under the name of the plugin, in the persistency folder' do
             Dir.mktmpdir do |folder|

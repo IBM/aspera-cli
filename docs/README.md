@@ -3016,6 +3016,7 @@ With Basic authentication, the token of the transfers holds the secret: it goes 
 The value is checked, whatever the way it is given: `--preset=<PRESET_NAME>` with another `--url`, a reference to the secret (`@preset:<PRESET_NAME>.password` or `@vault:...`) as value of option `password` with another `--url`, or a preset given as a `Hash` (`--preset=@json:...`) that refers to a secret of the configuration.
 The same URL as the one of the preset, given on the command line, is accepted, and so is a secret given by the client itself.
 The same applies to the keys of an option that is a `Hash` with a secret (a key whose name denotes a secret, for example `password`, `api_key`, at any depth) and the host that receives it: key `url`, for example the parameters of agent `node` of option `transfer` (`--transfer=@preset:<PRESET_NAME> --transfer.url=...` is refused), and the endpoint of `transferd` commands, made of options `url` and `api_key` and of the keys of option `transfer`.
+The same applies to a command argument that is a `Hash` (or a list), for example a preset given whole as the body of a request (`node access_keys create @preset:<PRESET_NAME>`): its secrets go to its key `url` and to option `url`.
 For option `smtp`, the host is key `server` (`--preset=<PRESET_NAME> --smtp.server=...` is refused when the preset has the password), and, for the secrets of key `oauth`, also its key `base_url`.
 For option `service_credentials` of `cos`, the hosts are its key `endpoints` (the token goes to the storage endpoint found there) and option `identity` (it receives `apikey`).
 For option `ssh` of plugin `server` (and deprecated `ssh_options`), the host is option `url`.
@@ -3055,6 +3056,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway`, `preview server` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
+| Command `node telemetry` | Runs until stopped (by default), and sends the local host name to the URL that it is given |
 | Option `tls`, keys `insecure`, `ignore`, `trusted_certs` (and deprecated options `insecure`, `ignore_certificate`, `cert_stores`), and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Key `use_agent` of option `ssh` of plugin `server` (and deprecated `ssh_options`), and its keys not in its schema (options of `Net::SSH`, e.g. `proxy`, `config`, `verify_host_key`) | Use the credentials of the operator (`ssh-agent`, `~/.ssh/config`), run a local program (`proxy`), redirect the connection or disable the verification of the host key |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec), and keys of option `ts` that are not parameters of the transfer spec (for example `extra_opts`, or the transfer spec v2 of `transferd`) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
@@ -10797,6 +10799,7 @@ The `node` plugin supports Open Telemetry (OTel) for monitoring and tracing.
 > This is an experimental feature and currently only available for the `node` plugin and Instana backend.
 
 `ascli` polls the Node API for transfer events and sends them to an OTel collector.
+It runs until stopped (unless `interval` is `0`), and sends the local host name: it is available at [security level](#security-level) `low` only.
 
 The command expects the following parameters provided as a `Hash` positional parameter:
 

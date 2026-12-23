@@ -611,7 +611,8 @@ module Aspera
         command :emulator,      description: 'Start node emulator', security: :low,
           aliases: [:simulator],
           arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: EMULATOR_OPTIONS}]
-        command :telemetry,     description: 'Report telemetry to external system',
+        # A reporter that runs until stopped (default `interval`), and sends the local host name to the URL it is given
+        command :telemetry,     description: 'Report telemetry to external system', security: :low,
           arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: 'node_opts:components.schemas.NodeTelemetryOptions'}]
 
         # --- Handler methods (Gen3) ---
