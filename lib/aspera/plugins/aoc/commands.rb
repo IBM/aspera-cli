@@ -489,6 +489,9 @@ module Aspera
           end
           client_apifid = top_node_api.resolve_api_fid(file_id, client_folder)
           server_apifid = top_node_api.resolve_api_fid(file_id, server_folder)
+          # The transfer spec of the server node, with its token, goes to the client node (URL given by AoC)
+          server_node = server_apifid.node_api
+          aoc_api.check_token_receiver(node_info: server_node.app_info.node_info, secret: server_node.access_key_secret, receiver: client_apifid.node_api.base_url)
           # force node as transfer agent
           transfer.agent_instance = Node::Agent.new(
             url:      client_apifid.node_api.base_url,

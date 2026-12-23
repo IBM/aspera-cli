@@ -63,6 +63,18 @@ module Aspera
           def app
             package.nil? ? AppType::FILES : AppType::PACKAGES
           end
+
+          # Host of the transfers of the node, when not that of its URL: "Transfer endpoint" of the node in AoC.
+          # It receives the token of the transfers, see Api#check_token_receiver.
+          # @param secret [String, nil] Secret of the access key in the token (Basic authentication), `nil` for a bearer token
+          # @return [String, nil] Host of the transfer endpoint, `nil` if not set (host of the node URL)
+          # @raise [BadArgument] See Api#check_token_receiver
+          def transfer_host(secret:)
+            host = @node_info['transfer_url'].to_s
+            return if host.empty?
+            @api.check_token_receiver(node_info: @node_info, secret: secret, receiver: host, hint: "set ts.remote_host=#{host} in the preset of the node")
+            host
+          end
         end
         PRODUCT_NAME = 'Aspera on Cloud'
         # `''` Use default workspace if it is set, else none
@@ -142,6 +154,13 @@ module Aspera
             URI.parse(url).host&.end_with?(".#{SAAS_DOMAIN_PROD}")
           rescue URI::InvalidURIError
             false
+          end
+
+          # @param host_or_url [String, nil] Host (e.g. transfer endpoint of a node), or URL (e.g. of a node)
+          # @return [String] Host, empty if none
+          def host_of(host_or_url)
+            host_or_url = host_or_url.to_s
+            host_or_url.include?('://') ? URI.parse(host_or_url).host.to_s : host_or_url
           end
 
           # Get information from link
@@ -516,6 +535,24 @@ module Aspera
           end
           node_params[:app_info] = app_info
           return Node::Api.new(**node_params)
+        end
+
+        # With Basic authentication, the token of the transfers of a node holds the secret of its access key.
+        # At levels `medium` and `high`, a secret of the configuration goes to the URL of the node, checked when the secret is found (see #node_api_from),
+        # and to the same host, and not to another host given by AoC (which an admin client can change), unless that host is in the configuration.
+        # @param node_info [Hash]        Node of AoC (`GET /nodes/:id`)
+        # @param secret    [String, nil] Secret of the access key in the token, `nil` for a bearer token (not checked)
+        # @param receiver  [String]      Host or URL that receives the token, e.g. the transfer endpoint of the node
+        # @param hint      [String]      For the error message: how to send the token to that host
+        # @raise [BadArgument] If, at level `medium` or `high`, the token has a secret of the configuration and the host is not in the configuration
+        def check_token_receiver(node_info:, secret:, receiver:, hint: 'use nodes whose URLs are in the configuration')
+          return if secret.nil? || @secret_finder.nil? || self.class.host_of(receiver).casecmp?(self.class.host_of(node_info['url']))
+          @secret_finder.check_sent_to(
+            secret: secret,
+            host:   receiver,
+            what:   "token of the transfers of node #{node_info['name']} (Basic authentication with access key #{node_info['access_key']}) to #{receiver}",
+            hint:   hint
+          )
         end
 
         # Check metadata: remove when validation is done server side

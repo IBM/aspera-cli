@@ -486,6 +486,11 @@ module Aspera
           @std_t_spec_cache ||= base_spec.slice(*Aspera::Transfer::Spec::TRANSPORT_FIELDS).freeze
         end
 
+        # @return [String, nil] Secret of the access key with Basic authentication, which is in the token of the transfers, `nil` for a bearer token
+        def access_key_secret
+          auth_params[:type].eql?(:basic) ? auth_params[:password] : nil
+        end
+
         # Create transfer spec for gen4
         # @param file_id   [String]   Destination or source folder (id)
         # @param direction [Symbol]   One of Transfer::Spec::DIRECTION_SEND, Transfer::Spec::DIRECTION_RECEIVE
@@ -530,9 +535,9 @@ module Aspera
             transfer_spec.merge!(Aspera::Transfer::Spec::AK_TSPEC_BASE)
             # By default: same address as node API
             transfer_spec['remote_host'] = URI.parse(base_url).host
-            # AoC allows specification of other url (in UI: `Transfer endpoint (optional)`)
-            transfer_url = @app_info&.node_info&.[]('transfer_url').to_s
-            transfer_spec['remote_host'] = transfer_url unless transfer_url.empty?
+            # AoC allows specification of other url (in UI: `Transfer endpoint (optional)`): it receives the token, checked by the application
+            transfer_host = @app_info&.transfer_host(secret: access_key_secret)
+            transfer_spec['remote_host'] = transfer_host unless transfer_host.nil?
             info = read('info')
             # Get the transfer user from info on access key
             transfer_spec['remote_user'] = info['transfer_user'] if info['transfer_user']

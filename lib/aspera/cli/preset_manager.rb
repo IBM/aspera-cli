@@ -320,16 +320,33 @@ module Aspera
       # Find the first preset whose url and username match (URLs compared without trailing `/` and default port 443).
       # @param url      [String] URL of server
       # @param username [String] User name
-      # @return [Hash, nil] Copy of the preset, or `nil` if none matches
-      def lookup_preset(url:, username:)
+      # @return [String, nil] Name of the preset, or `nil` if none matches
+      def lookup_preset_name(url:, username:)
         url = self.class.canonical_url(url)
         Log.log.debug { "Lookup preset for #{username}@#{url}" }
-        @config_presets.each_value do |v|
+        @config_presets.each do |name, v|
           next unless v.is_a?(Hash)
           conf_url = v['url'].is_a?(String) ? self.class.canonical_url(v['url']) : nil
-          return self.class.deep_clone(v) if conf_url.eql?(url) && v['username'].eql?(username)
+          return name if conf_url.eql?(url) && v['username'].eql?(username)
         end
         nil
+      end
+
+      # Read a key of a preset as `@preset:<name>.<key>` does (see #by_name): evaluated, declared as a secret by its name,
+      # and declared as read from the configuration, as are the other values of the preset (e.g. its URL).
+      # @param name [String] Name of a preset
+      # @param key  [String] Key of the preset
+      # @return [Object, nil] Value, `nil` if the preset has no such key
+      def read_key(name, key)
+        return unless by_name(name).key?(key)
+        by_name([name, key].join(PRESET_DIG_SEPARATOR))
+      end
+
+      # Same as #lookup_preset_name, for display: values as stored (references not evaluated).
+      # @return [Hash, nil] Copy of the preset, or `nil` if none matches
+      def lookup_preset(url:, username:)
+        name = lookup_preset_name(url: url, username: username)
+        name.nil? ? nil : self.class.deep_clone(@config_presets[name])
       end
 
       # ------------------------------------------------------------------

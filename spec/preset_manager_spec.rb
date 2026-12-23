@@ -235,7 +235,21 @@ RSpec.describe(Aspera::Cli::PresetManager) do
     it 'finds preset by canonical URL and username' do
       pm = manager("config: {version: '1'}\ns: {url: 'https://h:443/', username: u}\nt: text\n")
       expect(pm.lookup_preset(url: 'https://h', username: 'u')).to(eq({'url' => 'https://h:443/', 'username' => 'u'}))
+      expect(pm.lookup_preset_name(url: 'https://h', username: 'u')).to(eq('s'))
       expect(pm.lookup_preset(url: 'https://h', username: 'v')).to(be_nil)
+    end
+  end
+
+  describe '#read_key' do
+    it 'reads a key as @preset:<name>.<key>: evaluated and declared, nil if missing' do
+      secret = SecureRandom.alphanumeric(12)
+      pm = manager("config: {version: '1'}\nnode.example.com: {url: 'https://n', password: '@base64:#{Base64.strict_encode64(secret)}'}\n") # HashiCorpIgnore
+      expect(pm.read_key('node.example.com', 'password')).to(eq(secret))
+      expect(Aspera::Secret::Hider.instance.contains_secret?(secret)).to(be(true))
+      expect(Aspera::Cli::Security.instance.configured?('https://n')).to(be(true))
+      expect(pm.read_key('node.example.com', 'username')).to(be_nil)
+    ensure
+      Aspera::Cli::Security.instance.reset
     end
   end
 

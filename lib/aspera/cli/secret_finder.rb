@@ -17,7 +17,7 @@ module Aspera
       PRESET_MAGIC = 'PRESET'
 
       # @param options [Parser]       CLI options manager (provides :secret)
-      # @param presets [PresetManager] preset resolver (provides #lookup_preset)
+      # @param presets [PresetManager] preset resolver (provides #lookup_preset_name and #read_key)
       def initialize(options, presets)
         @options = options
         @presets = presets
@@ -39,9 +39,12 @@ module Aspera
         secret_option = @options.option_def(:secret)
         secret = @options.get_option(:secret)
         if secret.eql?(PRESET_MAGIC)
-          conf = @presets.lookup_preset(url: url, username: username)
-          Log.log.debug { "Found preset #{conf} with URL and username" } if conf.is_a?(Hash)
-          return conf.is_a?(Hash) ? conf['password'] : nil
+          name = @presets.lookup_preset_name(url: url, username: username)
+          return if name.nil?
+          Log.log.debug { "Found preset #{name} with URL and username" }
+          # Read as `@preset:<name>.password`: reference evaluated (e.g. `@vault:`), secret hidden, and the values of the preset (the secret, its URL, hosts)
+          # declared as read from the configuration, see #check_sent_to
+          return @presets.read_key(name, 'password')
         end
         url_value, url_source = url_source.nil? ? url_and_source(url) : [url, url_source]
         Security.instance.check_credential_host(
@@ -53,6 +56,21 @@ module Aspera
           hint:          "set option secret to #{PRESET_MAGIC} with a preset that has url #{url}, username #{username} and the secret in password"
         )
         secret
+      end
+
+      # A secret returned by #lookup can also go to another host than the URL it was found for, e.g. in the token of the transfers of a node
+      # (Basic authentication: access key and secret) to its transfer endpoint given by Aspera on Cloud, which a client can change.
+      # At levels `medium` and `high`, a secret of the configuration is refused for a host that is not in the configuration.
+      # @param secret [String] Secret returned by #lookup
+      # @param host   [String] Host or URL that receives the secret
+      # @param what   [String] For the error message: what receives the secret
+      # @param hint   [String] For the error message: how to send the secret to that host
+      # @raise [BadArgument] If, at level `medium` or `high`, a secret of the configuration would be sent to a host that is not in the configuration
+      def check_sent_to(secret:, host:, what:, hint:)
+        # The value of option `secret`, or the password of a preset (#lookup with `PRESET`), declared as read from the configuration
+        secret_source = secret.eql?(@options.get_option(:secret)) ? @options.option_def(:secret).source : nil
+        host, host_source = url_and_source(host)
+        Security.instance.check_credential_host(what: what, secret: secret, secret_source: secret_source, url: host, url_source: host_source, hint: hint)
       end
 
       private

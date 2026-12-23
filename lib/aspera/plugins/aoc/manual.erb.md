@@ -517,6 +517,8 @@ It is also possible to store secrets in the [secret vault](#secret-vault) and th
 
 The secret is sent to the URL of the node, given by Aspera on Cloud.
 At [Security Level](#security-level) `medium` and `high` (for example, `mcp server`), a secret read from the configuration is refused for a node whose URL is not in the configuration: use `--secret=PRESET` with a preset that has the URL of the node, its access key as `username`, and the secret as `password`.
+The token of the transfers holds the secret: when the node has a transfer endpoint on another host (`transfer_url`), add that host to the preset of the node (`ts.remote_host`), see [Configuration Finder](#configuration-finder).
+`files transfer push|pull` sends the token of the server node to the other node: its URL must be in the configuration.
 
 #### Activity
 

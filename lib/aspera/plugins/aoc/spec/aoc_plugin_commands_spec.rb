@@ -383,8 +383,9 @@ module Aspera
           api = recording_api(name, Node::Api)
           allow(api).to(receive_messages(
             app_info:  double(node_info: {'id' => "#{name}_id", 'access_key' => "#{name}_ak", 'name' => name.to_s}),
-            base_url:  "https://#{name}.example.com",
-            oauth:     double(authorization: '<TOKEN>')
+            base_url:          "https://#{name}.example.com",
+            oauth:             double(authorization: '<TOKEN>'),
+            access_key_secret: nil
           ))
           api
         end
@@ -434,6 +435,7 @@ module Aspera
             allow(transfer).to(receive(:agent_instance=))
             allow(Node::Agent).to(receive(:new).and_return(:node_agent))
             allow(server_node_api).to(receive(:transfer_spec_gen4).and_return({'paths' => []}))
+            allow(aoc_api).to(receive(:check_token_receiver))
           end
 
           # @param client [String] client folder
@@ -450,6 +452,10 @@ module Aspera
             expect(Node::Agent).to(have_received(:new).with(url: 'https://client.example.com', username: 'client_ak', password: '<TOKEN>', root_id: 'fc'))
             expect(server_node_api).to(have_received(:transfer_spec_gen4).with(
               'fs', Transfer::Spec::DIRECTION_RECEIVE, {'remote_access_key' => 'server_ak', 'destination_root_id' => 'fs', 'source_root_id' => 'fc'}
+            ))
+            # The token of the server node goes to the client node
+            expect(aoc_api).to(have_received(:check_token_receiver).with(
+              node_info: {'id' => 'server_id', 'access_key' => 'server_ak', 'name' => 'server'}, secret: nil, receiver: 'https://client.example.com'
             ))
           end
 
