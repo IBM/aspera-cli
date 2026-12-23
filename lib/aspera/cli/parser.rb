@@ -768,10 +768,13 @@ module Aspera
               option.assign_value(value, source: :cmdline)
             else
               # Fill a copy of the current value: the current value is not modified in place (`on_set` callback already received it),
-              # and the result is complete (e.g. `--opt.0=a --opt.1=b`): not merged again
+              # and the result is complete (e.g. `--opt.0=a --opt.1=b`): not merged again.
+              # Only the key of the dot path is checked against the security level: the other keys are the current value, checked when set, or from a source not restricted (e.g. the environment).
+              # The value is converted once: an extended value (e.g. `@secret:`) is not evaluated twice
+              converted = Parser.smart_convert(value)
               current = copy_containers(option.value(log: false))
-              value = DotContainer.dotted_to_container(tok.dot_path, Parser.smart_convert(value), current)
-              option.assign_value(value, source: :cmdline, merge: false)
+              value = DotContainer.dotted_to_container(tok.dot_path, converted, current)
+              option.assign_value(value, source: :cmdline, merge: false, given: DotContainer.dotted_to_container(tok.dot_path, converted))
             end
           end
         end

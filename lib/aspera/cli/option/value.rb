@@ -179,9 +179,11 @@ module Aspera
         # @param final [Boolean] The value is final: values from a lower source (preset, environment) are ignored, not merged nor checked
         # @param configured [Boolean] Value of a preset read from the configuration (by its name): set by the operator, not restricted by the security level
         #   (a client cannot change the configuration at levels `medium` and `high`), see `Parser#add_option_preset`
+        # @param given [Hash, Array, nil] Part of `value` that the source gives, checked against the security level instead of the whole `value`:
+        #   for a dot path (e.g. `--ui.interactive=no`), `value` is the current value with that key, the other keys are from their own source (e.g. the environment)
         # @return [nil]
         # @raise [SchemaRequest] if value is `help` and schema is known
-        def assign_value(value, source:, warn_deprecation: true, merge: true, final: false, configured: false)
+        def assign_value(value, source:, warn_deprecation: true, merge: true, final: false, configured: false, given: nil)
           # Value from a source with lower priority than current value: only fills containers
           lower = !@source.nil? && Option::Source.priority(source) < Option::Source.priority(@source)
           # Final value (set by the program for the whole run): a lower source is ignored, even for a container
@@ -205,7 +207,7 @@ module Aspera
             return
           end
           new_value = coerce(ExtendedValue.instance.evaluate(value, context: "option: #{@option}", allowed: @types))
-          check_sub_options_security(new_value) if restricted
+          check_sub_options_security(given.nil? ? new_value : given) if restricted
           # Set by the one who starts the process: a secret (e.g. in a `Hash`) of the environment can be sent to a URL of the environment, see `Security#check_credentials_in`
           Security.instance.add_configured(new_value) if source.eql?(:env)
           new_value = {@shorthand => shorthand_value(new_value)} if @shorthand && new_value.is_a?(String)

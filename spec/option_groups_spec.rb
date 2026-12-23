@@ -160,6 +160,23 @@ module Aspera
           options_of('--ui=text', '--ui.interactive=no')
           expect(Environment.instance.url_method).to(eq(:text))
         end
+
+        # The operator sets a key of level `low` in the environment (e.g. `mcp server`), a client sets another key with a dot path (e.g. `--ui.interactive=no` of each MCP call)
+        context 'with key command (level low) set by the environment, at level high' do
+          before { stub_const('ENV', ENV.to_h.merge('ASCLI_UI' => '@json:{"command":["spec_browser"]}')) }
+
+          it 'accepts another key with a dot path, and keeps the key of the environment' do
+            options = options_of('--security.level=high', '--ui.interactive=no')
+            expect(options.interactive?).to(be(false))
+            expect(options.get_option(:ui).transform_keys(&:to_s)['command']).to(eq(['spec_browser']))
+          end
+
+          ['--ui.command.0=spec_other', '--ui.command=@json:["spec_other"]', '--ui=@json:{"command":["spec_other"]}'].each do |option|
+            it "refuses the key of level low from the command line: #{option}" do
+              expect { options_of('--security.level=high', option) }.to(raise_error(BadArgument, /option ui.command: disabled by security level high/))
+            end
+          end
+        end
       end
 
       describe 'option log' do
