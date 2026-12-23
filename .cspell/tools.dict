@@ -36,6 +36,7 @@ cyclomatic
 dedup
 dedupe
 deint
+demuxers
 devel
 devkit
 DOCKERHUB
@@ -58,6 +59,7 @@ ftype
 gempack
 gethostname
 getremotelogin
+ghostscript
 graphicspath
 graphicx
 graphviz
@@ -66,6 +68,7 @@ gzipped
 hardlink
 headerlink
 hmac
+hpgl
 ICCP
 icode
 indx
@@ -136,6 +139,7 @@ outfile
 pandoc
 patchelf
 pbkdf
+pdftoppm
 persistable
 pids
 Pjns
@@ -143,6 +147,7 @@ PKCS
 pkill
 PMTU
 policymap
+poppler
 precalc
 Preprocess
 prores

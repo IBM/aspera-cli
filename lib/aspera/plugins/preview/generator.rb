@@ -9,10 +9,12 @@
 
 require_relative 'utils'
 require_relative 'file_types'
+require_relative 'image_formats'
 require_relative '../../schema/registry'
 require_relative '../../log'
 require_relative '../../assert'
 require 'fileutils'
+require 'securerandom'
 
 module Aspera
   module Plugins
@@ -24,6 +26,25 @@ module Aspera
 
         # List of valid ffmpeg option keys for reencode configuration.
         FFMPEG_OPTIONS_LIST = %w[in out].freeze
+
+        # Text preview: number of first lines, and of first bytes, that are rendered
+        TEXT_MAX_LINES = 100
+        TEXT_MAX_BYTES = 64 * 1024
+
+        # Coders of ImageMagick that read the text file of a text preview (format, and module that contains it)
+        TEXT_CODERS = %w[TEXT TXT].freeze
+
+        # Signature of a PDF
+        PDF_SIGNATURE = '%PDF-'
+
+        # Coders of ImageMagick for a PDF without `pdftoppm`: PDF, and the formats that Ghostscript writes for ImageMagick
+        # (PNG, PAM for CMYK, PBM for black and white, in module PNM)
+        PDF_CODERS = %w[PDF PAM PBM PNM].freeze
+
+        # Names of the files given to ImageMagick, in the temporary folder: it expands `*`, `?`, `[...]` and `%d` in a name.
+        # The link to the source, and the preview (then moved to the destination)
+        MAGICK_INPUT = 'input'
+        MAGICK_OUTPUT = 'output.png'
 
         # Key of the schema of the generator options in the bundle (`schemas/options.yaml`)
         OPTIONS_SCHEMA = 'preview'
@@ -42,19 +63,21 @@ module Aspera
         #   preview_format: one of Generator::PREVIEW_FORMATS.
         # The conversion video->mp4 is implemented in methods: convert_video_to_mp4_using_<video_conversion>.
         #   conversion method: one of Generator::VIDEO_CONVERSION_METHODS.
+        # The source file comes from anybody who can write in the storage: each tool is told its format, found from the content
+        # (images, PDF), or reads only some formats (`ffmpeg`), and ImageMagick runs with the security policy of the plugin.
         # @param src [String] Source file path.
         # @param dst [String] Destination file path.
         # @param options [Options] All conversion options.
         # @param main_temp_dir [String] Main temp folder, sub folder will be created for generation.
         # @param mime [String, nil] Optional MIME type as provided by node api (or nil).
         def initialize(src, dst, options, main_temp_dir, mime: nil)
-          # Source file path
-          @source = src
+          # Source file path: absolute, a name that starts with `-` is not an option of a tool
+          @source = File.expand_path(src)
           # Destination file path
           @destination = dst
           @options = options
-          # temp folder name based on source file
-          @temp_folder = File.join(main_temp_dir, @source.split('/').last.gsub(/\s/, '_').gsub(/\W/, ''))
+          # Temporary folder of this generation: its own name (one from the source file could be the path of the source file)
+          @temp_folder = File.join(main_temp_dir, "generator.#{SecureRandom.uuid}")
           # Extract preview format from extension of target file.
           @preview_format_sym = File.extname(@destination).gsub(/^\./, '').to_sym
           conversion_type = FileTypes.instance.conversion_type(@source, mime)
@@ -137,12 +160,15 @@ module Aspera
             # Go after last dupe frame and keep space to blend.
             current_index = last_keyframe + 1 + @options.blend_transframes
           end
+          # The frames written above
           Utils.ffmpeg(
-            in:  [
+            in:      [
               Utils.ffmpeg_fmt(this_tmpdir),
+              '-f', 'image2',
               '-framerate', @options.blend_fps
             ],
-            out: [
+            formats: %w[image2],
+            out:     [
               @destination,
               '-filter:v', "scale='trunc(iw/2)*2:trunc(ih/2)*2'",
               '-codec:v', 'libx264',
@@ -177,10 +203,11 @@ module Aspera
               f.puts("file '#{tmp_file_name}'")
             end
           end
-          # Concat clips.
+          # Concat clips: the list written above, of clips in the same folder
           Utils.ffmpeg(
-            in:  [file_list_file, '-f', 'concat'],
-            out: [@destination, '-codec', 'copy']
+            in:      [file_list_file, '-f', 'concat', '-safe', 1],
+            out:     [@destination, '-codec', 'copy'],
+            formats: %w[concat mov]
           )
           File.delete(file_list_file)
         end
@@ -291,58 +318,94 @@ module Aspera
           convert_pdf_to_png(tmp_pdf_file)
         end
 
-        # Converts PDF to PNG image.
+        # Converts PDF to PNG image: first page.
+        # With `pdftoppm` (poppler) when found, else ImageMagick and Ghostscript (which also runs PostScript programs).
         # @param source_file_path [String, nil] Optional source file path, defaults to @source.
         def convert_pdf_to_png(source_file_path = nil)
           source_file_path ||= @source
-          Utils.silent_execute(
-            :magick,
-            'convert',
-            '-size', "x#{@options.thumb_img_size}",
-            '-background', 'white',
-            '-flatten',
-            "#{source_file_path}[0]",
-            @destination
-          )
+          Aspera.assert(File.binread(source_file_path, PDF_SIGNATURE.length).eql?(PDF_SIGNATURE), type: Error) { "not a PDF: #{File.basename(source_file_path)}" }
+          if Utils.pdftoppm?
+            page = File.join(this_tmpdir, 'page')
+            Utils.silent_execute(:pdftoppm, '-png', '-singlefile', '-f', 1, '-l', 1, '-scale-to', @options.thumb_img_size, source_file_path, page)
+            FileUtils.mv("#{page}.png", @destination)
+          else
+            magick(
+              '-size', "x#{@options.thumb_img_size}",
+              '-background', 'white',
+              '-flatten',
+              "pdf:#{magick_input(source_file_path)}[0]",
+              read:      PDF_CODERS,
+              delegates: Utils::GHOSTSCRIPT_DELEGATES
+            )
+          end
         end
 
         # Converts image to PNG thumbnail.
         # Applies auto-orientation, resizing, and optimization.
+        # Only the formats of `ImageFormats`, found from the content: others (SVG, PostScript...) read other files or run programs.
         def convert_image_to_png
-          Utils.silent_execute(
-            :magick,
-            'convert',
+          format, = ImageFormats.find(File.binread(@source, ImageFormats::HEAD_SIZE).to_s, @source)
+          Aspera.assert(!format.nil?, type: Error) { "not an image of a supported format: #{File.basename(@source)}" }
+          magick(
             '-auto-orient',
             '-thumbnail', "#{@options.thumb_img_size}x#{@options.thumb_img_size}>",
             '-quality', 95,
             '+dither',
             '-posterize', 40,
-            "#{@source}[0]",
-            @destination
+            "#{format}:#{magick_input(@source)}[0]",
+            read: ImageFormats::CODERS
           )
           Utils.silent_execute(:optipng, @destination)
         end
 
         # Converts plain text to PNG image.
-        # Renders first 100 lines of text file as an image.
+        # Renders the first lines of the text file as an image.
+        # The text is written to a file read by ImageMagick as text: on the command line (`-annotate`),
+        # a text starting with `@` would be the name of a file to read, and `%` escapes would be interpreted.
         def convert_plaintext_to_png
-          # Get 100 first lines of text file.
-          first_lines = File.foreach(@source).first(100).join
-          Utils.silent_execute(
-            :magick,
-            'convert',
-            '-size', "#{@options.thumb_img_size}x#{@options.thumb_img_size}",
-            'xc:white', # Define canvas with background color (xc, or canvas) of preceding size.
+          text = String.new(File.binread(@source, TEXT_MAX_BYTES).to_s, encoding: Encoding::UTF_8).scrub('?')
+          text_file = File.join(this_tmpdir, 'text.txt')
+          File.write(text_file, text.lines.first(TEXT_MAX_LINES).join)
+          magick(
+            # Size of the page of the text: the rest is not rendered
+            '-page', "#{@options.thumb_img_size}x#{@options.thumb_img_size}",
+            '-background', 'white',
             '-font', @options.thumb_text_font,
             '-pointsize', 12,
             '-fill', 'black', # Font color.
-            '-annotate', '+0+0', first_lines,
+            # First page only
+            "text:#{text_file}[0]",
+            '+page',
             '-trim', # Avoid large blank regions.
             '-bordercolor', 'white',
             '-border', 8,
             '+repage',
-            @destination
+            read: TEXT_CODERS
           )
+        end
+
+        # Run ImageMagick on a file of the storage, see `Utils.magick`.
+        # The preview is written in the temporary folder, then moved to the destination.
+        # @param args [Array] Arguments of `magick convert`, without the output
+        def magick(*args, read:, delegates: [])
+          output = File.join(this_tmpdir, MAGICK_OUTPUT)
+          Utils.magick(*args, "png:#{output}", folder: this_tmpdir, read: read, delegates: delegates)
+          FileUtils.mv(output, @destination)
+        end
+
+        # The name of the file is chosen by anybody: ImageMagick reads it through a link with a fixed name.
+        # Else a name with `*`, `?`, `[...]` or `%d` reads other files of its folder.
+        # @param path [String] Path of the file to give to ImageMagick
+        # @return [String] Path of the link (a copy where links cannot be created)
+        def magick_input(path)
+          input = File.join(this_tmpdir, MAGICK_INPUT)
+          FileUtils.rm_f(input)
+          begin
+            File.symlink(File.expand_path(path), input)
+          rescue NotImplementedError, SystemCallError
+            FileUtils.cp(path, input)
+          end
+          input
         end
       end
     end

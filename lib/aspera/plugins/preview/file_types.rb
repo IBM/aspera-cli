@@ -23,6 +23,8 @@ module Aspera
         CONVERSION_TYPES = %i[image office pdf plaintext video].freeze
 
         # Special cases for MIME types
+        # Images are only the formats of `ImageFormats`, found from the content: PostScript, fonts, MSL, HPGL... (that ImageMagick
+        # converted, also with external programs) are not converted.
         # spellchecker:disable
         SUPPORTED_MIME_TYPES = {
           'application/json'                   => :plaintext,
@@ -43,19 +45,7 @@ module Aspera
           'image/x-pict'                       => :office,
           'text/csv'                           => :office,
           'text/html'                          => :office,
-          'application/dicom'                  => :image,
-          'application/postscript'             => :image,
-          'application/vnd.3gpp.pic-bw-small'  => :image,
-          'application/vnd.hp-hpgl'            => :image,
-          'application/vnd.hp-pcl'             => :image,
-          'application/vnd.mobius.msl'         => :image,
-          'application/vnd.mophun.certificate' => :image,
-          'application/x-director'             => :image,
-          'application/x-font-type1'           => :image,
-          'application/x-msmetafile'           => :image,
-          'application/x-xfig'                 => :image,
-          'font/ttf'                           => :image,
-          'text/troff'                         => :image,
+          # An image (not a video), of a format without signature in `ImageFormats`: error image
           'video/x-mng'                        => :image
         }.freeze
 

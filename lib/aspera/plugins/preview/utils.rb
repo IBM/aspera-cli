@@ -15,7 +15,9 @@ module Aspera
     module Preview
       class Utils
         # External binaries used
-        EXTERNAL_TOOLS = %i[ffmpeg ffprobe magick optipng unoconv soffice].freeze
+        EXTERNAL_TOOLS = %i[ffmpeg ffprobe magick optipng unoconv soffice pdftoppm].freeze
+        # Used when found, not required
+        OPTIONAL_TOOLS = %i[pdftoppm].freeze
         # File name format for temporary files, used by both ffmpeg and ruby(Kernel.format)
         TEMP_FORMAT = 'img%04d.jpg'
         # default parameters for ffmpeg
@@ -25,7 +27,18 @@ module Aspera
         ].freeze
         # Preferred H.264 encoders in order: best quality/compatibility first.
         H264_ENCODER_PREFERENCE = %w[libx264 libopenh264 h264_nvenc h264_amf h264_qsv h264_vaapi h264_v4l2m2m].freeze
-        private_constant :EXTERNAL_TOOLS, :TEMP_FORMAT, :FFMPEG_DEFAULT_PARAMS, :H264_ENCODER_PREFERENCE
+        # Formats (demuxers) that `ffmpeg` and `ffprobe` may use to read a file of the storage: containers of video and audio.
+        # Not those that open other files or URLs (`concat`, `hls`, `dash`, `image2`...): the format is found in the content, not in the name.
+        # A name unknown to the installed `ffmpeg` is ignored.
+        VIDEO_FORMATS = %w[
+          mov mp4 m4a 3gp 3g2 mj2 matroska webm avi mpegts mpeg mpegvideo m4v h264 hevc h263 mjpeg asf mxf ogg flv dv gxf nut rm ivf flic yuv4mpegpipe wtv
+          wav mp3 flac aac aiff
+        ].freeze
+        # Delegates of the PDF coder of ImageMagick, and their program: Ghostscript
+        GHOSTSCRIPT_DELEGATES = %w[ps:alpha ps:cmyk ps:color ps:mono gs].freeze
+        # Coders always allowed: the previews are PNG
+        MAGICK_OUTPUT_CODERS = %w[PNG].freeze
+        private_constant :EXTERNAL_TOOLS, :OPTIONAL_TOOLS, :TEMP_FORMAT, :FFMPEG_DEFAULT_PARAMS, :H264_ENCODER_PREFERENCE, :MAGICK_OUTPUT_CODERS
 
         class << self
           # @param tool [Symbol] either `unoconv` or `soffice`
@@ -49,7 +62,7 @@ module Aspera
           # @raise [EnvironmentError] if a required tool binary is missing
           # @return [nil]
           def check_tools(skip_types = [])
-            tools_to_check = EXTERNAL_TOOLS.dup
+            tools_to_check = EXTERNAL_TOOLS - OPTIONAL_TOOLS
             tools_to_check.delete(:unoconv) if skip_types.include?(:office) || office_tool.eql?(:soffice)
             tools_to_check.delete(:soffice) if skip_types.include?(:office) || office_tool.eql?(:unoconv)
             # Check for binaries
@@ -60,6 +73,58 @@ module Aspera
             rescue
               nil
             end
+            Log.log.warn('pdftoppm (poppler) not found: PDF converted with ImageMagick and Ghostscript') unless pdftoppm? || (%i[pdf office] - skip_types).empty?
+            magick_policy_applied?
+            nil
+          end
+
+          # @return [Boolean] `true` if `pdftoppm` is found: it converts PDF without a PostScript interpreter
+          def pdftoppm?
+            return @pdftoppm if defined?(@pdftoppm)
+            @pdftoppm =
+              begin
+                execute(:pdftoppm, '-v', mode: :capture, exception: false)
+                true
+              rescue SystemCallError
+                false
+              end
+          end
+
+          # Run `magick convert` with the security policy of the generator, on a file of the storage.
+          # The policy allows only the coders of the conversion, no external program (except `delegates`), no network,
+          # no file name read in a file (`@`).
+          # ImageMagick also reads the policy of the system, after this one: it can refuse more, but a rule that allows a format there wins
+          # (see `magick_policy_applied?`).
+          # @param args      [Array]         Arguments of `magick convert`: input and output with their format (`<FORMAT>:<PATH>`)
+          # @param folder    [String]        Existing temporary folder of the conversion: policy and temporary files of ImageMagick
+          # @param read      [Array<String>] Coders that read the input (and modules that contain them)
+          # @param delegates [Array<String>] Delegates allowed: tags and programs
+          # @raise [EnvironmentError] if ImageMagick does not apply the policy
+          # @return [nil]
+          def magick(*args, folder:, read:, delegates: [])
+            Aspera.assert(magick_policy_applied?, type: EnvironmentError) do
+              'ImageMagick does not apply the security policy of the plugin (on Windows, or a policy of the system allows all formats): file not converted'
+            end
+            config = write_magick_policy(File.join(folder, 'magick'), read: read, delegates: delegates)
+            silent_execute(:magick, 'convert', *args, env: magick_environment(config, folder))
+          end
+
+          # Check that ImageMagick applies the policy of the generator: a format that it refuses must be refused.
+          # This finds a policy that is not read (Windows), or another policy that allows all formats; not a rule that allows one format:
+          # the format is always given explicitly.
+          # Done once per process.
+          # @return [Boolean] `true` if the policy is applied, else a warning is logged
+          def magick_policy_applied?
+            return @magick_policy_applied if defined?(@magick_policy_applied)
+            @magick_policy_applied = Dir.mktmpdir('magick_policy') do |folder|
+              config = write_magick_policy(File.join(folder, 'magick'), read: [])
+              output = File.join(folder, 'test.png')
+              _, stderr, status = execute(:magick, 'convert', 'xc:white', "png:#{output}", mode: :capture, exception: false, env: magick_environment(config, folder))
+              # IM7: `not authorized by the security policy`, IM6: `not authorized`
+              !status.success? && stderr.include?('not authorized') && !File.exist?(output)
+            end
+            Log.log.warn('ImageMagick does not apply the security policy of the plugin (on Windows, or a policy of the system allows all formats): images, text and PDF (without pdftoppm) get the error image') unless @magick_policy_applied
+            @magick_policy_applied
           end
 
           # Execute external command, verify it is in the supported list.
@@ -76,18 +141,20 @@ module Aspera
           # On failure, the captured stderr is included in the raised exception message.
           # @param args [Array] command name followed by CLI arguments
           # @return [nil]
-          def silent_execute(*args)
-            execute(*args, mode: :capture)
+          def silent_execute(*args, **kwargs)
+            execute(*args, mode: :capture, **kwargs)
             nil
           end
 
           # Execute `ffmpeg`, capturing output.
           # On failure, the ffmpeg stderr is logged at debug level and re-raised.
+          # The input is read only from a local file, in one of `formats`.
           # @param in [Array] input file path followed by input options
           # @param out [Array] output file path followed by output options
           # @param global [Array<String>] global options for ffmpeg
+          # @param formats [Array<String>] Formats (demuxers) allowed for the input
           # @return [nil]
-          def ffmpeg(in:, out:, global: FFMPEG_DEFAULT_PARAMS)
+          def ffmpeg(in:, out:, global: FFMPEG_DEFAULT_PARAMS, formats: VIDEO_FORMATS)
             Aspera.assert_type(global, Array)
             # NOTE: cannot use just "in", as it is a reserved word in ruby
             in_args = binding.local_variable_get(:in).dup
@@ -96,7 +163,7 @@ module Aspera
             Aspera.assert_type(out_args, Array)
             in_file = in_args.shift
             out_file = out_args.shift
-            execute(:ffmpeg, *global, *in_args, '-i', in_file, *out_args, out_file, mode: :capture)
+            execute(:ffmpeg, *global, *input_options(formats), *in_args, '-i', in_file, *out_args, out_file, mode: :capture)
             nil
           end
 
@@ -107,6 +174,7 @@ module Aspera
             return execute(
               :ffprobe,
               '-loglevel', 'error',
+              *input_options(VIDEO_FORMATS),
               '-show_entries', 'format=duration',
               '-print_format', 'default=noprint_wrappers=1:nokey=1',
               input_file,
@@ -154,7 +222,8 @@ module Aspera
             1.upto(count) do |i|
               percent = i * 100 / (count + 1)
               filename = get_tmp_num_filepath(temp_folder, index_begin + i)
-              silent_execute(:magick, 'composite', '-blend', percent, img2, img1, filename)
+              # frames written by `ffmpeg`
+              silent_execute(:magick, 'composite', '-blend', percent, "jpeg:#{img2}", "jpeg:#{img1}", "jpeg:#{filename}")
             end
             nil
           end
@@ -205,6 +274,50 @@ module Aspera
             # Don't forget the last font
             result[:fonts] << current_font if current_font
             result
+          end
+
+          private
+
+          # Input options of `ffmpeg` and `ffprobe`: the input is a local file, of one of the formats
+          # @param formats [Array<String>] Formats (demuxers) allowed
+          # @return [Array<String>]
+          def input_options(formats) = ['-protocol_whitelist', 'file', '-format_whitelist', formats.join(',')]
+
+          # Environment of ImageMagick: its configuration first in `config`, its temporary files in `folder`
+          def magick_environment(config, folder) = {'MAGICK_CONFIGURE_PATH' => config, 'MAGICK_TEMPORARY_PATH' => folder}
+
+          # Write the security policy of ImageMagick for the generator.
+          # In each domain, the last rule that matches a name decides.
+          # @param config    [String]        Folder of the configuration of ImageMagick, created
+          # @param read      [Array<String>] Coders allowed to read
+          # @param delegates [Array<String>] Delegates allowed
+          # @return [String] The folder `config`
+          def write_magick_policy(config, read:, delegates: [])
+            rules = [
+              ['delegate', 'none', '*'],
+              (['delegate', 'execute', delegates] unless delegates.empty?),
+              ['filter', 'none', '*'],
+              ['path', 'none', '@*'],
+              ['coder', 'none', '*'],
+              (['coder', 'read', read] unless read.empty?),
+              ['coder', 'read | write', MAGICK_OUTPUT_CODERS]
+            ].compact
+            FileUtils.mkdir_p(config)
+            File.write(File.join(config, 'policy.xml'), <<~XML)
+              <?xml version="1.0" encoding="UTF-8"?>
+              <policymap>
+              #{rules.map { |domain, rights, pattern| %(  <policy domain="#{domain}" rights="#{rights}" pattern="#{magick_pattern(pattern)}"/>) }.join("\n")}
+              </policymap>
+            XML
+            config
+          end
+
+          # @param names [String, Array<String>] One pattern, or names
+          # @return [String] Pattern of a rule of the policy
+          def magick_pattern(names)
+            return names if names.is_a?(String)
+            names.each { |name| Aspera.assert(name.match?(/\A[A-Za-z0-9:]+\z/)) { "name of policy: #{name}" } }
+            names.size.eql?(1) ? names.first : "{#{names.join(',')}}"
           end
         end
       end

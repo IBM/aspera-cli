@@ -12494,6 +12494,7 @@ If you use a value different from `16777216`, then specify it using option `max_
 - **OptiPNG** : `optipng`
 - **FFmpeg** : `ffmpeg` `ffprobe`
 - **LibreOffice** : `unoconv`
+- **Poppler** : `pdftoppm` (recommended: PDF and office documents, see [PDF: `pdftoppm`](#pdf-pdftoppm))
 
 Installation is shown here for Red Hat/Rocky Linux.
 
@@ -12558,6 +12559,15 @@ To uninstall above manual installation:
 
 ```shell
 rm -rf /opt/ffmpeg* /usr/bin/{ffmpeg,ffprobe}
+```
+
+#### PDF: `pdftoppm`
+
+`pdftoppm` of poppler converts the first page of PDF files, and of office documents (converted to PDF by LibreOffice): it reads only PDF.
+Without it, ImageMagick converts PDF with Ghostscript (package `ghostscript`), which also runs PostScript programs, and a warning is logged.
+
+```shell
+dnf install -y poppler-utils
 ```
 
 #### Office: `unoconv` and LibreOffice
@@ -12763,6 +12773,24 @@ It is also possible to detect the MIME type using option `detect_mime`.
 To use it, set option `detect_mime` to `yes`: `--detect-mime=yes`.
 
 In this case the `preview` command will first analyze the file content using gem `marcel`, and if no match, will try by extension.
+
+### Restrictions on the files of the storage
+
+The files of the storage come from anybody who can upload, and their previews can be read by the users of the storage.
+So, at any security level, the tools do not choose by themselves how to read a file, and read no other local file:
+
+- **Image**: the format is found in the content of the file, not in its name (except for TGA and camera RAW), and given to ImageMagick.
+  The formats are the same as for the [images of the preview server](#images-of-the-preview-server): JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (with an ImageMagick built with LibRaw).
+  ImageMagick reads the file through a link with a fixed name: `*`, `?`, `[...]` and `%d` in a name are not expanded.
+  Other images, such as SVG, get the error image.
+  PostScript, EPS, fonts, and other formats that ImageMagick converted with external programs, are not previewed.
+- **Text**: the first 100 lines (at most 64 KiB) are written to a file that ImageMagick reads as text: they are rendered as they are (invalid UTF-8 is replaced with `?`).
+- **PDF**, and office documents converted to PDF: the file starts with `%PDF-`, and is converted with `pdftoppm` (see [PDF: `pdftoppm`](#pdf-pdftoppm)), else with ImageMagick and Ghostscript.
+- **ImageMagick** runs with a security policy given by `ascli`: only the formats of the conversion, no external program (except Ghostscript for PDF without `pdftoppm`), no network access, no file name read in a file.
+  The policies of the system and of the user (`policy.xml`) also apply, after this one: they can refuse more formats, but do not allow there the formats or programs that this policy refuses.
+  `ascli` checks once that ImageMagick applies its policy: if not (for example on Windows, or when a policy of the system allows all formats), images, text, and PDF without `pdftoppm`, get the error image, and the log tells why.
+- **Video**: `ffmpeg` and `ffprobe` read only the local file, in a format of video or audio container found in its content (MP4, QuickTime, Matroska, WebM, AVI, MPEG-TS, MPEG-PS, ASF, MXF, Ogg, FLV, DV, GXF, raw streams...): not a list of files (`concat`, HLS, DASH) nor a sequence of images, which open other files.
+- **Office documents** are converted by LibreOffice with the settings of the user that runs `ascli`: keep macros disabled (the default).
 
 ### Generation: Read source files and write preview
 

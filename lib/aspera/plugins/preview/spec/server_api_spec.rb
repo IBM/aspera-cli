@@ -45,7 +45,7 @@ module Aspera
           fields = constant(AscpSource, :SPEC_TYPES).to_h { |name, type| [name, type.name.downcase] }
           described = document['components']['schemas']['AscpSource']['properties'].except('type', 'path', 'size')
           expect(described.transform_values { |property| property['type'] }).to(eq(fields))
-          codecs = constant(ImageConverter, :SIGNATURES).values.map(&:last) + constant(ImageConverter, :RAW_EXTENSIONS) + ['targa']
+          codecs = ImageFormats::SIGNATURES.values.map(&:last) + ImageFormats::RAW_EXTENSIONS + ['targa']
           headers = document['paths']['/images']['post']['responses']['200']['headers']
           expect(headers['X-Image-Codec']['schema']['enum']).to(match_array(codecs.uniq))
         end

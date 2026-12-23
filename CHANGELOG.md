@@ -14,6 +14,7 @@ Highlights:
 * New options `http` (with the proxy), `tls`, `lock`, `plugin`, `sdk`, `notify` and preview `skip`, and new keys of options `ui` and `log`, group former options, which are deprecated and still accepted.
 * Web login sessions last: a cached token is kept as long as it can be refreshed (it was deleted after 30 minutes).
 * `mcp server` and security levels `medium` and `high` hardened further: secrets of the configuration, local files and local programs. A server can no longer choose the direction of a transfer, nor the local files sent.
+* `preview`: the files of the storage are converted with restrictions (format found in the content, security policy of ImageMagick, formats of `ffmpeg`): an uploaded file could read local files into its preview.
 * Transfer spec: new parameters (e.g. `filters`), and the parameters supported by each agent are checked against the agents.
 
 **This version has breaking changes**: read the **Breaking Changes** section below before upgrading. In particular: more commands are refused at security level `high` (the default of `mcp server`), a plugin folder that other users can write is not used, environment variable `http_proxy` is no longer set for the processes started by `ascli`, and `-N` also skips the global default preset.
@@ -150,6 +151,8 @@ Highlights:
 * `orchestrator`:
   * An error of the API is reported also with HTTP code 200 (default of Orchestrator), it was shown as a result. The reason why a work order is not started or failed is given (`status_details`, was empty).
 * `preview`:
+  * Generation of previews (`scan`, `events`, `trevents`, `test`, `show`), at every security level: the files of the storage were given to the tools without restriction, so a user who can upload a file to the storage read local files of the host of `ascli` in the previews. The text of a text file was given to ImageMagick on the command line: a file containing `@<PATH>` read that local file into its preview, and `%` escapes were interpreted. Images were read in the format that ImageMagick found in the content (a SVG, also named `.png`, drew a local file and started Inkscape), with their name expanded (a name with `%d` read another file of its folder), and videos in the format that `ffmpeg` found (a list of files `ffconcat` named `.mp4` read another file of its folder). Now the text is read from a file, rendered as it is (its first line was also cut at the top); the format of an image is found in its content and given to ImageMagick, which reads the file through a link with a fixed name and runs with a security policy of the plugin (only the formats of the conversion, no external program, no network); PDF is converted with `pdftoppm` (poppler) when it is found; `ffmpeg` and `ffprobe` read only the local file, in a format of video or audio container.
+  * `scan`, `events`, `trevents` (remote Node API access): a downloaded file whose name has only letters, digits and `_` (no extension) was deleted after its first preview, so its second preview (e.g. the video preview of a video) was the error image. The temporary folder of a generation had that name.
   * `scan`, `events`, `trevents` (remote Node API access): the name and the identifier of a file returned by the Node API must be a plain file name: a name with `../` made the cleanup delete a file outside of the temporary folder, and an identifier with `../` designated a preview folder outside of it.
   * `scan`, `events`, `trevents` on Windows: option `root_url` accepts a local folder with a drive (e.g. `file:///D:/storage`): it was refused (`not local storage`).
   * `scan` of the storage root (default path) deletes the previews of the files that no longer exist (they were kept).
@@ -178,6 +181,10 @@ Highlights:
 * `config`:
   * `preset update` (deprecated): an option that no plugin declares is refused (it was saved in the preset): use `config preset set <NAME> <KEY> <VALUE>`.
   * `plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` or `market` for a plugin of a plugin folder (was the folder, which `path` gives).
+* `preview`:
+  * Images: only the formats found in the content are converted: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (with an ImageMagick built with LibRaw). Other images, e.g. SVG, get the error image. PostScript, EPS, fonts and other formats that ImageMagick converted with external programs are no longer previewed. A PDF must start with `%PDF-`.
+  * PDF and office documents: install poppler (`pdftoppm`, package `poppler-utils`). Without it, ImageMagick and Ghostscript convert PDF, as before, and a warning is logged.
+  * When ImageMagick does not apply the security policy of the plugin (e.g. on Windows, or when a policy of the system allows all formats), images, text and PDF (without `pdftoppm`) get the error image.
 
 ## 4.30.0
 

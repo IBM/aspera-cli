@@ -6,6 +6,7 @@
 require_relative '../../assert'
 require_relative '../../environment'
 require_relative '../../log'
+require_relative 'image_formats'
 require_relative 'stream_session'
 require_relative 'utils'
 require 'fileutils'
@@ -16,7 +17,7 @@ module Aspera
       # Converts one image to WebP for a browser, with ImageMagick 6 or 7 (see `StreamEngine#image`).
       #
       # The images come from anybody, so ImageMagick chooses nothing itself:
-      # - the format is found here from the first bytes, and given explicitly: else a SVG or a script named `.png` would be run
+      # - the format is found from the first bytes (`ImageFormats`), and given explicitly: else a SVG or a script named `.png` would be run
       # - the file read has a fixed name
       # - its security policy is the one of this plugin: no other format, no external program, no network.
       #   ImageMagick also reads the policy of the system, after this one: it can refuse more, but a rule that allows a format there wins.
@@ -25,25 +26,6 @@ module Aspera
         # WebP, size of the original as displayed, and name of its codec for `ffmpeg` (name of the format for camera RAW)
         Image = Struct.new(:data, :width, :height, :codec)
 
-        # First bytes of the file → format for ImageMagick, and codec
-        SIGNATURES = {
-          /\A\xFF\xD8\xFF/n                          => %w[jpeg mjpeg],
-          /\A\x89PNG\r\n\x1A\n/n                     => %w[png png],
-          /\AGIF8[79]a/n                             => %w[gif gif],
-          /\ABM.{12}[\x0C\x28\x34\x38\x40\x6C\x7C]\0{3}/mn => %w[bmp bmp],
-          /\ARIFF.{4}WEBP/mn                         => %w[webp webp],
-          /\A(?:II[\x2A\x2B]\0|MM\0[\x2A\x2B])/n     => %w[tiff tiff],
-          /\A8BPS/n                                  => %w[psd psd],
-          /\A\0\0\0\x0CjP  \r\n\x87\n/n              => %w[jp2 jpeg2000],
-          /\A\xFF\x4F\xFF\x51/n                      => %w[j2k jpeg2000],
-          /\A(?:SDPX|XPDS)/n                         => %w[dpx dpx],
-          /\A\x76\x2F\x31\x01/n                      => %w[exr exr],
-          /\A.{4}ftyp(?:hei(?:c|x|m|s)|mif1|msf1)/mn      => %w[heic hevc]
-        }.freeze
-        # Camera RAW formats based on TIFF: only the extension tells them from a TIFF
-        RAW_EXTENSIONS = %w[dng cr2 nef arw].freeze
-        # TGA has no signature: extension, and plausible header (types of color map and of image, width, height, and bits per pixel)
-        TGA_HEADER = /\A.[\0\x01][\x01-\x03\x09-\x0B].{9}(?!\0\0)..(?!\0\0)..[\x08\x0F\x10\x18\x20]/mn
         # Position in a DPX of its transfer characteristic, and values of logarithmic images (film scans), which ImageMagick converts.
         # Version 6 takes all the others for linear light: they would be too bright.
         DPX_TRANSFER = 801
@@ -62,7 +44,7 @@ module Aspera
         CHUNK_SIZE = 1024 * 1024
         POLL_SEC = 0.1
         MAX_LOG_SIZE = 1000
-        private_constant :SIGNATURES, :RAW_EXTENSIONS, :TGA_HEADER, :DPX_TRANSFER, :DPX_LOGARITHMIC, :QUARTER_TURNS, :MAX_FILE_SIZE, :MAX_SIDE, :LIMITS, :CONFIG_FILES, :QUALITY, :CHUNK_SIZE, :POLL_SEC, :MAX_LOG_SIZE
+        private_constant :DPX_TRANSFER, :DPX_LOGARITHMIC, :QUARTER_TURNS, :MAX_FILE_SIZE, :MAX_SIDE, :LIMITS, :CONFIG_FILES, :QUALITY, :CHUNK_SIZE, :POLL_SEC, :MAX_LOG_SIZE
 
         class << self
           # @return [Boolean] `true` if images can be converted, else the reason is in the log
@@ -90,10 +72,7 @@ module Aspera
           # @return [Array(String, String)] Format for ImageMagick, and codec
           # @raise [StreamSession::FormatError] if it is not an image of a supported format
           def format(head, name)
-            extension = File.extname(name).delete_prefix('.').downcase
-            found = SIGNATURES.find { |signature, _format| signature.match?(head) }&.last
-            found = [extension, extension] if found&.first.eql?('tiff') && RAW_EXTENSIONS.include?(extension)
-            found = %w[tga targa] if found.nil? && extension.eql?('tga') && TGA_HEADER.match?(head)
+            found = ImageFormats.find(head, name)
             Aspera.assert(!found.nil?, type: StreamSession::FormatError) { 'not an image of a supported format' }
             found
           end
