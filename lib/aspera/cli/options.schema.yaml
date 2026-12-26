@@ -548,9 +548,11 @@ components:
           default: 2
         ssl_options:
           type: array
-          description: List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`). (SSL)
+          description: List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`), or integer that replaces all flags. (SSL)
           items:
-            type: string
+            type:
+            - string
+            - integer
           # OpenSSL flags can weaken the validation of the server certificate (man-in-the-middle): available at level low only
           x-security: low
         proxy:

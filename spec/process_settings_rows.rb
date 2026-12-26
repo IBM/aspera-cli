@@ -61,7 +61,7 @@ module ProcessSettingsRows
         *rest.map { |setting| Row.new("Rest::Parameters.#{setting.split('=').first}", :http, ["--http.#{setting}"], ECHO) },
         Row.new('Rest::Parameters.retry_max', :http_options, %w[--http-options.retry_max=7], ECHO),
         Row.new('OAuth::Factory.parameters', :http, %w[--http.token_refresh_threshold=7], ECHO),
-        Row.new('SSL.extra_options', :http, -> { ["--http.ssl_options=@json:[\"#{(Aspera::SSL.extra_options & OpenSSL::SSL::OP_NO_COMPRESSION).zero? ? '' : '-'}NO_COMPRESSION\"]"] }, ECHO),
+        Row.new('SSL.extra_options', :http, -> { ["--http.ssl_options=@json:[\"#{(Aspera::SSL.extra_options.to_i & OpenSSL::SSL::OP_NO_COMPRESSION).zero? ? '' : '-'}NO_COMPRESSION\"]"] }, ECHO),
         Row.new('Environment.url_method', :ui, -> { ["--ui.mode=#{Aspera::Environment.instance.url_method.eql?(:text) ? 'browser' : 'terminal'}"] }, ECHO),
         Row.new('Environment.browser_command', :ui, ['--ui.command=@json:["spec_browser"]'], ECHO),
         Row.new('Environment.web_auth', :ui, -> { ["--ui.web_auth=#{Aspera::Environment.instance.web_auth.eql?(:paste) ? 'port' : 'paste'}"] }, ECHO),

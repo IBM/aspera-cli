@@ -60,7 +60,7 @@ module Aspera
             ),
             # Keys set by option `http`: a key added since the capture is kept (e.g. a default set when a file is loaded)
             Setting.new('OAuth::Factory.parameters', -> { OAuth::Factory.instance.parameters.dup }, ->(value) { OAuth::Factory.instance.parameters.merge!(value) }),
-            Setting.new('SSL.extra_options', -> { SSL.extra_options }, ->(value) { SSL.option_list = [value] }),
+            *accessors(SSL, :extra_options),
             *accessors(Environment.instance, :url_method, :browser_command, :web_auth, :hidden_silent, :file_illegal_characters),
             *accessors(Environment, :unicode),
             *accessors(TempFileManager.instance, :cleanup_on_exit, :expiry_sec, :global_temp),

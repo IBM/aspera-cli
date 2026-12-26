@@ -147,6 +147,14 @@ module Aspera
           expect { build_http(['--http=@json:{"retry_sleep":"abc"}']) }.to(raise_error(BadArgument, /retry_sleep: Invalid duration: abc/))
         end
 
+        it 'accepts an integer in SSL options' do
+          saved = Aspera::SSL.extra_options
+          build_http(['--http=@json:{"ssl_options":[0,"NO_TICKET"]}'])
+          expect(Aspera::SSL.extra_options).to(eq(OpenSSL::SSL::OP_NO_TICKET))
+        ensure
+          Aspera::SSL.extra_options = saved
+        end
+
         it 'rejects an unknown SSL option as a command line error' do
           expect { build_http(['--http=@json:{"ssl_options":["NO_SUCH_OPTION"]}']) }.to(raise_error(BadArgument, /Unknown ssl_option: OP_NO_SUCH_OPTION/))
         end

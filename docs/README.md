@@ -4755,7 +4755,7 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` 
 | `retry_on_timeout` | `Bool, Array[String]` | Retry the request on connection timeout, and on no response in `read_timeout` if its HTTP method is in the list. (Rest) `true` is `[GET]`, `false` retries no timeout.<br/>Default: `true`. |
 | `retry_on_unavailable` | `Bool` | Retry the request on HTTP 503 Service Unavailable. (Rest)<br/>Default: `true`. |
 | `retry_sleep` | `String, Number` | Delay in seconds between retry attempts, unless the server gives one (`Retry-After`). (Rest) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `4`. |
-| `ssl_options` | `Array[String]` | List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`). (SSL) |
+| `ssl_options` | `Array` | List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`), or integer that replaces all flags. (SSL) |
 | `token_cache_max_age` | `String, Number` | Age in seconds (since it was obtained) after which a cached OAuth token is discarded, when the end of its validity is not known: a refresh token whose lifetime is not given by the server, or a token without expiration. A token is otherwise discarded when it expires, and its refresh token, if any. (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `30d`. |
 | `token_refresh_max_age` | `String, Number` | Age in seconds (since it was obtained) above which the token is proactively refreshed, `0` for no limit. E.g. keeps a session alive when the refresh token expires at the same time as the token (Shares). (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `0`. |
 | `token_refresh_threshold` | `String, Number` | Remaining token lifetime in seconds below which the token is proactively refreshed. (OAuth) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `120`. |
@@ -7142,7 +7142,7 @@ OPTIONS: global
       --http.write_timeout=VALUE                Maximum time in seconds to wait for data to be written to the server
       --http.open_timeout=VALUE                 Maximum time in seconds to wait for a connection to be established
       --http.keep_alive_timeout=VALUE           Maximum time in seconds to keep an idle persistent connection open
-      --http.ssl_options=LIST                   List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`)
+      --http.ssl_options=LIST                   List of OpenSSL option flags to set on the HTTP session (e.g. `IGNORE_UNEXPECTED_EOF`), or integer that replaces all flags
       --http.proxy=HASH                         Proxy of the HTTP/S connections, by URL or PAC script, and its credentials
       --http.proxy.url=VALUE                    URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`
       --http.proxy.pac=VALUE                    Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`
