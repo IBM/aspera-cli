@@ -137,7 +137,13 @@ module TestEnv
         Aspera::Yaml.safe_load(Aspera::UriReader.read(ENV[ENV_VAR_REF_CONF]))
       else
         {}
-      end.freeze
+      end
+    # Boolean keys of `ui` are booleans in a configuration file: `'no'` (a String) is refused by the schema of the option
+    ui = @configuration.dig('cli_default', 'ui')
+    %w[interactive ask_optional hidden_silent].each do |key|
+      ui[key] = %w[yes true].include?(ui[key]) if ui.is_a?(Hash) && ui[key].is_a?(String)
+    end
+    @configuration.freeze
   end
 
   # Retrieve a test environment config parameter.

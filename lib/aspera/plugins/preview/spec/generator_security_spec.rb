@@ -136,6 +136,7 @@ module Aspera
             # ImageMagick would expand the name: copies of the files, named here
             {'[s]ecret.jpg' => 'secret.jpg', 'x%d.jpg' => 'x0.jpg', '*.jpg' => 'other.jpg', '50%discount.jpg' => nil}.each do |name, other|
               it "converts the file named #{name}, not another file of its folder" do
+                skip("#{name}: not a valid file name on Windows") if Gem.win_platform? && name.match?(/[*?<>|":]/)
                 folder = File.join(@tmp, 'names', name.delete('^a-z0-9'))
                 FileUtils.mkdir_p(folder)
                 FileUtils.cp(File.join(@tmp, 'red.jpg'), File.join(folder, other)) unless other.nil?
@@ -225,6 +226,32 @@ module Aspera
               write('words.pdf', 'not a PDF')
               expect { generate('words.pdf', mime: 'application/pdf') }.to(raise_error(Aspera::Error, /not a PDF/))
             end
+          end
+        end
+
+        # The file of the storage given to ImageMagick with a fixed name, without the tool
+        describe 'input of ImageMagick' do
+          let(:source) { write('[s]ource.jpg', 'content') }
+          # Without the constructor, which requires ImageMagick
+          let(:input) { described_class.allocate.tap { |gen| gen.instance_variable_set(:@temp_folder, File.join(@tmp, 'work', 'link')) }.send(:magick_input, source) }
+
+          after { FileUtils.rm_rf(File.join(@tmp, 'work', 'link')) }
+
+          it 'is a symbolic link on other systems than Windows' do
+            skip('Windows') if Gem.win_platform?
+            expect([File.basename(input), File.symlink?(input), File.read(input)]).to(eq([Generator::MAGICK_INPUT, true, 'content']))
+          end
+
+          it 'is a hard link on Windows: ImageMagick reads no data through a symbolic link' do
+            allow(Environment.instance).to(receive(:os).and_return(Environment::OS_WINDOWS))
+            expect([File.basename(input), File.symlink?(input), File.read(input)]).to(eq([Generator::MAGICK_INPUT, false, 'content']))
+            expect(File.identical?(input, source)).to(be(true))
+          end
+
+          it 'is a copy when no link can be made' do
+            allow(File).to(receive(:link).and_raise(Errno::EXDEV))
+            allow(File).to(receive(:symlink).and_raise(Errno::EPERM))
+            expect([File.basename(input), File.symlink?(input), File.read(input), File.identical?(input, source)]).to(eq([Generator::MAGICK_INPUT, false, 'content', false]))
           end
         end
 

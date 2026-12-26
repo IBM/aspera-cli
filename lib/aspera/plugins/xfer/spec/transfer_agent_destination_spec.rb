@@ -14,9 +14,16 @@ require_relative '../../../cli/security'
 require_relative '../transfer_agent'
 require_relative '../../../agent/base'
 require_relative '../../node/agent'
-require_relative '../../transferd/agent'
 require 'bundler/setup'
 require 'tmpdir'
+# Message of the error when the agent transferd cannot be loaded (optional gem grpc not installed), else nil
+TRANSFERD_AGENT_UNAVAILABLE =
+  begin
+    require_relative '../../transferd/agent'
+    nil
+  rescue Aspera::BundleRegistry::Unavailable => e
+    e.message
+  end
 
 module Aspera
   module Cli
@@ -69,6 +76,7 @@ module Aspera
       it 'tells that agents work on the local system, except agent node and a remote daemon of transferd' do
         expect(Agent::Base.allocate.local_files?).to(be(true))
         expect(Aspera::Plugins::Node::Agent.allocate.local_files?).to(be(false))
+        skip(TRANSFERD_AGENT_UNAVAILABLE) unless TRANSFERD_AGENT_UNAVAILABLE.nil?
         transferd = Aspera::Plugins::Transferd::Agent.allocate
         transferd.instance_variable_set(:@local, false)
         expect(transferd.local_files?).to(be(false))

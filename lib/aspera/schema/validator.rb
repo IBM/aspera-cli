@@ -34,7 +34,7 @@ module Aspera
         schema = document(key, partial)
         schema = schema.ref("#/#{dotted.split('.').map { |s| s.gsub('~', '~0').gsub('/', '~1') }.join('/')}") if dotted
         # JSON view of value: symbol keys and values become strings
-        data = JSON.parse(JSON.generate(value))
+        data = JSON.parse(JSON.generate(without_code(value)))
         data = without_null(data) if ignore_null
         results = schema.validate(data).to_a
         # Only an error that is reported cancels the unknown-key error (not the missing selector of a partial value)
@@ -73,6 +73,16 @@ module Aspera
         case node
         when Hash then node.each_with_object({}) { |(k, v), h| h[k] = without_required(v) unless k.eql?('required') && v.is_a?(Array) }
         when Array then node.map { |e| without_required(e) }
+        else node
+        end
+      end
+
+      # @param node [Object] value
+      # @return [Object] copy of node without Hash entries whose value is code (Proc, from `@ruby:`): it has no JSON form, so it is not checked
+      def without_code(node)
+        case node
+        when Hash then node.each_with_object({}) { |(k, v), h| h[k] = without_code(v) unless v.is_a?(Proc) }
+        when Array then node.map { |e| without_code(e) }
         else node
         end
       end

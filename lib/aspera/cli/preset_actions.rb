@@ -143,6 +143,12 @@ module Aspera
         cp = presets.config_presets
         raise Cli::BadArgument, "no such preset: #{name}" unless cp.key?(name)
         value = cp[name][param_name]
+        # A key given with a dot path (e.g. `sdk.folder`) is stored in a sub-hash
+        if value.nil? && param_name.to_s.include?(DotContainer::SEPARATOR)
+          value = param_name.to_s.split(DotContainer::SEPARATOR).inject(cp[name]) do |current, key|
+            current.is_a?(Hash) ? current[key] : nil
+          end
+        end
         raise Cli::BadArgument, "no such option in preset #{name}: #{param_name}" if value.nil?
         case value
         when Numeric, String

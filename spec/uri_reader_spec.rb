@@ -37,6 +37,18 @@ RSpec.describe(Aspera::UriReader) do
       expect(described_class.local_path('/tmp/a.yml')).to(eq('/tmp/a.yml'))
     end
 
+    it 'gives a Windows path with a drive letter as is, not as a URI with scheme d' do
+      expect(described_class.local_path('D:/a/_temp/plugins.yml')).to(eq('D:/a/_temp/plugins.yml'))
+      expect(described_class.local_path('c:\\Users\\me\\plugins.yml')).to(eq('c:\\Users\\me\\plugins.yml'))
+      expect(described_class.local_path('file:///D:/a/plugins.yml')).to(eq('D:/a/plugins.yml'))
+    end
+
+    it 'reads a Windows path with a drive letter as a local file' do
+      path = 'D:/a/plugins.yml'
+      allow(File).to(receive(:read).with(path).and_return('content'))
+      expect(described_class.read(path)).to(eq('content'))
+    end
+
     it 'gives nil for a URL that is not a local file' do
       expect(described_class.local_path('https://example.com/a.yml')).to(be_nil)
       expect(described_class.local_path('data:text/plain,abc')).to(be_nil)

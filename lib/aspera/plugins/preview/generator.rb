@@ -11,6 +11,7 @@ require_relative 'utils'
 require_relative 'file_types'
 require_relative 'image_formats'
 require_relative '../../schema/registry'
+require_relative '../../environment'
 require_relative '../../log'
 require_relative '../../assert'
 require 'fileutils'
@@ -395,13 +396,18 @@ module Aspera
 
         # The name of the file is chosen by anybody: ImageMagick reads it through a link with a fixed name.
         # Else a name with `*`, `?`, `[...]` or `%d` reads other files of its folder.
+        # On Windows a hard link: through a symbolic link, ImageMagick read no image data (insufficient image data).
         # @param path [String] Path of the file to give to ImageMagick
-        # @return [String] Path of the link (a copy where links cannot be created)
+        # @return [String] Path of the link (a copy where links cannot be created: other volume, no privilege, JRuby)
         def magick_input(path)
           input = File.join(this_tmpdir, MAGICK_INPUT)
           FileUtils.rm_f(input)
           begin
-            File.symlink(File.expand_path(path), input)
+            case Environment.instance.os
+            when Environment::OS_WINDOWS then File.link(path, input)
+            when Environment::OS_MACOS, Environment::OS_LINUX, Environment::OS_AIX then File.symlink(File.expand_path(path), input)
+            else Aspera.error_unexpected_value(Environment.instance.os) { 'OS' }
+            end
           rescue NotImplementedError, SystemCallError
             FileUtils.cp(path, input)
           end

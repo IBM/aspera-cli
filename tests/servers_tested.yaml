@@ -14,13 +14,13 @@ servers:
   version: 1.3.7
 - plugin: httpgw
   product: IBM Aspera HTTP Gateway
-  version: 2.3.4
+  version: 2.3.6
 - plugin: node
   product: IBM Aspera High-Speed Transfer Server (Node API)
   version: 4.4.9.3472
 - plugin: orchestrator
   product: IBM Aspera Orchestrator
-  version: 4.1.6.2036-00000
+  version: 4.1.7.2112-00000
 - plugin: server
   product: IBM Aspera High-Speed Transfer Server (SSH)
   version: 4.4.9.3472
@@ -36,16 +36,16 @@ agents:
   version: 1.1.2
 - agent: direct
   product: IBM Aspera ascp
-  version: 4.4.8.2592
+  version: 4.4.8.2598
 - agent: httpgw
   product: IBM Aspera HTTP Gateway
-  version: 2.3.4
+  version: 2.3.6
 - agent: node
   product: IBM Aspera High-Speed Transfer Server (Node API)
   version: 4.4.9.3472
 - agent: transferd
   product: IBM Aspera Transfer Daemon
-  version: 1.1.9
+  version: 1.1.10
 tested_with:
   ruby: 4.0.10
   platform: osx-arm64

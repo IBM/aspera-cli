@@ -35,7 +35,9 @@ module Aspera
     SCHEME_FILE_PFX2 = "#{SCHEME_FILE_PFX1}///".freeze
     # Timeout in seconds when another URL remains to be tried
     FAIL_FAST_TIMEOUT = 10
-    private_constant :SCHEME_FILE, :SCHEME_FILE_PFX1, :SCHEME_FILE_PFX2, :FAIL_FAST_TIMEOUT
+    # Absolute path of Windows with a drive letter (`D:/folder/file`, `D:\folder\file`): not a URI with scheme `d`
+    DRIVE_PATH = %r{\A[A-Za-z]:[\\/]}
+    private_constant :SCHEME_FILE, :SCHEME_FILE_PFX1, :SCHEME_FILE_PFX2, :FAIL_FAST_TIMEOUT, :DRIVE_PATH
     class << self
       # @return [Boolean] true if `url` uses the file: scheme recognized by this module
       def file?(url)
@@ -62,12 +64,14 @@ module Aspera
         return url.start_with?(SCHEME_FILE_PFX2) ? url.delete_prefix(SCHEME_FILE_PFX2) : url.delete_prefix(SCHEME_FILE_PFX1)
       end
 
-      # Local file read by {read} for this URI: `file:` URL or bare path.
+      # Local file read by {read} for this URI: `file:` URL or bare path (also a Windows path with a drive letter, on any OS).
       # Callers that get the URI from the user shall check this path against the security level (`Cli::Security#readable_path`) before {read}.
       # @param uri_to_read [String] URI to read
       # @return [String, nil] path of the local file, or nil if the URI is not a local file (http, https, data)
       def local_path(uri_to_read)
         return file_path(uri_to_read) if file?(uri_to_read)
+        # URI.parse gives scheme `d` to `D:/folder`, and refuses `D:\folder`
+        return uri_to_read if DRIVE_PATH.match?(uri_to_read)
         uri = URI.parse(uri_to_read)
         return unless uri.scheme.nil?
         local_file_path = uri.path
