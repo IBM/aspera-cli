@@ -4243,13 +4243,16 @@ The vault must already be configured (option `vault`, see [Secret Vault](#secret
 ascli config preset secure
 ```
 
-This scans all presets (or a single one if a name is provided) and, for every option whose name ends with `password` or `secret`, moves the value into the vault and replaces it with a `@vault:` reference.
+This scans all presets (or a single one if a name is provided) and, for every option whose name denotes a secret, moves the value into the vault and replaces it with a `@vault:` reference.
+The name of such an option ends with `password`, `secret`, `passphrase`, `passcode`, `_key`, `apikey`, `crn` or `token`, for example `private_key` (but not `access_key`, nor a public key).
+A value that is already a reference, for example `@file:key.pem` or `@env:MY_TOKEN`, is not moved.
+Option `vault_password`, the global preset, and secrets inside a `Hash` option (for example `smtp`) are not moved.
 
 ```shell
 ascli config preset secure <PRESET_NAME>
 ```
 
-When a vault is configured, the `set` and `ask` preset commands automatically move secret values (options ending with `password` or `secret`) into the vault as they are written, so no manual migration is needed.
+When a vault is configured, the `set` and `ask` preset commands automatically move the same values into the vault as they are written, so no manual migration is needed.
 To disable this behavior for a single command, pass `--vault=@none:`.
 
 ### Private Key

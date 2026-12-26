@@ -116,7 +116,45 @@ module Aspera
             expect(config_presets['mypreset']['api_secret']).to(eq('@vault:mypreset.password'))
           end
 
-          it 'does not touch options whose name does not end with password or secret' do
+          it 'moves each kind of secret into the vault' do
+            %w[token api_key apikey private_key passphrase passcode client_secret].each do |name|
+              config_presets.replace('mypreset' => {name => secret})
+              vault_store.clear
+              host.action_preset_secure(config_name: 'mypreset')
+              expect(config_presets['mypreset'][name]).to(eq('@vault:mypreset.password'), name)
+              expect(vault_store['mypreset']).to(include(password: secret), name)
+            end
+          end
+
+          it 'does not touch options that are not a secret, though their name contains a secret keyword' do
+            preset = {'access_key' => 'ak', 'ssh_public_key' => 'pk', 'ssh_keys' => '~/.ssh/id', 'token_type' => 'Bearer', 'cache_tokens' => 'yes', 'show_secrets' => 'no', 'secret' => true, 'token' => {'a' => 1}}
+            config_presets['mypreset'] = preset.dup
+            host.action_preset_secure(config_name: 'mypreset')
+            expect(config_presets['mypreset']).to(eq(preset))
+            expect(vault_store).to(be_empty)
+          end
+
+          it 'does not touch extended values: evaluated in the preset, not in the vault' do
+            preset = %w[private_key password token].zip(%w[@file:~/key.pem @env:MY_VARIABLE @json:@file:data.json]).to_h
+            config_presets['mypreset'] = preset.dup
+            host.action_preset_secure(config_name: 'mypreset')
+            expect(config_presets['mypreset']).to(eq(preset))
+            expect(vault_store).to(be_empty)
+          end
+
+          it 'moves the value given with @val:, without it' do
+            config_presets['mypreset'] = {'password' => "@val:@#{secret}"}
+            host.action_preset_secure(config_name: 'mypreset')
+            expect(vault_store['mypreset']).to(include(password: "@#{secret}"))
+          end
+
+          it 'moves a secret that starts with @, but is not an extended value' do
+            config_presets['mypreset'] = {'password' => "@#{secret}:x"}
+            host.action_preset_secure(config_name: 'mypreset')
+            expect(vault_store['mypreset']).to(include(password: "@#{secret}:x"))
+          end
+
+          it 'does not touch options whose name does not denote a secret' do
             config_presets['mypreset'] = {'username' => 'alice'}
             host.action_preset_secure(config_name: 'mypreset')
             expect(config_presets['mypreset']['username']).to(eq('alice'))

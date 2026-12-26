@@ -158,6 +158,15 @@ module Aspera
         ALL_SECRETS.any? { |kw| keyword.include?(kw.downcase) }
       end
 
+      # Stricter than `secret?`, for a value to be moved (e.g. to the vault), not only hidden:
+      # the name must end with a word that denotes a secret, e.g. `client_secret`, but not `ssh_keys` (paths), `show_secrets` or `cache_tokens`
+      # @param name [String, Symbol] Name of an option
+      # @return [Boolean] true if the value of the option is itself a secret
+      def secret_name?(name)
+        name = name.to_s.downcase
+        !false_positive?(name) && name.end_with?(*KEY_SECRETS)
+      end
+
       # Hides secrets in a structure: by key name, and declared values, also in key names (e.g. a secret given as name of a parameter).
       # Containers are copied, not modified: the structure may be shared (e.g. configuration, transfer spec).
       # @param obj           [Object]  Hash, Array, Struct, String, or other value (returned as is)

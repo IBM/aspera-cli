@@ -9,6 +9,7 @@ require_relative '../hash_ext'
 require_relative '../secret/hider'
 require_relative 'security'
 require_relative 'preset_manager'
+require_relative 'extended_value'
 require_relative 'deprecation'
 require_relative 'info'
 require 'json'
@@ -70,7 +71,9 @@ module Aspera
 
       private
 
-      SECRET_KEYWORDS = %w[password secret].freeze
+      # Extended value: the rest is the value as is
+      VALUE_AS_IS = '@val:'
+      private_constant :VALUE_AS_IS
 
       # @param name   [String]  preset name, or `GLOBAL` for the global default preset
       # @param create [Boolean] `true` for an action writing in the preset: the global default preset is declared and created if needed
@@ -80,7 +83,7 @@ module Aspera
         presets.global_default_preset(create: create)
       end
 
-      # If `option_name` ends with a secret keyword and the vault is configured,
+      # If `option_name` denotes a secret (e.g. `password`, `token`, `private_key`) and the vault is configured,
       # move the clear-text value into the vault and replace it with a @vault: reference.
       # @param preset      [Hash]   the preset hash (modified in place)
       # @param preset_name [String] name used as base for the vault label
@@ -101,16 +104,19 @@ module Aspera
       end
 
       def secure_preset_option(preset, preset_name, option_name)
-        return unless SECRET_KEYWORDS.any? { |kw| option_name.end_with?(kw) }
+        return unless Secret::Hider.instance.secret_name?(option_name)
         # Vault password is not saved in vault
         return if option_name.eql?('vault_password')
         # Never auto-secure the global preset: it holds vault credentials themselves
         # Checked before opening the vault, which may not be usable yet (e.g. vault_password not set)
         return if presets.global_preset?(preset_name)
-        return if vault.nil?
         value = preset[option_name]
-        # Already a vault reference or nil - nothing to do
-        return if value.nil? || value.to_s.start_with?('@vault:')
+        # Not a secret, e.g. a boolean, or no value
+        return unless value.is_a?(String) || value.is_a?(Numeric)
+        value = value.to_s.delete_prefix(VALUE_AS_IS)
+        # A reference (e.g. `@vault:`, `@file:`, `@env:`) is evaluated in the preset, but not in the vault: not moved
+        return if value.start_with?('@vault:') || (ExtendedValue.instance.extended?(value) && !preset[option_name].to_s.start_with?(VALUE_AS_IS))
+        return if vault.nil?
         vault_label = preset_name
         incr = 0
         until vault.get(label: vault_label, exception: false).nil?

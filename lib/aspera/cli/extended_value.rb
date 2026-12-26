@@ -212,6 +212,12 @@ module Aspera
         on(name) { |_| raise BadArgument, "@#{name}: extended value is disabled #{reason}" }
       end
 
+      # @param value [Object] Value, not evaluated
+      # @return [Boolean] `true` if the value starts with a modifier, e.g. `@file:key.pem`
+      def extended?(value)
+        value.is_a?(String) && @regex_single.match?(value)
+      end
+
       # Parses a `String` value to extended value.
       # If it is a String using supported extended value modifiers, then evaluate them.
       # Other value types are returned as is.
