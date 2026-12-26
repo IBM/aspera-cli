@@ -100,7 +100,7 @@ Key responsibilities:
 - Handle sensitive data (passwords, secrets) with masking ([`secret/hider.rb`](../lib/aspera/secret/hider.rb))
 - Provide option inheritance and defaults from presets
 
-Options are declared with the `option` DSL of [`Option::Declarator`](../lib/aspera/cli/option/declarator.rb), not only by plugins: `Formatter`, `TransferAgent`, `Http` and `Wizard` `extend Option::Declarator` (plugins include it through `Base`). `Formatter` and `TransferAgent` declare their options on the parser with `declare_options(parser, target: self)`, so that `on_set:` callbacks are methods of that instance. `Config` includes the options of `Wizard` and `Http` with `use_options` (for `Http`, `target:` gives the object of the `on_set:` callbacks: `Context#http_config`).
+Options are declared with the `option` DSL of [`Option::Declarator`](../lib/aspera/cli/option/declarator.rb), not only by plugins: `Formatter`, `TransferAgent` and `Http` `extend Option::Declarator` (plugins include it through `Base`). `Formatter` and `TransferAgent` declare their options on the parser with `declare_options(parser, target: self)`, so that `on_set:` callbacks are methods of that instance. `Config` includes the options of `Http` with `use_options` (`target:` gives the object of the `on_set:` callbacks: `Context#http_config`).
 
 Global and bootstrap options (`Runner#declare_global_options`, `Bootstrapper`, `Parser#initialize`) are intentionally declared with `options.declare`, not with the `option` DSL: their defaults are read at runtime (current state of `Log`, `TempFileManager`, `Secret::Hider` and `Environment` singletons, `config_file` under the `home` folder, `home` after `Environment#fix_home`), and each bootstrap phase parses its options right before using them.
 
@@ -147,7 +147,7 @@ The Faspex 4 plugin was removed (end of support).
 
 **Utility Plugins** (registered commands but not product-specific):
 
-- [`config.rb`](../lib/aspera/cli/plugins/config.rb) - Configuration management (includes `VaultActions`, `GemChecker`, `PresetActions`, `CompletionActions` mixins; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions`, `ConfigCommands`)
+- [`config.rb`](../lib/aspera/cli/plugins/config.rb) - Configuration management (includes `VaultActions`, `MarketActions`, `GemChecker`, `PresetActions`, `CompletionActions` mixins; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions`, `ConfigCommands`)
 - [`preview/commands.rb`](../lib/aspera/plugins/preview/commands.rb) - File preview generation
 - [`mcp.rb`](../lib/aspera/cli/plugins/mcp.rb) - Model Context Protocol server (exposes `ascli` to AI assistants)
 
@@ -476,8 +476,9 @@ Commands, dispatch and arguments are declarative: plugins declare them with the 
 | [`base.rb`](../lib/aspera/cli/plugins/base.rb) | `dispatch_from_registry`, `execute_leaf`, `resolve_argument` | Infrastructure — resolution of declared `arguments:` |
 | [`transfer_agent.rb`](../lib/aspera/plugins/xfer/transfer_agent.rb) | `ts_source_paths` | Infrastructure — source file list of `transfer_paths:` commands (depends on `--sources`) |
 | [`preset_actions.rb`](../lib/aspera/cli/preset_actions.rb) | `action_preset_ask` | `options.get_interactive(option_name)`: option names are only known at runtime, cannot be declared as interactive arguments |
+| [`preset_actions.rb`](../lib/aspera/cli/preset_actions.rb) | `action_preset_set` | `param_value`: read only after the forms with a `Hash`, which have no other argument |
 
-No plugin file uses `get_next_command`, `get_next_argument` or `instance_identifier`.
+No `commands.rb` of a bundle uses `get_next_command`, `get_next_argument` or `instance_identifier`.
 
 #### Transfer Agent Abstraction
 
@@ -540,6 +541,10 @@ end
   | `preset_lookup` | callable `(plugin)` → Hash: values of the default preset of the plugin | `node`, when `url` is not given |
   | `url_provider` | callable → String: URL given by the web application (`TransferAgent#httpgw_url_cb=`) | `httpgw`, when `url` is not given |
 
+- Injection points of `TransferAgent` for plugins:
+  - `agent_instance=`: the agent to use, instead of the one of option `transfer` (`aoc`: agent `node` for a transfer between two nodes)
+  - `httpgw_url_cb=`: Proc that gives the URL of the HTTP Gateway, base option `url_provider` (`aoc`, `faspex5`)
+
 - Async: `TransferAgent#start` with parameter `asynchronous` stores `transfer_id` and the agent parameters merged with `async_params` (`application_id` of `desktop`, `app_id` of `connect`, `url` of the daemon of `transferd`). Class methods `transfer_status(transfer_id, agent_params)` and `transfer_cancel` take them back. Parameters and results are JSON-compatible Hashes with String keys, except `'_agent_ref'`: for an agent with `in_process?` (`direct`, `httpgw`: `transfer_id` is the job id), the live agent is added to `agent_params` while the same process runs (never stored on disk). `AsyncTransferStore` releases it when a final status is saved, when the job is deleted, or at the start of the next job if the job ended.
 
 Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/result.rb)): `Transfer::Result::Success`, `Transfer::Result::Error`, `Transfer::Result::Async`.
@@ -589,7 +594,7 @@ Global HTTP settings are held in the `Rest::Parameters` singleton. The CLI HTTP/
 **Node API Client** ([`api.rb`](../lib/aspera/plugins/node/api.rb)):
 
 - **Access Key Management**: Gen4 access key support
-- **Bearer Token Generation**: JWT-based authentication
+- **Bearer Token Generation**: token of an access key, in the format of the Node API (not a JWT): JSON payload (user, scope, expiration) signed with the RSA private key (SHA-512), compressed (zlib), in Base64
 - **File Operations**: Browse, upload, download, delete
 - **Permission Management**: Fine-grained access control
 - **Transfer Spec Generation**: Automatic transfer parameter creation
@@ -799,7 +804,7 @@ Each plugin declares its command tree at class level (see [Command DSL](#command
 
 Large classes are decomposed into focused mixins included by the host class:
 
-- `Config` plugin includes `VaultActions`, `GemChecker`, `PresetActions`, `CompletionActions`; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions` on it
+- `Config` plugin includes `VaultActions`, `MarketActions`, `GemChecker`, `PresetActions`, `CompletionActions`; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions` on it
 - Each mixin owns a single responsibility and depends on `options`, `context`, and other accessors provided by the host
 - A mixin that declares commands adds class-level DSL methods with `extend` in its `included` hook (e.g. `SyncActions::ClassMethods#sync_admin_commands`), called inside `commands_under` like the other DSL methods
 
@@ -843,6 +848,7 @@ presets:
 - **secret_service**: `SecretService`, Linux Secret Service (GNOME Keyring, KWallet...), with `secret-tool`; the password is sent on stdin
 - **vault**: `HashicorpVault`, authentication by `token` or `approle`, own `Vault::Client`; labels in mount `secret`, references in any KV v2 mount (version), limited by `allowed_prefixes`; `error_reason` gives the reason of errors of gem `vault`
 - **1password**: `OnePasswordApi` or `OnePasswordCli`, selected by `source`
+- **keeper**: `Keeper`, Keeper Secrets Manager, with optional gem `keeper_secrets_manager`: `config` of the client device, `folder_uid` to create records
 - Types added by the application: `Factory.register_type` (a subclass of `Store::Base` with `PARAMETERS`)
 
 **Secret references** ([`secret/reference.rb`](../lib/aspera/secret/reference.rb), [`secret/resolver.rb`](../lib/aspera/secret/resolver.rb)): library for applications that store a reference instead of a secret (e.g. Orchestrator), and `@vault:` of `ascli`.
@@ -1158,7 +1164,6 @@ Sources of plugins, first one wins for a given name:
 | Folders of option `plugin.folder` (default: `plugins` of the configuration folder) | `low` | Single files and bundles |
 | `lib/aspera/plugins/` of the gem | all | Built-in bundles |
 | `lib/aspera/cli/plugins/` of the gem | all | `config`, `mcp` (base classes are not plugins) |
-| Other gems: `Gem.find_files('aspera/plugins/*/plugin.yaml')`, only if decided (GATE 0) | `low` | Bundles; never replace a built-in name |
 
 - In a folder, `<name>.rb` is a single-file plugin and `<name>/plugin.yaml` a bundle; with both for the same name, the bundle is used and a warning is logged.
 - Listing reads the manifests only: it never runs code of a bundle. Code is loaded on first use of a capability: the `Commands` class when the plugin runs (and by `config plugins list` for its columns `detect` and `wizard`, only for a plugin whose status is `available`), an agent when selected, a service on its first use, a mounted module when the target plugin class is loaded.
@@ -1194,6 +1199,16 @@ A program that embeds the library (e.g. an add-on of Orchestrator) uses the file
 - Integration tests of a bundle are in `plugins/<name>/spec/tests.yml`, loaded by `build/lib/test_env.rb` with `tests/tests.yml`: `rake test:list` and `rake test:run` see them.
 - `aspera-cli.gemspec` excludes `lib/aspera/plugins/*/spec/**` from the gem.
 
+### Markets
+
+**Files**: [`lib/aspera/market.rb`](../lib/aspera/market.rb), [`lib/aspera/market/`](../lib/aspera/market/), [`market_actions.rb`](../lib/aspera/cli/market_actions.rb)
+
+A market is a list of bundles outside the gem (GitHub repository, folder, or archive), declared in key `market` of option `plugin`, with an index `market.yaml`.
+A bundle of a market is not loaded from the market: it is installed in a plugin folder, then found and loaded as any bundle of that folder.
+
+- Module `Market` is a library (data only, no code of a market is loaded): `Source` (reads the index and the bundles of a market, by kind of URL), `Folder` (generation and validation of the index), `Installer` (copy of a bundle and its dependencies in a plugin folder, with a receipt), `Lock` (versions installed), `Pack` (archive for a host without access to the markets).
+- `MarketActions`, mixin of `Config`: commands `config plugins market`, `config plugins family`, and `install`, `update`, `uninstall`, `outdated`, `verify`, `export`, `import` of `config plugins`. Those that write or install code require security level `low`.
+
 ### Bundles
 
 ![Plugin bundles: dependencies](plugin-dependencies.svg)
@@ -1212,8 +1227,8 @@ A spec fails when the diagram does not match the manifests.
 | `node` | yes | `n` | API, Node API emulator | `xfer` (the emulator gets the agent `transferd` from the factory when it starts) |
 | `cos` | yes | | API | `node` |
 | `shares` | yes | | OAuth SAML flow | `node` |
-| `ats` | yes | | API | `node` |
-| `preview` | yes | | preview generator | `node`, `xfer` |
+| `ats` | yes | | API | `node`, `alee` |
+| `preview` | yes | | preview generator | `direct`, `node`, `xfer` |
 | `aoc` | yes | | API, GraphQL queries | `node`, `ats`, `xfer`, `faspex4` |
 | `faspex5` | yes | | API, OAuth public link flow, Faspex 4 postprocessing servlet | `xfer`, `faspex4` |
 | `faspex4` | | | Faspex 4 gateway (servlet, options) | |
@@ -1295,7 +1310,7 @@ A command that waits for the user to enter a secret (`@secret:`, up to `WebSecre
 - Encrypted configuration file
 - System keychain integration
 - Environment variables
-- Vault integration (HashiCorp Vault, 1Password)
+- Vault integration (HashiCorp Vault, 1Password, Keeper)
 
 ### Secure Communication
 
