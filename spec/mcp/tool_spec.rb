@@ -54,14 +54,16 @@ require 'tmpdir'
 require 'uri'
 
 RSpec.describe(Aspera::Cli::Mcp::Tool) do
-  # Minimal formatter stub that only implements filter_columns_on_select and query_result.
+  # Options of the command line for the output of the command; individual examples may re-define this
+  let(:output_options) { [] }
+
+  # Formatter of the command line, with these options
   let(:formatter_stub) do
-    f = Object.new
-    # no selection by default; individual examples may re-define this
-    f.define_singleton_method(:filter_columns_on_select) { |data| data }
-    # no query by default
-    f.define_singleton_method(:query_result) { |result| result }
-    f
+    parser = Aspera::Cli::Parser.new('test', output_options)
+    Aspera::Cli::Formatter.new.tap do |formatter|
+      formatter.declare_options(parser)
+      parser.parse_options!
+    end
   end
 
   let(:context_stub) { instance_double(Aspera::Cli::Context, formatter: formatter_stub) }
@@ -357,15 +359,7 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
   describe '--select filter applied before byte truncation' do
     let(:data) { [{'n' => 1, 'keep' => true}, {'n' => 2, 'keep' => false}, {'n' => 3, 'keep' => true}] }
 
-    # Override formatter_stub to apply a keep=true filter for this describe block.
-    let(:formatter_stub) do
-      f = Object.new
-      f.define_singleton_method(:filter_columns_on_select) do |arr|
-        arr.select { |i| i['keep'] }
-      end
-      f.define_singleton_method(:query_result) { |result| result }
-      f
-    end
+    let(:output_options) { ['--out.select=@json:{"keep":true}'] }
 
     it 'only matching items appear in text content' do
       resp = call_with_result(Aspera::Cli::Result::ObjectList.new(data))
@@ -385,18 +379,70 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
   # --out.query (JMESPath) applied as on the command line
   # -----------------------------------------------------------------------
   describe '--out.query' do
-    # Formatter with query `{s: status}`
-    let(:formatter_stub) do
-      f = Object.new
-      f.define_singleton_method(:filter_columns_on_select) { |data| data }
-      f.define_singleton_method(:query_result) { |result| Aspera::Cli::Result::SingleObject.new({'s' => result.data['status']}) }
-      f
-    end
+    let(:output_options) { ['--out.query={s: status}'] }
 
     it 'returns the value of the query in text and structuredContent' do
       resp = call_with_result(Aspera::Cli::Result::SingleObject.new({'id' => '3910', 'status' => 'completed'}))
       expect(resp.structured_content).to(eq({'s' => 'completed'}))
       expect(JSON.parse(resp.content.first[:text])).to(eq({'s' => 'completed'}))
+    end
+  end
+
+  # -----------------------------------------------------------------------
+  # --out.fields applied as on the command line with format json
+  # -----------------------------------------------------------------------
+  describe '--out.fields' do
+    let(:list) { [{'id' => 1, 'name' => 'a', 'keep' => true}, {'id' => 2, 'name' => 'b', 'keep' => false}] }
+    let(:object) { {'id' => 1, 'name' => 'a', 'size' => 5, 'sub' => {'x' => 1}} }
+
+    # @return [Array(Object, Hash)] JSON of the text, and structuredContent
+    def output(result)
+      resp = call_with_result(result)
+      expect(resp.error?).to(be_falsey, resp.content.inspect)
+      [JSON.parse(resp.content.first[:text]), resp.structured_content]
+    end
+
+    context 'with several fields' do
+      let(:output_options) { ['--out.fields=id,name'] }
+
+      it 'selects the fields of each item of a list, and of a single object' do
+        expected = [{'id' => 1, 'name' => 'a'}, {'id' => 2, 'name' => 'b'}]
+        expect(output(Aspera::Cli::Result::ObjectList.new(list))).to(eq([expected, {items: expected}]))
+        expect(output(Aspera::Cli::Result::SingleObject.new(object))).to(eq([expected.first, expected.first]))
+      end
+    end
+
+    context 'with fields removed, and a selection on another field' do
+      let(:output_options) { ['--out.fields=DEF,-keep', '--out.select=@json:{"keep":true}'] }
+
+      it 'selects the items before the fields' do
+        expect(output(Aspera::Cli::Result::ObjectList.new(list)).last).to(eq({items: [{'id' => 1, 'name' => 'a'}]}))
+      end
+    end
+
+    context 'with a single field' do
+      let(:output_options) { ['--out.fields=name'] }
+
+      it 'gives the list of the values, or the value' do
+        expect(output(Aspera::Cli::Result::ObjectList.new(list))).to(eq([%w[a b], {items: %w[a b]}]))
+        resp = call_with_result(Aspera::Cli::Result::SingleObject.new(object))
+        expect(resp.content).to(eq([{type: 'text', text: 'a'}]))
+      end
+
+      it 'does not give a secret' do
+        secret = SecureRandom.alphanumeric(12)
+        Aspera::Secret::Hider.instance.add_secret_values(secret)
+        resp = call_with_result(Aspera::Cli::Result::SingleObject.new({'name' => secret}))
+        expect(resp.content.first[:text]).not_to(include(secret))
+      end
+    end
+
+    context 'with a field that is an object' do
+      let(:output_options) { ['--out.fields=sub'] }
+
+      it 'gives the object' do
+        expect(output(Aspera::Cli::Result::SingleObject.new(object))).to(eq([{'x' => 1}, {'x' => 1}]))
+      end
     end
   end
 

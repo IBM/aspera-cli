@@ -140,6 +140,7 @@ Highlights:
   * Option `log_secrets` (now `log.secrets`) is available at level `low` only: a client could write the secrets in clear in the logs of the server.
   * `orchestrator workflows export` with dependencies, and the metadata file of `aoc packages receive`: the folder must be in `writable_paths`.
 * `mcp`:
+  * `server`: `--out.fields` applies to the result of a command (list or single object), as on the command line with format `json` (it was ignored).
   * `server`: the options of a command (e.g. `--log.level`, `--ui.mode`, `--parser`, `--node-api`) changed the settings of the next commands, also of other clients: they are set back when the command ends. The server runs one command at a time.
 * `config`:
   * `ascp install` (also `transferd install`) with `--http.retry_on_error=yes` (formerly `--http-options.retry_on_error=yes`): when the download of the SDK archive was retried after an error, the new attempt was appended to the bytes already received, and the archive was corrupt.

@@ -187,28 +187,10 @@ module Aspera
             when Result::Nothing, Result::Empty, NilClass
               MCP::Tool::Response.new([{type: 'text', text: ''}])
             when Result::SingleObject, Result::ObjectList, Result::ValueList
-              # Apply --select filter (affects both text and structuredContent).
-              result = result.with_data(runner.context.formatter.filter_columns_on_select(result.data)) if result.data.is_a?(Array)
-              # MCP spec requires structuredContent to be a JSON object (not an array).
-              structured = result.data.is_a?(Array) ? {items: result.data} : result.data
-              content = if result.data.is_a?(Array)
-                text_limit = max_text_bytes || DEFAULT_MAX_TEXT_BYTES
-                truncated_items = truncate_items_by_bytes(result.data, text_limit)
-                total = result.data.size
-                if truncated_items.size < total
-                  [
-                    {type: 'text', text: JSON.generate(truncated_items)},
-                    {type: 'text', text: "WARNING: result truncated to #{truncated_items.size} of #{total} items. Full dataset available in structuredContent."}
-                  ]
-                else
-                  [{type: 'text', text: JSON.generate(result.data)}]
-                end
-              else
-                [{type: 'text', text: JSON.generate(result.data)}]
-              end
-              MCP::Tool::Response.new(content, structured_content: structured)
+              # Options `--out.select` and `--out.fields`, as on the command line with format `json` (both text and structuredContent)
+              data_response(runner.context.formatter.filter_on_fields(result.data))
             else
-              MCP::Tool::Response.new([{type: 'text', text: Secret::Hider.instance.hide_secrets_in_string(result.data.to_s, all: true)}])
+              text_response(result.data)
             end
           rescue Cli::SchemaRequest => e
             schema_path = e.path
@@ -223,6 +205,29 @@ module Aspera
             MCP::Tool::Response.new([{type: 'text', text: "exited with status #{e.status}"}], error: !e.status.zero?)
           rescue => e
             MCP::Tool::Response.new([{type: 'text', text: Secret::Hider.instance.hide_secrets_in_string("#{e.class}: #{dedupe_lines(e.message)}", all: true)}], error: true)
+          end
+
+          # @param data [Object] Data of a result, filtered: a scalar if a single field of an object is selected
+          # @return [MCP::Tool::Response] Data in text and structuredContent. Text is truncated for a list
+          def data_response(data)
+            case data
+            when Hash
+              MCP::Tool::Response.new([{type: 'text', text: JSON.generate(data)}], structured_content: data)
+            when Array
+              truncated_items = truncate_items_by_bytes(data, max_text_bytes || DEFAULT_MAX_TEXT_BYTES)
+              content = [{type: 'text', text: JSON.generate(truncated_items.size < data.size ? truncated_items : data)}]
+              content.push({type: 'text', text: "WARNING: result truncated to #{truncated_items.size} of #{data.size} items. Full dataset available in structuredContent."}) if truncated_items.size < data.size
+              # MCP spec requires structuredContent to be a JSON object (not an array).
+              MCP::Tool::Response.new(content, structured_content: {items: data})
+            else
+              text_response(data)
+            end
+          end
+
+          # @param data [Object] Data of a result, displayed as text
+          # @return [MCP::Tool::Response]
+          def text_response(data)
+            MCP::Tool::Response.new([{type: 'text', text: Secret::Hider.instance.hide_secrets_in_string(data.to_s, all: true)}])
           end
 
           # Delegate to Schema::Reader#to_rows — semantic fields, no ANSI, MCP/JSON-ready.
