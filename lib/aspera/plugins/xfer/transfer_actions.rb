@@ -26,15 +26,11 @@ module Aspera
       #     status is not persistable across process restarts (returns an informational message)
       # A status `unknown` (agent not reachable, missing secret, agent of another process...) does not replace the saved status.
       module TransferActions
-        # Statuses after which a job does not change: its agent is not queried again
-        TERMINAL_STATUSES = %w[completed failed cancelled].freeze
-        # Fields of the result of a previous query that a new status replaces, also when it does not have them
-        QUERY_FIELDS = %w[error error_code note].freeze
         # Columns of `list`
         LIST_FIELDS = %w[job_id agent_type status started_at ended_at bytes_transferred transfer_id].freeze
         # Jobs of `list` whose agent is queried at the same time: an agent that does not answer costs its call timeout once per batch, not once per job
         MAX_PARALLEL_QUERIES = 10
-        private_constant :TERMINAL_STATUSES, :QUERY_FIELDS, :LIST_FIELDS, :MAX_PARALLEL_QUERIES
+        private_constant :LIST_FIELDS, :MAX_PARALLEL_QUERIES
 
         # Re-query the status of a single async transfer job.
         # When its agent gives no status, the saved state is shown, with the reason (`error` or `note`).
@@ -69,7 +65,7 @@ module Aspera
         def action_agents_jobs_cleanup(**)
           store = async_transfer_store
           deleted = store.list
-            .select { |e| TERMINAL_STATUSES.include?(e['status']) }
+            .select { |e| ended?(e) }
             .map do |e|
             store.delete(e['job_id'])
             e['job_id']
@@ -100,7 +96,7 @@ module Aspera
 
         # @param entry [Hash] Saved entry of a job
         # @return [Boolean] `true` if the job does not change: its agent is not queried again
-        def ended?(entry) = TERMINAL_STATUSES.include?(entry['status'])
+        def ended?(entry) = AsyncTransferStore.ended?(entry)
 
         # @param store [AsyncTransferStore] Store of the jobs
         # @param entry [Hash]               Saved entry of the job
@@ -121,10 +117,8 @@ module Aspera
         # @return [Array(Hash, Hash)] See `refresh_job`
         def apply_live_status(store, entry, live)
           # No status from the agent: the saved one is kept
-          return [entry, (live || {}).slice(*QUERY_FIELDS)] if live.nil? || live['status'].eql?('unknown')
-          entry = entry.except(*QUERY_FIELDS).merge(live)
-          store.write(entry['job_id'], entry)
-          [entry, nil]
+          return [entry, (live || {}).slice(*AsyncTransferStore::QUERY_FIELDS)] if live.nil? || live['status'].eql?('unknown')
+          [store.update_status(entry, live), nil]
         end
 
         # Query the agents of several jobs, `MAX_PARALLEL_QUERIES` at the same time.

@@ -465,11 +465,6 @@ module Aspera
             job_id = agent_instance.last_job_id || SecureRandom.uuid
             # Base agent_params from transfer options (strip internal keys), and connection details resolved by the agent (daemon agents)
             agent_params = transfer_options.except('agent', 'asynchronous').merge(agent_instance.async_params)
-            # Register an in-process agent reference for direct/httpgw agents so that
-            # config transfer status can re-query them while the same process is alive
-            # (e.g. MCP server mode). The ref is stored in AsyncTransferStore's memory map,
-            # never on disk.
-            async_store.register_agent_ref(job_id, agent_instance) if agent_instance.in_process?
             async_store.write(job_id, {
               'job_id'            => job_id,
               'agent_type'        => agent_type,
@@ -481,6 +476,11 @@ module Aspera
               'ended_at'          => nil,
               'error'             => nil
             })
+            # Register an in-process agent reference for direct/httpgw agents so that
+            # config transfer status can re-query them while the same process is alive
+            # (e.g. MCP server mode). The ref is stored in AsyncTransferStore's memory map,
+            # never on disk. After the entry is written: a reference without entry is released.
+            async_store.register_agent_ref(job_id, agent_instance) if agent_instance.in_process?
             # The result gives the job_id and status
             Log.log.debug { "Async transfer started: job_id=#{job_id}, agent=#{agent_type}" }
             return Aspera::Transfer::Result.async(job_id: job_id)

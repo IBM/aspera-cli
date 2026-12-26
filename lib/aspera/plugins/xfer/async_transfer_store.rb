@@ -30,16 +30,25 @@ module Aspera
       #   error             [String, nil] Error message when status == 'failed'
       class AsyncTransferStore
         CATEGORY = 'async_transfer_'
-        private_constant :CATEGORY
+        # Statuses after which a job does not change: its agent is not queried again
+        TERMINAL_STATUSES = %w[completed failed cancelled].freeze
+        # Fields of the result of a previous query that a new status replaces, also when it does not have them
+        QUERY_FIELDS = %w[error error_code note].freeze
+        private_constant :CATEGORY, :TERMINAL_STATUSES
 
         # Class-level registry of in-process agent references, keyed by job_id.
         # Shared across all AsyncTransferStore instances within the same Ruby process,
         # so that a reference registered in one Runner call is visible in the next
         # (e.g. MCP server mode where each tool call creates a fresh Runner/Context).
         # Never persisted to disk.
+        # A reference is released when its job ended or is deleted: a server does not keep the agents of all its jobs.
         @agent_refs = {}
         class << self
           attr_reader :agent_refs
+
+          # @param entry [Hash] Saved entry of a job
+          # @return [Boolean] `true` if the job does not change: its agent is not queried again
+          def ended?(entry) = TERMINAL_STATUSES.include?(entry['status'])
         end
 
         # @param persistency [PersistencyFolder]
@@ -48,11 +57,13 @@ module Aspera
         end
 
         # Register an in-process agent reference for a job.
-        # Called by TransferAgent immediately after start_transfer (async mode).
+        # Called by TransferAgent after start_transfer (async mode), when the entry of the job is written.
+        # The references of the previous jobs that ended are released, also if nobody asked their status.
         # The reference is only available while the same Ruby process is alive.
         # @param job_id    [String] the ascli-generated UUID
         # @param agent_ref [Object] live agent instance (responds to sessions_by_job)
         def register_agent_ref(job_id, agent_ref)
+          release_ended_agents
           self.class.agent_refs[job_id] = agent_ref
         end
 
@@ -63,7 +74,7 @@ module Aspera
           self.class.agent_refs[job_id]
         end
 
-        # Persist (create or update) an async transfer entry.
+        # Persist (create or update) an async transfer entry. If the job ended, the reference of its agent is released.
         # Keys whose name starts with '_' are in-process references (e.g. '_agent_ref'), and secrets (e.g. agent `password`)
         # are not written on disk: they are intentionally excluded from the JSON serialization — at every nesting level.
         # @param job_id [String] the ascli-generated UUID
@@ -72,7 +83,18 @@ module Aspera
           Aspera.assert_type(job_id, String) { 'job_id' }
           Aspera.assert_type(data, Hash) { 'data' }
           @persistency.put(store_key(job_id), JSON.generate(persistable(data)))
+          self.class.agent_refs.delete(job_id) if self.class.ended?(data)
           nil
+        end
+
+        # Save the status given by the agent of a job
+        # @param entry [Hash] Saved entry of the job
+        # @param live  [Hash] Status given by the agent
+        # @return [Hash] The new entry
+        def update_status(entry, live)
+          entry = entry.except(*QUERY_FIELDS).merge(live)
+          write(entry['job_id'], entry)
+          entry
         end
 
         # Read one entry.
@@ -95,15 +117,29 @@ module Aspera
           end
         end
 
-        # Delete one entry.
+        # Delete one entry, and release the reference of its agent.
         # @param job_id [String]
         def delete(job_id)
           Aspera.assert_type(job_id, String) { 'job_id' }
           @persistency.delete(store_key(job_id))
+          self.class.agent_refs.delete(job_id)
           nil
         end
 
         private
+
+        # Release the references of the agents whose job ended (its last status is saved), or has no entry anymore (e.g. deleted by another process).
+        def release_ended_agents
+          # Copy: the registry changes in the loop, and maybe in other threads
+          self.class.agent_refs.to_a.each do |job_id, agent|
+            entry = read(job_id)
+            next self.class.agent_refs.delete(job_id) if entry.nil?
+            live = agent.class.transfer_status(entry['transfer_id'], {'_agent_ref' => agent})
+            update_status(entry, live) if self.class.ended?(live)
+          rescue StandardError => e
+            Log.log.debug { "No status for job #{job_id}, its agent is kept: #{e}" }
+          end
+        end
 
         # Map a job_id to the PersistencyFolder key (includes category prefix).
         def store_key(job_id)

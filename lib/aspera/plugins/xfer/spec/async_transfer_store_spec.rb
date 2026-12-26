@@ -90,6 +90,71 @@ module Aspera
           expect { store.delete('no-such-id') }.not_to(raise_error)
         end
       end
+
+      describe 'references of in-process agents' do
+        # Agent of a job, its class gives the status that it has
+        let(:agent_class) do
+          Class.new do
+            class << self
+              def transfer_status(_transfer_id, agent_params) = agent_params['_agent_ref'].status
+            end
+            attr_accessor :status
+          end
+        end
+        let(:agent) { agent_class.new.tap { |a| a.status = {'status' => 'running', 'bytes_transferred' => 1} } }
+        let(:other_id) { 'aaaaaaaa-0000-0000-0000-000000000002' }
+
+        before do
+          store.write(job_id, entry)
+          store.register_agent_ref(job_id, agent)
+        end
+
+        after { [job_id, other_id].each { |id| described_class.agent_refs.delete(id) } }
+
+        def register_other
+          store.write(other_id, entry.merge('job_id' => other_id))
+          store.register_agent_ref(other_id, agent_class.new)
+        end
+
+        it 'is kept while the job is running' do
+          store.write(job_id, entry.merge('bytes_transferred' => 10))
+          register_other
+          expect(store.agent_ref(job_id)).to(be(agent))
+          expect(store.agent_ref(other_id)).not_to(be_nil)
+        end
+
+        %w[completed failed cancelled].each do |status|
+          it "is released when status #{status} is saved" do
+            store.write(job_id, entry.merge('status' => status))
+            expect(store.agent_ref(job_id)).to(be_nil)
+          end
+        end
+
+        it 'is released when the job is deleted' do
+          store.delete(job_id)
+          expect(store.agent_ref(job_id)).to(be_nil)
+        end
+
+        it 'is released at the next job if the job ended and nobody asked its status, which is saved' do
+          agent.status = {'status' => 'failed', 'error' => 'no space', 'bytes_transferred' => 5}
+          register_other
+          expect(store.agent_ref(job_id)).to(be_nil)
+          expect(store.read(job_id)).to(include('status' => 'failed', 'error' => 'no space', 'bytes_transferred' => 5, 'transfer_id' => 'tid-123'))
+        end
+
+        it 'is released at the next job if the job was deleted by another process' do
+          persistency.delete("async_transfer_#{job_id}")
+          register_other
+          expect(store.agent_ref(job_id)).to(be_nil)
+        end
+
+        it 'does not prevent the next job if its agent gives no status' do
+          allow(agent_class).to(receive(:transfer_status).and_raise('agent error'))
+          expect { register_other }.not_to(raise_error)
+          expect(store.agent_ref(job_id)).to(be(agent))
+          expect(store.read(job_id)['status']).to(eq('running'))
+        end
+      end
     end
   end
 end
