@@ -16,7 +16,8 @@ module Aspera
     class Result
       # Result of a read-only command executed with option `poll`: the command is executed when the result is displayed,
       # once or several times, and each result is displayed according to `show`.
-      # The command is not executed by `Runner#run_with_result` (MCP server): only by `Runner#run`, which displays the result.
+      # `Runner#run` displays it in the block of `Runner#run_with_result`: locks and temporary files are kept until the last run.
+      # Without block (MCP server), the command is not executed.
       class Poll < Result
         # Values of parameter `show`
         SHOW_MODES = %i[change each last].freeze

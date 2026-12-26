@@ -2418,6 +2418,7 @@ Behavior:
 - Before each result displayed, a status line on `stderr` gives the run number and the time, e.g. `poll: run 3/30 2026-01-02 10:20:30`.
   Output is flushed after each result: it can be read line by line by another program, e.g. with `--format=json` (one line per result).
 - An error of a run (e.g. an API error) ends the command with this error, unless `errors` is `retry`: then the run counts as one where `until` is false.
+- With option `lock`, the lock is held until polling ends.
 - `Ctrl-C` ends polling: with `show=last`, the last result is displayed, and the exit status is `130`.
 
 For safety, option `poll` is refused, before anything is executed, on a command that is not marked read-only: a command that creates, modifies, deletes, sends, starts or cancels something, e.g. `faspex5 packages send`.

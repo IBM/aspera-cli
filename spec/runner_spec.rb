@@ -442,6 +442,43 @@ module Aspera
             expect(echo("--lock.port=#{port}", "--lock.file=#{lock_file}").data).to(eq('hello'))
           end
 
+          describe 'with option poll' do
+            # Events in order: state of the lock between two runs, and deletion of temporary files
+            let(:events) { [] }
+
+            # @return [Boolean] `true` if the lock file is held
+            def locked? = File.open(lock_file, File::RDWR) { |file| !file.flock(File::LOCK_EX | File::LOCK_NB) }
+
+            # Execute `config echo` two times, as on the command line
+            # @yield Called between the runs
+            def poll_echo
+              allow(TempFileManager.instance).to(receive(:cleanup)) { events.push(:cleanup) }
+              # Not on an instance: the result is copied when it is displayed
+              allow_any_instance_of(Result::Poll).to(receive(:pause)) do
+                events.push(locked? ? :locked : :unlocked)
+                yield if block_given?
+              end
+              Runner.new(['config', 'echo', 'hello', '--poll.max=2', '--poll.show=each', "--lock.file=#{lock_file}"]).run
+            end
+
+            it 'keeps the lock and the temporary files until the last run' do
+              expect { expect { poll_echo }.to(output("hello\nhello\n").to_stdout) }.to(output(%r{poll: run 2/2}).to_stderr)
+              expect(events).to(eq(%i[locked cleanup]))
+              expect(locked?).to(be(false))
+            end
+
+            it 'releases the lock when interrupted' do
+              allow(Log.log).to(receive(:error))
+              expect do
+                expect do
+                  expect { poll_echo { raise Interrupt } }.to(raise_error(SystemExit) { |e| expect(e.status).to(eq(ExitCode::INTERRUPTED)) })
+                end.to(output("hello\n").to_stdout)
+              end.to(output(/poll: run/).to_stderr)
+              expect(events).to(eq(%i[locked cleanup]))
+              expect(locked?).to(be(false))
+            end
+          end
+
           it 'refuses an invalid port, and a lock file that cannot be created' do
             expect { echo('--lock=abc') }.to(raise_error(BadArgument, /not an integer/))
             expect { echo('--lock.port=0') }.to(raise_error(BadArgument, /less than/))

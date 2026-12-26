@@ -60,7 +60,9 @@ module Aspera
 
       # Execute the command and return the raw `Result` object.
       # Pure computation: no display, no Process.exit - raises on any error.
-      # @return [Result, nil] the result of the command, or nil if nothing to execute
+      # With option `poll`, the command is not executed here, but by the block, before the locks are released and the temporary files deleted.
+      # @yieldparam poll [Result::Poll] Executes the command each time, and displays its results, when it is displayed. Without block: it is returned, not executed.
+      # @return [Result, nil] the result of the command, or nil if nothing to execute (or already displayed by the block)
       def run_with_result
         init_agents_and_options
         @context.config.add_plugin_lookup_folders
@@ -125,6 +127,10 @@ module Aspera
         end
         begin
           result = command_plugin.execute_action if execute_command
+          if block_given? && result.is_a?(Result::Poll)
+            yield(result)
+            result = nil
+          end
         rescue Cli::HelpRequest => e
           return result_usage(plugin: e.plugin)
         ensure
@@ -142,7 +148,7 @@ module Aspera
       def run
         exception_info = nil
         begin
-          result = run_with_result
+          result = run_with_result { |poll| @context.formatter.display_results(poll) }
           @context.formatter.display_results(result) if result
         rescue Net::SSH::AuthenticationFailed => e;    exception_info = {e: e, t: 'SSH', security: true, exit: ExitCode::AUTH}
         rescue OpenSSL::SSL::SSLError => e;            exception_info = {e: e, t: 'SSL', exit: ExitCode::NETWORK}
