@@ -390,6 +390,20 @@ module Aspera
           return "#{base_name}.#{preview_format}"
         end
 
+        # Set the generator of a preview, according to the type of the source file.
+        # Errors other than a type not supported are raised.
+        #
+        # @param gen_info [Hash] preview generation descriptor, `:generator` is set
+        # @param entry [Hash] file entry to preview
+        # @return [Boolean] `false` if the type of the file is not supported, or skipped
+        def assign_generator(gen_info, entry)
+          gen_info[:generator] = Generator.new(gen_info[:src], gen_info[:dst], @gen_options, @tmp_folder, mime: entry['content_type'])
+          !@option_skip_types.include?(gen_info[:generator].conversion_type)
+        rescue AssertError => e
+          Log.log.debug { "No #{gen_info[:preview_format]} preview: #{e.message}" }
+          false
+        end
+
         # Generate all required previews for a single file entry when regeneration is needed.
         #
         # Remote entries must include `parent_file_id`.
@@ -424,17 +438,7 @@ module Aspera
                 next false if gen_info[:preview_newer_than_original]
               end
             end
-            begin
-              # need generator for further checks
-              gen_info[:generator] = Generator.new(gen_info[:src], gen_info[:dst], @gen_options, @tmp_folder, mime: entry['content_type'])
-            rescue
-              # no conversion supported
-              next false
-            end
-            # shall we skip it ?
-            next false if @option_skip_types.include?(gen_info[:generator].conversion_type)
-            # ok we need to generate
-            true
+            assign_generator(gen_info, entry)
           end
           return if gen_infos.empty?
           # create folder if needed
@@ -443,6 +447,8 @@ module Aspera
             Aspera.assert(!entry['parent_file_id'].nil?, 'missing parent_file_id in entry')
             #  download original file to temp folder
             do_transfer(Aspera::Transfer::Spec::DIRECTION_RECEIVE, entry['parent_file_id'], entry['name'], @tmp_folder)
+            # The type is now known by the content, as for a local file
+            gen_infos.select! { |gen_info| assign_generator(gen_info, entry) }
           end
           Log.log.debug { "source: #{entry['id']}: #{entry['path']}" }
           gen_infos.each do |gen_info|
@@ -455,7 +461,7 @@ module Aspera
           end
           if @access_remote
             # upload
-            do_transfer(Aspera::Transfer::Spec::DIRECTION_SEND, @previews_folder_entry['id'], local_entry_preview_dir)
+            do_transfer(Aspera::Transfer::Spec::DIRECTION_SEND, @previews_folder_entry['id'], local_entry_preview_dir) unless gen_infos.empty?
             # cleanup after upload
             FileUtils.rm_rf(local_entry_preview_dir)
             File.delete(remote_original_filepath(entry))
@@ -655,7 +661,7 @@ module Aspera
         # Create the temporary folder for the command, and clean it up after.
         def tools_cleanup
           FileTypes.instance.detect_mime = options.get_option(:detect_mime, mandatory: true)
-          Utils.check_tools(@option_skip_types)
+          Utils.check_tools(@option_skip_types, font: @gen_options.thumb_text_font)
           FileUtils.mkdir_p(@tmp_folder)
           Log.log.debug { "tmpdir: #{@tmp_folder}" }
           yield

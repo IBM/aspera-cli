@@ -71,6 +71,7 @@ module Aspera
         # @param options [Options] All conversion options.
         # @param main_temp_dir [String] Main temp folder, sub folder will be created for generation.
         # @param mime [String, nil] Optional MIME type as provided by node api (or nil).
+        # @raise [Aspera::AssertError] if the type of the file is not supported, or not for this format
         def initialize(src, dst, options, main_temp_dir, mime: nil)
           # Source file path: absolute, a name that starts with `-` is not an option of a tool
           @source = File.expand_path(src)
@@ -81,9 +82,9 @@ module Aspera
           @temp_folder = File.join(main_temp_dir, "generator.#{SecureRandom.uuid}")
           # Extract preview format from extension of target file.
           @preview_format_sym = File.extname(@destination).gsub(/^\./, '').to_sym
-          conversion_type = FileTypes.instance.conversion_type(@source, mime)
-          @processing_method = "convert_#{conversion_type}_to_#{@preview_format_sym}"
-          if conversion_type.eql?(:video)
+          @conversion_type = FileTypes.instance.conversion_type(@source, mime)
+          @processing_method = "convert_#{@conversion_type}_to_#{@preview_format_sym}"
+          if @conversion_type.eql?(:video)
             case @preview_format_sym
             when :mp4
               @processing_method = "#{@processing_method}_using_#{@options.video_conversion}"
@@ -93,10 +94,7 @@ module Aspera
           end
           @processing_method = @processing_method.to_sym
           Log.log.debug { "method: #{@processing_method}" }
-          Aspera.assert(respond_to?(@processing_method, true)) { "no processing known for #{conversion_type} -> #{@preview_format_sym}" }
-          command = [:magick] + %w[identify -list font]
-          magick_fonts = Utils.parse_magick_fonts(Utils.execute(*command, mode: :capture).first)
-          Aspera.assert(magick_fonts[:fonts].any? { |f| f[:name].eql?(@options.thumb_text_font) }, type: EnvironmentError) { "Missing font #{@options.thumb_text_font} in #{command}" }
+          Aspera.assert(respond_to?(@processing_method, true)) { "no processing known for #{@conversion_type} -> #{@preview_format_sym}" }
         end
 
         # Creates preview as specified in constructor.

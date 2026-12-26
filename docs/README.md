@@ -12552,6 +12552,9 @@ Available fonts, used to generate PNG for text, can be listed with:
 magick identify -list font
 ```
 
+The font of option `thumb_text_font` is checked when the command starts: if it is missing, the command fails.
+Set another font of the list, or skip the previews of texts: `--skip.types=@list:,plaintext`.
+
 If your OS has only ImageMagick v6, then you can create a script called `magick` and add it to your `PATH`:
 
 ```shell

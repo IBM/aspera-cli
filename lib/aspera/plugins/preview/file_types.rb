@@ -78,8 +78,10 @@ module Aspera
           Log.log.debug { "conversion_type(#{filepath},mime=#{mimetype},magic=#{@detect_mime})" }
           # Default type or empty means no type
           mimetype = TYPE_NOT_FOUND if mimetype.nil? || (mimetype.is_a?(String) && mimetype.empty?)
-          mimetype = Marcel::MimeType.for(Pathname.new(filepath), name: File.basename(filepath), declared_type: mimetype)
-          mimetype = 'text/plain' if mimetype.eql?(TYPE_NOT_FOUND) && ascii_text_file?(filepath)
+          # A remote file is not downloaded yet when its type is first checked: only its name and MIME type are known
+          exists = File.exist?(filepath)
+          mimetype = Marcel::MimeType.for(exists ? Pathname.new(filepath) : nil, name: File.basename(filepath), declared_type: mimetype)
+          mimetype = 'text/plain' if mimetype.eql?(TYPE_NOT_FOUND) && exists && ascii_text_file?(filepath)
           Aspera.assert(!mimetype.eql?(TYPE_NOT_FOUND)) { "no MIME type found for #{File.basename(filepath)}" }
           conversion_type = mime_to_type(mimetype)
           Aspera.assert(!conversion_type.nil?) { "no conversion type found for #{File.basename(filepath)}" }

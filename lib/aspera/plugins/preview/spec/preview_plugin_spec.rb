@@ -79,6 +79,45 @@ module Aspera
           described_class.new(context: context).execute_action
         end
 
+        describe 'type of a remote file, with the real generator' do
+          let(:events) { [[{'id' => 1, 'data' => {'direction' => 'receive', 'status' => 'completed', 'error_code' => 0, 'file_id' => 'd1'}}]] }
+          # Generators whose preview is generated
+          let(:generated) { [] }
+
+          before do
+            allow(Generator).to(receive(:new).and_call_original)
+            recorded = generated
+            allow_any_instance_of(Generator).to(receive(:generate)) do |instance|
+              recorded.push(instance.conversion_type)
+              File.write(instance.destination, 'preview')
+            end
+          end
+
+          it 'is found before the download, by name and MIME type, then by content' do
+            execute('trevents', '--skip.formats=mp4')
+            expect(transfers).to(eq(%w[receive send]))
+            expect(generated).to(eq(%i[image]))
+          end
+
+          it 'is not downloaded if not supported' do
+            file_entry.merge!('name' => 'a.bin', 'content_type' => 'application/octet-stream')
+            execute('trevents')
+            expect(transfers).to(be_empty)
+            expect(logged).to(eq(['unknown entry type: weird']))
+          end
+
+          it 'is not downloaded if the type is skipped' do
+            execute('trevents', '--skip.types=@list:,image')
+            expect(transfers).to(be_empty)
+          end
+
+          it 'logs an error other than a type not supported' do
+            allow(Generator).to(receive(:new).and_raise(EnvironmentError, 'no tool'))
+            execute('trevents')
+            expect(logged).to(include(/no tool/))
+          end
+        end
+
         describe 'existing remote preview' do
           let(:events) { [[{'id' => 1, 'data' => {'direction' => 'receive', 'status' => 'completed', 'error_code' => 0, 'file_id' => 'd1'}}]] }
 

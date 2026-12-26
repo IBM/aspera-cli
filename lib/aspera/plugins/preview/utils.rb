@@ -59,9 +59,10 @@ module Aspera
 
           # Check that external tools can be executed.
           # @param skip_types [Array<Symbol>] list of tools to skip
-          # @raise [EnvironmentError] if a required tool binary is missing
+          # @param font [String, nil] font used for the previews of texts, `nil`: not checked
+          # @raise [EnvironmentError] if a required tool binary, or the font, is missing
           # @return [nil]
-          def check_tools(skip_types = [])
+          def check_tools(skip_types = [], font: nil)
             tools_to_check = EXTERNAL_TOOLS - OPTIONAL_TOOLS
             tools_to_check.delete(:unoconv) if skip_types.include?(:office) || office_tool.eql?(:soffice)
             tools_to_check.delete(:soffice) if skip_types.include?(:office) || office_tool.eql?(:unoconv)
@@ -75,6 +76,19 @@ module Aspera
             end
             Log.log.warn('pdftoppm (poppler) not found: PDF converted with ImageMagick and Ghostscript') unless pdftoppm? || (%i[pdf office] - skip_types).empty?
             magick_policy_applied?
+            check_font(font) unless font.nil? || skip_types.include?(:plaintext)
+            nil
+          end
+
+          # @param name [String] Font name
+          # @raise [EnvironmentError] if ImageMagick does not have this font
+          # @return [nil]
+          def check_font(name)
+            command = %w[identify -list font]
+            fonts = parse_magick_fonts(execute(:magick, *command, mode: :capture).first)[:fonts]
+            Aspera.assert(fonts.any? { |font| font[:name].eql?(name) }, type: EnvironmentError) do
+              "Missing font #{name} for the previews of texts, not listed by: magick #{command.join(' ')}. Set option thumb_text_font, or skip texts: --skip.types=@list:,plaintext"
+            end
             nil
           end
 
