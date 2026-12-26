@@ -86,7 +86,7 @@ module Aspera
           @started = false
           @error = nil
           limit = now + OPEN_TIMEOUT_SEC
-          @agent = Direct::Agent.new(spawn_timeout_sec: OPEN_TIMEOUT_SEC, resume: {iter_max: 0}, config_dir: @folder, management_cb: ->(event) { on_event(event) }, **agent_options)
+          @agent = Direct::Agent.new(spawn_timeout_sec: OPEN_TIMEOUT_SEC, resume: {iter_max: 0}, management_cb: ->(event) { on_event(event) }, **agent_options)
           @job_id = @agent.start_transfer(
             {
               **transfer_spec,

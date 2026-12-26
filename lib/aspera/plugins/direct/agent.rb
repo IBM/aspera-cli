@@ -65,7 +65,7 @@ module Aspera
         # Options: same as values in option `transfer`
         # (Args) : Options that influence `ascp` arguments.
         #
-        # Base options used: `progress`, `progress_default`, `config_dir`,
+        # Base options used: `progress`, `progress_default`, `config_dir` (folder of file `send_<PID>`, not read without it),
         # `trusted_certs` (Args) (WSS) Optional list of files with trusted certificates (stores),
         # `check_ignore_cb` (Args) (WSS) Callback with host,port to check if WSS connection shall ignore certificate validity
         #
@@ -120,8 +120,11 @@ module Aspera
           @sessions = []
           # mutex protects global data accessed by threads
           @mutex = Mutex.new
-          # Check on all management messages if that file exists, and if so, read commands from it
-          @command_file = File.join(config_dir || '.', "send_#{$PROCESS_ID}")
+          # Check on all management messages if that file exists, and if so, read commands from it.
+          # Only in the folder given by the application: in the current folder, another user may be able to create it.
+          @command_file = config_dir.nil? ? nil : File.join(config_dir, "send_#{$PROCESS_ID}")
+          # The file is read by the thread of one session only
+          @command_mutex = Mutex.new
         end
 
         # Start `ascp` transfer(s) (non blocking), single or multi-session
@@ -382,14 +385,7 @@ module Aspera
               session[:id] = event['SessionId'] if event['Type'].eql?('INIT')
               @management_cb&.call(event)
               process_progress(session, event)
-              next unless File.exist?(@command_file)
-              begin
-                commands = JSON.parse(File.read(@command_file))
-                send_command(commands)
-              rescue => e
-                Log.log.error { e.to_s }
-              end
-              File.delete(@command_file)
+              process_command_file
             end
             Log.log.debug('management io closed')
             # check that last status was received before process exit
@@ -452,6 +448,37 @@ module Aspera
         end
 
         private
+
+        # Send to the sessions the commands of file `send_<PID>`, if it exists, then delete it.
+        # The file is ignored, until the end of the agent, if another user may have written it.
+        # An error is logged: it does not stop the transfer.
+        # @return [nil]
+        def process_command_file
+          @command_mutex.synchronize do
+            return if @command_file.nil? || !File.exist?(@command_file)
+            reason, content = File.open(@command_file) { |file| [command_file_refusal(file.stat), file.read] }
+            if reason
+              Log.log.warn { "Management commands ignored: #{@command_file} is #{reason}" }
+              @command_file = nil
+              return
+            end
+            File.delete(@command_file)
+            send_command(JSON.parse(content))
+          end
+          nil
+        rescue StandardError => e
+          Log.log.error { "Management commands: #{e.message}" }
+          nil
+        end
+
+        # The group may write the file: default permissions on systems where each user has its own group
+        # @param stat [File::Stat] Information on the opened file
+        # @return [String, nil] Why another user may have written the file, `nil` if not, or on Windows (no POSIX modes)
+        def command_file_refusal(stat)
+          return if Environment.instance.os.eql?(Environment::OS_WINDOWS)
+          return 'owned by another user' unless [::Process.uid, 0].include?(stat.uid)
+          'writable by any user' unless (stat.mode & 0o002).zero?
+        end
 
         # [Array<Hash>] List of sessions, one per `ascp` process
         attr_reader :sessions

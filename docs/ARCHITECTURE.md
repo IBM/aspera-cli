@@ -534,7 +534,7 @@ end
   | --- | --- | --- |
   | `progress` | object with `event(type, session_id:, info:)` | all |
   | `progress_default` | Boolean: `progress` is a default choice (option `progress_bar` not set) | `direct`: drops `progress` when not `quiet` (native `ascp` progress bar) |
-  | `config_dir` | String | `direct` |
+  | `config_dir` | String | `direct`: folder of the file of management commands `send_<PID>` (not read without it), `transferd`: files of a daemon left running |
   | `check_ignore_cb` | callable `(host, port)` → Boolean: certificate not checked | `direct` (WSS) |
   | `trusted_certs` | Array of String: files of trusted certificates (parameter `trusted_certs` of option `transfer` overrides it) | `direct` (WSS) |
   | `preset_lookup` | callable `(plugin)` → Hash: values of the default preset of the plugin | `node`, when `url` is not given |

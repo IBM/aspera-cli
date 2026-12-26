@@ -5095,6 +5095,7 @@ echo '{"type":"RATE","rate":300000}' > ~/.aspera/<%=cmd%>/send_67470
 ```
 
 When <%=tool%> detects this file, it uses it during a transfer and then deletes it.
+The file must be owned by the user that runs <%=tool%> (or `root`), and not be writable by any user: else it is ignored, with a warning (not checked on Windows).
 
 > [!NOTE]
 > The JSON's keys use **snake case**, that is, lower case with `_` as word separator.
