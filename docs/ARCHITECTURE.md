@@ -508,7 +508,7 @@ class Base
 
   # Not defined in Base, each subclass must implement:
   #   start_transfer(transfer_spec, token_regenerator: nil)  start a transfer asynchronously
-  #   wait_for_transfers_completion                          wait and return per-session statuses
+  #   wait_for_transfers_completion                          wait and return per-session statuses (`:success` or exception), or raise
 
   # Wait for completion; returns Transfer::Result::Success or Transfer::Result::Error (public API)
   def wait_for_completion
@@ -998,7 +998,7 @@ The plugin factory discovers the plugin from the manifest or the file name, with
 2. Declare the agent in the manifest, under `extensions: agent:`: `name` (value of `--transfer`), `short` (one letter, unique), `file`, `class`, `options_schema` (schema of the agent parameters, e.g. `schemas/agent_options.yaml`); see [Extension points, mounts and services](#extension-points-mounts-and-services)
 3. Inherit the class from `Aspera::Agent::Base` (`lib/aspera/agent/base.rb`) and implement the required methods (`Aspera.require_method!`):
    - `start_transfer`
-   - `wait_for_transfers_completion`
+   - `wait_for_transfers_completion`: returns the status of each session, `:success` or an exception (which may also be raised); `wait_for_completion` gives a failure as `Transfer::Result::Error`, it does not raise it
 4. Optionally:
    - `shutdown`, `last_job_id`, `async_params`, `in_process?`, `local_destination?`
    - class methods `transfer_status` and `transfer_cancel` (re-query or stop a transfer started asynchronously)

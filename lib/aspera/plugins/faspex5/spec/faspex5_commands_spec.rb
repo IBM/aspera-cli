@@ -126,6 +126,26 @@ module Aspera
           end
         end
 
+        describe 'packages receive' do
+          it 'receives the next packages after a failure, and gives the error at the end' do
+            started = []
+            allow(api).to(receive(:list_entities_limit_offset_total_count).and_return([[{'id' => 'p1'}, {'id' => 'p2'}], 2]))
+            allow(api).to(receive(:call)) { |**kwargs| {'id' => kwargs[:subpath][%r{packages/([^/]+)/}, 1]} }
+            transfer = double('transfer', ts_source_paths: [])
+            allow(transfer).to(receive(:start)) do |transfer_spec, **|
+              started.push(transfer_spec['id'])
+              started.length.eql?(1) ? Aspera::Transfer::Result.error(Aspera::Transfer::Error.new('disk full')) : Aspera::Transfer::Result.success
+            end
+            allow_any_instance_of(described_class).to(receive(:transfer).and_return(transfer))
+            # Declared by the service `transfer`, doubled here
+            allow_any_instance_of(Parser).to(receive(:get_option).and_call_original)
+            allow_any_instance_of(Parser).to(receive(:get_option).with(:once_only, mandatory: true).and_return(false))
+            allow(Log.log).to(receive(:error))
+            expect { execute('packages', 'receive', 'ALL') }.to(raise_error(Aspera::Transfer::Error, 'disk full'))
+            expect(started).to(eq(%w[p1 p2]))
+          end
+        end
+
         describe 'browse' do
           let(:browse_calls) { [] }
 

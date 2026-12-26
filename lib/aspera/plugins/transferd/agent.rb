@@ -250,8 +250,7 @@ module Aspera
               Log.log.error { "unknown status#{response.status}" }
             end
           end
-          # TODO: return status
-          return []
+          return [:success]
         end
 
         def shutdown

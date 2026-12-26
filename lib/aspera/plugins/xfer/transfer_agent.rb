@@ -109,7 +109,9 @@ module Aspera
           end
 
           # Used when one command executes several transfer jobs (each job being possibly multi session)
+          # With several jobs, each failure is logged with the other fields of its item (e.g. the package), as only the first one is raised.
           # @param status_table [Array] [{STATUS_FIELD=>Aspera::Transfer::Result,...},...]
+          # @raise [StandardError] the exception of the first failed transfer
           # @return [Cli::Result] a status object suitable as command result
           def result_transfer_multiple(status_table)
             failed_result = nil
@@ -119,6 +121,7 @@ module Aspera
               when Aspera::Transfer::Result::Error
                 failed_result ||= tr
                 item[STATUS_FIELD] = tr.exception.message
+                Log.log.error { "Transfer failed: #{item.except(STATUS_FIELD).map { |k, v| "#{k}=#{v}" }.join(', ')}: #{tr.exception.message}" } if status_table.length > 1
               when Aspera::Transfer::Result::Success
                 item[STATUS_FIELD] = 'success'
               when Aspera::Transfer::Result::Async

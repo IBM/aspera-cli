@@ -1157,8 +1157,9 @@ module Aspera
             dest_folder = transfer.user_transfer_spec['destination_root'] || destination_folder
             formatter.display_status(%Q{Downloading package: [#{package_info['id']}] "#{package_info['name']}" to [#{dest_folder}]})
             statuses = transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_RECEIVE, oauth_api: package_node_api)
+            # Not after a failure: the folder may not exist, and that error would hide the one of the transfer.
             # Written on the local host, also when the agent writes the files on another host (e.g. `node`)
-            File.write(Cli::Security.instance.writable_path(File.join(dest_folder, "#{Environment.plain_filename(package_id)}.info.json")), package_info.to_json) if save_metadata && !statuses.is_a?(Aspera::Transfer::Result::DryRun)
+            File.write(Cli::Security.instance.writable_path(File.join(dest_folder, "#{Environment.plain_filename(package_id)}.info.json")), package_info.to_json) if save_metadata && !statuses.is_a?(Aspera::Transfer::Result::DryRun) && !statuses.is_a?(Aspera::Transfer::Result::Error)
             result_transfer.push({'package' => package_id, Xfer::TransferAgent::STATUS_FIELD => statuses})
             if skip_ids_persistency && statuses.is_a?(Aspera::Transfer::Result::Success)
               skip_ids_persistency.data.push(package_id)

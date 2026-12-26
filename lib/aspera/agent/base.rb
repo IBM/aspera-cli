@@ -10,7 +10,7 @@ module Aspera
     # Base class for transfer agents
     # Transfer agents provide methods:
     # - `start_transfer`                 : take a transfer spec and start a transfer asynchronously
-    # - `wait_for_transfers_completion`  : waits for all transfer sessions to finish
+    # - `wait_for_transfers_completion`  : waits for all transfer sessions to finish, returns the status of each: `:success`, or the exception (may also raise it)
     # - `notify_progress`                : called back by transfer agent to notify transfer progress
     # - `self.transfer_status`           : (optional) re-query a previously started transfer by id
     # - `self.transfer_cancel`           : (optional) stop a previously started transfer by id
@@ -64,18 +64,25 @@ module Aspera
       end
 
       # Wait for all sessions to terminate and return a typed Transfer::Result.
+      # A failure is always given as a result, whether the agent returns the exception or raises it:
+      # a command that executes several transfers goes on with the next one, with any agent.
       # Notifies the end of transfer to the progress bar (agents do not).
       # @return [Transfer::Result::Success, Transfer::Result::Error]
       def wait_for_completion
         success = false
-        statuses = wait_for_transfers_completion
+        statuses =
+          begin
+            wait_for_transfers_completion
+          rescue StandardError => e
+            [e]
+          end
         Aspera.assert_type(statuses, Array)
         Aspera.assert(statuses.none? { |i| !i.eql?(:success) && !i.is_a?(StandardError) }) { "bad statuses content: #{statuses}" }
         errors = statuses.reject { |i| i.eql?(:success) }
         success = errors.empty?
         return success ? Transfer::Result.success : Transfer::Result.error(errors.first)
       ensure
-        # Also when the agent raises an exception
+        # Also when interrupted (Ctrl-C)
         notify_progress(:end, info: success)
       end
 

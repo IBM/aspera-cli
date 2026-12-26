@@ -85,12 +85,14 @@ RSpec.describe('Aspera::Plugins::Node::Agent#wait_for_transfers_completion') do
     Aspera::Plugins::Node::Agent.new(url: 'https://node.example.com', username: 'u', password: SecureRandom.alphanumeric(12), progress: progress).tap { |agent| allow(agent).to(receive(:sleep)) }
   end
 
-  it 'raises when the transfer is canceled' do
+  it 'gives an error result when the transfer is canceled' do
     agent = agent_reading(
       {'status' => 'running', 'bytes_transferred' => 1024, 'error_desc' => ''},
       {'status' => 'canceled', 'bytes_transferred' => 1024, 'error_code' => 28, 'error_desc' => 'User aborted session'}
     )
-    expect { agent.wait_for_completion }.to(raise_error(Aspera::Transfer::Error, /status: canceled.*User aborted session/))
+    result = agent.wait_for_completion
+    expect(result).to(be_a(Aspera::Transfer::Result::Error))
+    expect(result.exception).to(be_a(Aspera::Transfer::Error).and(have_attributes(message: /status: canceled.*User aborted session/)))
     expect(events.last(2)).to(eq([:session_end, [:end, false]]))
   end
 

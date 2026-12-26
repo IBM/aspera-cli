@@ -146,8 +146,7 @@ module Aspera
             end
             sleep(1.0)
           end
-          # TODO: get status of sessions
-          return []
+          return [:success]
         end
 
         private

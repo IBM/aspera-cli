@@ -84,6 +84,11 @@ module Aspera
             expect(File.exist?(File.join(dest, 'p1.info.json'))).to(be(true))
           end
 
+          it 'is not written when the transfer failed: the error is the one of the transfer, also if the folder does not exist' do
+            allow(transfer).to(receive_messages(destination_folder: File.join(root, 'missing'), start: Transfer::Result.error(StandardError.new('failed'))))
+            expect { plugin.send(:action_packages_receive, package_id: 'p1') }.to(raise_error(StandardError, 'failed'))
+          end
+
           it 'is not written at level high, if the destination folder is not in writable_paths' do
             Cli::Security.instance.options = {'level' => 'high'}
             expect { plugin.send(:action_packages_receive, package_id: 'p1') }.to(raise_error(Cli::BadArgument, /writing is refused by security level high: not in security.writable_paths/))

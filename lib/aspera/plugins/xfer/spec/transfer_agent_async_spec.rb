@@ -478,6 +478,18 @@ module Aspera
           expect(described_class.result_transfer_multiple(table).data.map { |item| item[field] }).to(eq(%w[success async:j1 dry_run other]))
         end
 
+        it 'logs each failure with its item, if there are several transfers' do
+          field = described_class::STATUS_FIELD
+          messages = []
+          allow(Log.log).to(receive(:error)) { |&block| messages.push(block.call) }
+          failed = ->(id) { {'package' => id, field => Aspera::Transfer::Result.error(RuntimeError.new("reason #{id}"))} }
+          expect { described_class.result_transfer_multiple([failed.call('p1'), {'package' => 'p2', field => Aspera::Transfer::Result.success}, failed.call('p3')]) }.to(raise_error(RuntimeError, 'reason p1'))
+          expect(messages).to(eq(['Transfer failed: package=p1: reason p1', 'Transfer failed: package=p3: reason p3']))
+          messages.clear
+          expect { described_class.result_transfer_multiple([failed.call('p1')]) }.to(raise_error(RuntimeError, 'reason p1'))
+          expect(messages).to(be_empty)
+        end
+
         it 'raises the exception of the first failed transfer' do
           field = described_class::STATUS_FIELD
           table = [{'id' => 1, field => Aspera::Transfer::Result.error(RuntimeError.new('first'))}, {'id' => 2, field => Aspera::Transfer::Result.error(RuntimeError.new('second'))}]

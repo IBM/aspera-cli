@@ -233,6 +233,28 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
     expect(described_class.transfer_status('tid', params)).to(eq('status' => 'running', 'state' => 'queued', 'bytes_transferred' => 0))
   end
 
+  describe '#wait_for_completion' do
+    # @param response [Hash] Fields of the response of the daemon
+    # @return [Aspera::Transfer::Result] Result of the transfer
+    def result_for(**response)
+      allow(stub).to(receive(:monitor_transfers)) { |_request, &block| block.call(api::TransferResponse.new(transferId: 'tid', **response)) }
+      agent = described_class.allocate
+      agent.instance_variable_set(:@transfer_client, stub)
+      agent.instance_variable_set(:@transfer_id, 'tid')
+      agent.wait_for_completion
+    end
+
+    it 'gives success when the transfer is completed' do
+      expect(result_for(status: :COMPLETED)).to(be_a(Aspera::Transfer::Result::Success))
+    end
+
+    it 'gives an error result when the transfer fails' do
+      result = result_for(status: :FAILED, message: '{"Description":"No such file"}')
+      expect(result).to(be_a(Aspera::Transfer::Result::Error))
+      expect(result.exception).to(be_a(Aspera::Transfer::Error).and(have_attributes(message: 'No such file')))
+    end
+  end
+
   it 'stops a transfer with Api' do
     allow(stub).to(receive(:stop_transfer).and_return(api::StopTransferResponse.new(stopResult: [api::StopInfo.new(transferId: 'tid', stopped: true)])))
     expect(described_class.transfer_cancel('tid', params)).to(be(true))

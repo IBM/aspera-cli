@@ -67,6 +67,27 @@ module Aspera
       expect(events).to(eq(%i[transfer session_end]))
     end
 
+    it 'gives the failure of a transfer as a result, returned or raised by the agent' do
+      failure = Transfer::Error.new('disk full')
+      ends = []
+      recorder = double('progress')
+      allow(recorder).to(receive(:event)) { |type, info:, **| ends.push([type, info]) }
+      {returned: -> { [:success, failure] }, raised: -> { raise failure }}.each do |name, statuses|
+        agent = agent_class.new(progress: recorder)
+        agent.define_singleton_method(:wait_for_transfers_completion, &statuses)
+        result = agent.wait_for_completion
+        expect(result).to(be_a(Transfer::Result::Error), name.to_s)
+        expect(result.exception).to(be(failure), name.to_s)
+      end
+      expect(ends).to(eq([[:end, false], [:end, false]]))
+    end
+
+    it 'does not catch an interruption' do
+      agent = agent_class.new
+      agent.define_singleton_method(:wait_for_transfers_completion) { raise Interrupt }
+      expect { agent.wait_for_completion }.to(raise_error(Interrupt))
+    end
+
     it 'has a default async contract: no transfer id, no runtime parameter, transfers out of the process' do
       agent = agent_class.new
       expect(agent.transfer_id).to(be_nil)
