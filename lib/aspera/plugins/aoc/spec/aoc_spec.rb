@@ -23,6 +23,30 @@ RSpec.describe(Aspera::Plugins::Aoc::Api) do
     end
   end
 
+  describe '#update_package_metadata_for_api' do
+    # @param metadata [Object] Metadata given by the user
+    # @return [Object] Metadata for the API
+    def converted(metadata)
+      package = {'metadata' => metadata}
+      described_class.allocate.update_package_metadata_for_api(package)
+      package['metadata']
+    end
+
+    it 'converts the simplified format' do
+      expect(converted({'Project' => 'x', 'Tags' => %w[a b]})).to(eq([{'name' => 'Project', 'values' => ['x']}, {'name' => 'Tags', 'values' => %w[a b]}]))
+    end
+
+    it 'keeps the format of the API, or no metadata' do
+      native = [{'name' => 'Project', 'values' => ['x']}]
+      expect(converted(native)).to(eq(native))
+      expect(converted(nil)).to(be_nil)
+    end
+
+    it 'refuses another type, with the reason' do
+      expect { converted('Project=x') }.to(raise_error(Aspera::ParameterError, 'metadata: must be a Hash or an Array, not String'))
+    end
+  end
+
   describe '#node_api_from' do
     let(:auth) { {type: :oauth2, grant_method: :jwt, params: {scope: 'user:all'}} }
 

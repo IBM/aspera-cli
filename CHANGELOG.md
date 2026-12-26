@@ -156,6 +156,7 @@ Highlights:
 * `aoc`:
   * `--secret=PRESET` without a preset for the URL and access key of the node: the text `PRESET` was sent as the secret. Now no secret is used (bearer token of the user, or an error when the command needs the secret).
   * `--secret=PRESET`: the `password` of the preset was used as stored, so a reference (e.g. `@vault:`) was sent instead of the secret. It is now read as `@preset:<NAME>.password`.
+  * `packages send` with a `metadata` that is neither a `Hash` nor an `Array`: the error gives the reason (it was a bug of `ascli`: `undefined local variable`).
   * `packages receive` with the metadata file of a package (key `inf` of option `package_folder`): the identifier of a package returned by the server must be a plain file name, else the file could be written outside of the destination folder.
 * `console`:
   * `transfer current list`: a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC (it was midnight in local time).

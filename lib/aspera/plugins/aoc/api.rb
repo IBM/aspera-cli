@@ -646,7 +646,7 @@ module Aspera
               }
             end
             pkg_data['metadata'] = api_meta
-          else Aspera.error_unexpected_value(pkg_meta.class)
+          else raise ParameterError, "metadata: must be a Hash or an Array, not #{pkg_data['metadata'].class}"
           end
           return
         end
