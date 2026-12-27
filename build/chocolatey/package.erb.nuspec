@@ -11,7 +11,9 @@
     <packageSourceUrl><%=Aspera::Cli::Info::SRC_URL%>/tree/main/build/chocolatey</packageSourceUrl>
     <docsUrl><%=Aspera::Cli::Info::SITE_URL%></docsUrl>
     <bugTrackerUrl><%=Aspera::Cli::Info::SRC_URL%>/issues</bugTrackerUrl>
-    <iconUrl>https://raw.githubusercontent.com/IBM/aspera-cli/main/docs/art/mascot.svg</iconUrl>
+    <!-- Not raw.githubusercontent.com: refused by the moderation of Chocolatey -->
+    <iconUrl>https://cdn.jsdelivr.net/gh/IBM/aspera-cli@v<%=gem_version%>/docs/art/mascot.svg</iconUrl>
+    <copyright>Copyright IBM Corp.</copyright>
     <licenseUrl><%=Aspera::Cli::Info::SRC_URL%>/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <releaseNotes><%=Aspera::Cli::Info::SRC_URL%>/releases/tag/v<%=gem_version%></releaseNotes>
