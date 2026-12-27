@@ -1,14 +1,80 @@
 ## Plugin: `shares`: IBM Aspera Shares v1
 
-Aspera Shares supports the **Node API** for the file transfer part.
+IBM Aspera Shares gives users access to folders (**shares**) of one or several transfer servers (**nodes**), with permissions per user or group.
+With this plugin, a user lists, sends and receives files, and an administrator manages nodes, shares, users, groups and their permissions.
 
-Supported commands are listed in the Shares API documentation:
+Shares supports the **Node API** for the files and transfers, and its own API for the administration, documented here:
 
 <https://developer.ibm.com/apis/catalog/aspera--aspera-shares-api/Introduction>
 
-The payload for creation is the same as for the API: parameters are provided as a positional `Hash`.
+### Shares: Connection
 
-Example: Create a Node: Attributes are like API:
+| Option     | Description |
+|------------|-------------|
+| `url`      | URL of Shares: `https://shares.example.com` |
+| `auth`     | `basic` (default): user name and password. `web`: login with a browser, see [Authentication of SAML users](#authentication-of-saml-users) |
+| `username` | Shares user |
+| `password` | Password of this user |
+
+The [wizard](#wizard) checks that the URL is Shares, and creates an [Option Preset](#option-preset) used by default for the plugin.
+It tells if SAML is configured in Shares, and asks which authentication to use, unless option `auth` or `password` is given.
+
+```shell
+<%=cmd%> config wizard @: url=https://shares.example.com plugin=shares
+```
+
+Without the wizard:
+
+```shell
+<%=cmd%> config preset set <%=ph :shares_preset%> @: url=https://shares.example.com username=<%=ph :username%> password=<%=ph :password%>
+<%=cmd%> config preset set default shares <%=ph :shares_preset%>
+```
+
+Then check the server, and the access of the user:
+
+```shell
+<%=cmd%> shares health
+<%=cmd%> shares share list
+```
+
+- `health` needs only `url`. It displays the version, the state of the Node API of Shares, of the license, and of each node (`critical` if a node is not active).
+  See [Health check and Nagios](#health-check-and-nagios) to use it in a monitoring tool.
+- `share list` displays the shares that the user can access.
+
+### Shares: Files and transfers
+
+The first folder of a path is the name of a share: `/` lists the shares, `/share1/folder1` is a folder of share `share1`.
+
+```shell
+<%=cmd%> shares files browse /
+<%=cmd%> shares files browse /share1 --query.recursive=true
+<%=cmd%> shares files upload --to-folder=/share1/folder1 file1.pdf file2.pdf
+<%=cmd%> shares files download --to-folder=. /share1/folder1/file1.pdf
+<%=cmd%> shares files mkdir /share1/folder2
+<%=cmd%> shares files rename /share1/folder1 file1.pdf file3.pdf
+<%=cmd%> shares files delete /share1/folder1/file3.pdf
+```
+
+- The commands are those of plugin [`node`](#file-operations) (gen3): same arguments and same parameters of option `query`.
+- The files are transferred directly with the node of the share, by the [transfer agent](#transfer-clients-agents): `ascp` by default.
+  The system where <%=tool%> runs shall be able to connect to the node, not only to Shares, or use the [HTTP Gateway](#agent-http-gateway).
+- `shares files sync` keeps a local folder and a folder of a share identical: see [IBM Aspera Sync](#ibm-aspera-sync).
+
+```shell
+<%=cmd%> shares files sync push /data/outbox --to-folder=/share1/inbox
+```
+
+### Shares: Administration
+
+The commands `shares admin` need an administrator of Shares; some of them are also accepted for a user who manages shares (`manage_permission`).
+The payload for creation is the same as for the API: parameters are provided as a positional `Hash`.
+[`help`](#schema-discovery-with-help) in place of this argument displays its fields, for shares, local users and groups, and permissions: e.g. `shares admin share create help`.
+
+An identifier can be replaced by a name: `%name:<%=ph :name%>` for a node, share or group, `%username:<%=ph :username%>` for a user (but not for a user in a group: `group ... users`).
+
+#### Shares: Nodes and shares
+
+Attributes to create a node:
 
 | Attribute    | Required | Default |
 |--------------|----------|---------|
@@ -19,15 +85,70 @@ Example: Create a Node: Attributes are like API:
 | `port`       |          | `9092`  |
 | `ssl`        |          | `true`  |
 | `verify_ssl` |          | `false` |
-| `timeout`    |          | `30s`   |
-| `open_timeout` |        | `10s`   |
+| `timeout`    |          | `30` (seconds) |
+| `open_timeout` |        | `10` (seconds) |
+
+Declare a node, then create a share in a folder of this node (`node_id` is the `id` displayed by the first command):
+
+```shell
+<%=cmd%> shares admin node create @: name=node1 host=node1.example.com api_username=<%=ph :username%> api_password=<%=ph :password%>
+<%=cmd%> shares admin share create @: node_id=1 name=test1 directory=test1 create_directory=true
+<%=cmd%> shares admin share list
+```
+
+The path `directory` is relative to the folder of the node user (`docroot`).
+Without `create_directory`, the folder shall already exist.
+
+#### Shares: Users and groups
+
+Users and groups come from several directories, each with its own commands:
+
+| Command       | Use |
+|---------------|-----|
+| `user local`  | Users whose password is in Shares: create, list, show, modify, delete |
+| `user ldap`   | `add`: declare in Shares a user of an LDAP directory, given by its name |
+| `user saml`   | `import`: declare a SAML user before its first login. Fields: `id`, `name_id`, and optionally `email`, `given_name`, `surname` |
+| `user all`    | All the users known by Shares, whatever their directory: list, show, delete, and their settings |
+| `user search` | Search in the directories, also users not yet declared in Shares |
+
+The commands `local`, `ldap`, `all` and `search` also exist for `group`.
+
+```shell
+<%=cmd%> shares admin user local create @: username=jane email=jane@example.com first_name=Jane last_name=Doe send_welcome_email=true
+<%=cmd%> shares admin group local create @: name=sales
+<%=cmd%> shares admin user all list
+<%=cmd%> shares admin user search list --query.name=jane
+```
+
+> [!NOTE]
+> A local user has two identifiers: `id` for the commands `local`, and `user_id` for the commands `all` and for the permissions.
+> Both are displayed by `user local list`. In `user all list`, the second one is `id`.
+
+To add a local user to a local group, use `modify` with an empty `Hash`, with the identifier `id` of the user in `user local list`.
+`delete` removes the user from the group, not from Shares.
+
+```shell
+<%=cmd%> shares admin group local users %name:sales modify <%=ph :local_user_id%> @json:{}
+<%=cmd%> shares admin group local users %name:sales list
+```
+
+To add an LDAP or SAML user to a local group, use `group all users` in the same way, with the identifier of `user all list`.
+
+`app_authorizations` gives access to the web application (`app_login`), to the API (`api_login`), and to the administration (`admin`):
+
+```shell
+<%=cmd%> shares admin user all app_authorizations %username:jane show
+<%=cmd%> shares admin user all app_authorizations %username:jane modify @: admin=true
+```
+
+#### Shares: Permissions
 
 Example: Create a share, grant access to a user and list user permissions on it.
 
 ```shell
 <%=cmd%> shares admin share create @json:'{"node_id":1,"name":"test1","directory":"test1","create_directory":true}'
 
-user_id=$(<%=cmd%> shares admin user all show %username:john@example.com --fields=id --out.level=data)
+user_id=$(<%=cmd%> shares admin user all show %username:john@example.com --out.fields=id --out.level=data)
 
 <%=cmd%> shares admin share user_permissions %name:test1 create @json:'{"user_id":'$user_id',"browse_permission":true,"download_permission":true,"upload_permission":true}'
 
@@ -36,7 +157,7 @@ user_id=$(<%=cmd%> shares admin user all show %username:john@example.com --field
 
 Share permissions are granted, modified and revoked on the share, with `share user_permissions` and `share group_permissions` (`create`, `list`, `show`, `modify`, `delete`).
 They are identified by the user or group identifier: e.g. `show %username:john@example.com`.
-Permissions not specified on creation take their default value.
+Permissions not specified on creation take their default value: only `browse_permission` is granted.
 Available permissions: `browse_permission`, `download_permission`, `upload_permission`, `mkdir_permission`, `delete_permission`, `rename_permission`, `content_availability_permission`, `manage_permission`.
 
 > [!NOTE]
@@ -46,12 +167,26 @@ Available permissions: `browse_permission`, `download_permission`, `upload_permi
 Example: Give a user (`jane@example.com`) the same share permissions as another user (`john@example.com`), using `jq`.
 
 ```shell
-new_user_id=$(<%=cmd%> shares admin user all show %username:jane@example.com --fields=id --out.level=data)
-<%=cmd%> shares admin user all share_permissions %username:john@example.com list --format=json --out.level=data |
+new_user_id=$(<%=cmd%> shares admin user all show %username:jane@example.com --out.fields=id --out.level=data)
+<%=cmd%> shares admin user all share_permissions %username:john@example.com list --out.format=json --out.level=data |
   jq -c '.[]' | while read -r permission; do
     <%=cmd%> shares admin share user_permissions "$(jq .share_id <<< "$permission")" create @json:"$(jq -c --argjson id "$new_user_id" '{user_id: $id} + with_entries(select(.key | endswith("_permission")))' <<< "$permission")"
   done
 ```
+
+#### Shares: Transfer settings
+
+`transfer_settings` sets the target rates, the maximum rates, the policies and the encryption, for all the users, for a group or for a user.
+A setting of a user or group replaces the global one, and `delete` removes all the settings of this user or group:
+
+```shell
+<%=cmd%> shares admin transfer_settings show
+<%=cmd%> shares admin transfer_settings modify @: upload_target_rate_cap='500 Mbps' starting_policy=fair
+<%=cmd%> shares admin user all transfer_settings %username:jane modify @: upload_target_rate_cap='100 Mbps'
+<%=cmd%> shares admin user all transfer_settings %username:jane delete
+```
+
+The other administration commands are `ldap_config` (LDAP directories), `smtp_server` (sending of emails), `directory` (list of the directories) and `authenticate` (check the password of a user, and optionally that it has a permission).
 
 ### Authentication of SAML users
 
@@ -96,6 +231,12 @@ Option `username` is optional: with it, the token is saved for this user.
 > This feature works only with this patch: it is not a standard function of Shares, and it has not been validated on a released version of Shares yet.
 > It may change with the final implementation in Shares: the `RelayState` values, the format of the code (and so its validity and its encryption) and the returned fields can differ, and <%=tool%> will then be adapted. Do not rely on the current format outside of <%=tool%>.
 > The tokens given by Shares go through the browser (in the URL, or in the code): <%=tool%> immediately exchanges the refresh token for a new token, so that the tokens that were visible are not valid any more.
+
+### Shares: Limits
+
+- The API does not configure SAML, the license, the messages and the appearance: use the web interface of Shares.
+- The API does not give the history of the transfers: use the web interface, or the [events of the node](#listing-transfer-events).
+- For a user or group of any directory, `all` has no `create` nor `modify`: use the commands of its directory (`local`, `ldap`, `saml`).
 
 <%=include_commands_for_plugin(:shares)%>
 
