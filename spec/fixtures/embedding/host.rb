@@ -37,10 +37,11 @@ def other_logger_line
 end
 
 # Local server of the application: `/auth/token` gives a new token for each request, `/api/<PATH>` the header `Authorization` received
+# @param options [Hash] Options of the server, e.g. TLS
 # @yieldparam url [String] Base URL
-def with_server
+def with_server(**options)
   tokens = []
-  server = WEBrick::HTTPServer.new(Port: 0, BindAddress: '127.0.0.1', Logger: WEBrick::Log.new(File::NULL), AccessLog: [])
+  server = WEBrick::HTTPServer.new(Port: 0, BindAddress: '127.0.0.1', Logger: WEBrick::Log.new(File::NULL), AccessLog: [], **options)
   server.mount_proc('/auth/token') { |_req, res| res.body = JSON.generate(access_token: "token#{tokens.push(1).length}", expires_in: 3600) }
   server.mount_proc('/api') { |req, res| res.body = JSON.generate(authorization: req['Authorization']) }
   server.config[:RequestCallback] = lambda do |_req, res|
@@ -50,7 +51,7 @@ def with_server
   end
   thread = Thread.new { server.start }
   sleep(0.01) until server.status.eql?(:Running)
-  yield("http://127.0.0.1:#{server.config[:Port]}")
+  yield("#{options[:SSLEnable] ? 'https' : 'http'}://127.0.0.1:#{server.config[:Port]}")
 ensure
   server&.shutdown
   thread&.join
@@ -70,16 +71,47 @@ def authorizations
   end
 end
 
+# A server with a self-signed certificate, called at the same time by two clients: one does not validate it, the other one has the default settings
+# @return [Hash{String => Array<String>}] Results of the calls of each client
+def tls_results
+  key = OpenSSL::PKey::RSA.new(2048)
+  certificate = OpenSSL::X509::Certificate.new
+  certificate.version = 2
+  certificate.serial = 1
+  certificate.subject = certificate.issuer = OpenSSL::X509::Name.parse('/CN=127.0.0.1')
+  certificate.public_key = key.public_key
+  certificate.not_before = Time.now - 60
+  certificate.not_after = Time.now + 3600
+  certificate.sign(key, OpenSSL::Digest.new('SHA256'))
+  with_server(SSLEnable: true, SSLCertificate: certificate, SSLPrivateKey: key) do |url|
+    settings = {'insecure' => {session: {tls: {insecure: true}}}, 'default' => {}}
+    settings.transform_values do |parameters|
+      Thread.new do
+        Array.new(3) do
+          # A new client: a new connection
+          Aspera::Rest::Client.new(base_url: "#{url}/api", **parameters).read('x')
+          'accepted'
+        rescue OpenSSL::SSL::SSLError
+          'refused'
+        end
+      end
+    end.transform_values(&:value)
+  end
+end
+
 before = {state: shared_state, line: other_logger_line}
 $LOAD_PATH.unshift(File.expand_path('../../../lib', __dir__))
 require 'aspera/plugins/faspex5/api'
 require 'aspera/plugins/aoc/api'
 require 'aspera/plugins/node/api'
+# A refused certificate is not a temporary error
+Aspera::Rest::Parameters.instance.retry_max = 0
 state = shared_state
 result = {
   changed:           state.keys.reject { |name| before[:state].key?(name) && before[:state][name] == state[name] },
   deep_merge:        {a: 1}.deep_merge({a: 2}) { |_key, one, two| one + two },
   authorizations:    authorizations,
+  tls:               tls_results,
   other_logger_same: other_logger_line == before[:line],
   cli_files:         $LOADED_FEATURES.filter_map { |path| path[%r{/lib/aspera/(cli/.*)}, 1] }.sort
 }

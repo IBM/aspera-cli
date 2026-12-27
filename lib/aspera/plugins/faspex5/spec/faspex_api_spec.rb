@@ -36,6 +36,30 @@ RSpec.describe(Aspera::Plugins::Faspex5::Api) do
     end
   end
 
+  describe 'settings of the HTTP sessions' do
+    it 'are those of the API and of its login' do
+      api = described_class.new(url: 'https://faspex.example.com/aspera/faspex', auth: :web, client_id: 'CLIENT', redirect_uri: 'http://localhost:12345', session: {tls: {insecure: true}})
+      expect(api.params[:session]).to(be_a(Aspera::Rest::SessionSettings))
+      expect(api.oauth.api.params[:session]).to(be(api.params[:session]))
+    end
+
+    it 'do not disable the validation of the certificate of the server to which a public link redirects' do
+      sessions = []
+      allow(Aspera::Rest).to(receive(:start_http_session)) do |url, session:|
+        sessions.push([url, session])
+        raise 'stop' if sessions.length > 1
+        response = Net::HTTPFound.new('1.1', '302', 'Found').tap { |r| r['Location'] = "https://other.example.com/aspera/faspex/public/package?context=#{Base64.strict_encode64('{}')}" }
+        allow(response).to(receive(:body).and_return(''))
+        instance_double(Net::HTTP).tap { |http| allow(http).to(receive(:request).and_yield(response)) }
+      end
+      expect { described_class.new(url: 'https://faspex.example.com/aspera/faspex/external_deliveries/x?context=e30=', auth: :public_link, session: {tls: {insecure: true}}) }.to(raise_error('stop'))
+      expect(sessions.map { |url, _| URI.parse(url).host }).to(eq(%w[faspex.example.com other.example.com]))
+      http = Net::HTTP.new('other.example.com', 443).tap { |h| h.use_ssl = true }
+      sessions.last.last.apply(http)
+      expect(http.verify_mode).not_to(eq(OpenSSL::SSL::VERIFY_NONE))
+    end
+  end
+
   describe 'public link authentication' do
     let(:log) { Aspera::Log.instance }
     let(:output) { StringIO.new }

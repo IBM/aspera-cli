@@ -166,7 +166,7 @@ module Aspera
           Rest::Parameters.instance.egress_cb&.call(url: upload_url, body: transfer_spec)
           @notify_cb&.call(:sessions_init, info: 'connecting wss')
           # open web socket to end point (equivalent to Net::HTTP.start)
-          http_session = Rest.start_http_session(upload_url)
+          http_session = Rest.start_http_session(upload_url, session: @session_settings)
           # get the underlying socket i/o
           @ws_io = Rest.io_http_session(http_session)
           @ws_handshake = ::WebSocket::Handshake::Client.new(url: upload_url, headers: {})

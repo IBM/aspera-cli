@@ -36,6 +36,10 @@ RSpec.describe('Library in the process of an application') do
     expect(@host['authorizations']).to(eq((['Bearer token1'] * 5) + ['Bearer token2']))
   end
 
+  it 'has settings of TLS for each client, in threads' do
+    expect(@host['tls']).to(eq({'insecure' => ['accepted'] * 3, 'default' => ['refused'] * 3}))
+  end
+
   it 'does not load the CLI, except the identity of the gem' do
     expect(@host['cli_files']).to(eq(%w[cli/info.rb cli/version.rb]))
   end

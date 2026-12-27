@@ -404,6 +404,7 @@ elements:
     - key errors
     - key pace
     - key paging
+    - key session
   Aspera::Secret::Hider#add_secret_values:
     kind: method
     parameters:

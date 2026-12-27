@@ -107,9 +107,10 @@ module Aspera
       end
 
       # Start a HTTP/S session, also used for web sockets
-      # @param base_url [String] Base url of HTTP/S session
+      # @param base_url [String]               Base url of HTTP/S session
+      # @param session  [SessionSettings, nil] Settings of this session, in addition to the common ones (`Parameters#session_cb`)
       # @return [Net::HTTP] A started HTTP session
-      def start_http_session(base_url)
+      def start_http_session(base_url, session: nil)
         uri = URI.parse(base_url)
         Aspera.assert_values(uri.scheme, %w[http https]) { 'URI scheme' }
         # Proxy: of environment variable `http_proxy`, or set by `session_cb` (option `http.proxy`)
@@ -117,6 +118,7 @@ module Aspera
         http_session.use_ssl = uri.scheme.eql?('https')
         # Set http options in callback, such as timeout and cert. verification
         Parameters.instance.session_cb&.call(http_session)
+        session&.apply(http_session)
         # Manually start session for keep alive (if supported by server, else, session is closed every time)
         http_session.start
         return http_session

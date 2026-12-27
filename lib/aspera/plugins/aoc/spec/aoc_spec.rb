@@ -23,6 +23,43 @@ RSpec.describe(Aspera::Plugins::Aoc::Api) do
     end
   end
 
+  describe 'settings of the HTTP sessions' do
+    let(:api) do
+      described_class.new(
+        scope: 'user:all', url: 'https://org.ibmaspera.com', auth: :web, client_id: 'c1', redirect_uri: 'http://localhost:12345',
+        session: {tls: {insecure: true}, read_timeout: 12}
+      )
+    end
+
+    before do
+      allow(described_class).to(receive(:link_info).and_return({instance_domain: 'ibmaspera.com', organization: 'org'}))
+    end
+
+    # @return [Net::HTTP] Session to the URL, with the settings of a client
+    def http_session(url, client)
+      uri = URI.parse(url)
+      Net::HTTP.new(uri.host, uri.port).tap do |http|
+        http.use_ssl = true
+        client.params[:session].apply(http)
+      end
+    end
+
+    it 'are those of the API and of its login, on the server of the API' do
+      expect(described_class).to(receive(:link_info).with('https://org.ibmaspera.com', session: {tls: {insecure: true}, read_timeout: 12}))
+      expect(api.oauth.api.params[:session]).to(be(api.params[:session]))
+      http = http_session(api.base_url, api)
+      expect(http.verify_mode).to(eq(OpenSSL::SSL::VERIFY_NONE))
+      expect(http.read_timeout).to(eq(12))
+    end
+
+    it 'are those of a node, whose certificate is validated' do
+      allow(api).to(receive(:read).with('nodes/n1').and_return({'url' => 'https://node.example.com', 'access_key' => 'ak1'}))
+      http = http_session('https://node.example.com', api.node_api_from(node_id: 'n1'))
+      expect(http.read_timeout).to(eq(12))
+      expect(http.verify_mode).not_to(eq(OpenSSL::SSL::VERIFY_NONE))
+    end
+  end
+
   describe '#read_with_paging' do
     let(:api) { described_class.allocate }
     let(:queries) { [] }

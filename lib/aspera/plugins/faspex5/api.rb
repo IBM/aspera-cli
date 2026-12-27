@@ -180,19 +180,22 @@ module Aspera
           redirect_uri: nil,
           username: nil,
           private_key: nil,
-          passphrase: nil
+          passphrase: nil,
+          session: nil
         )
           auth = :public_link if self.class.public_link?(url)
+          # Created here for the server of `url`: a public link may redirect to another one
+          session = Rest::SessionSettings.create(session, url: url)
           # @type [Hash, nil]
           @pub_link_context = nil
-          super(**
+          super(session: session, **
             case auth
             when :public_link
               # The passcode in the context of the link is a secret, and so is the context (base64 JSON), which reveals it once decoded:
               # declared before any log (URL, `state` of the authorization), as in the URL and decoded
               Secret::Hider.instance.add_secrets_in(url)
               # Get URL of final redirect of provided public link
-              final_url = Rest::Client.new(base_url: url, redirect_max: 3).call(operation: 'GET', ret: :resp).uri.to_s
+              final_url = Rest::Client.new(base_url: url, redirect_max: 3, session: session).call(operation: 'GET', ret: :resp).uri.to_s
               # Its context, if the link redirects to another one
               Secret::Hider.instance.add_secrets_in(final_url)
               Log.dump(:final_url, final_url, level: :trace1)
@@ -206,7 +209,7 @@ module Aspera
               base_url = final_url.gsub(%r{/public/.*}, '').gsub(/\?.*/, '')
               # Get web UI client_id and redirect_uri
               # TODO: change this for something more reliable
-              config = JSON.parse(Rest::Client.new(base_url: "#{base_url}/config.js", redirect_max: 3).call(operation: 'GET').sub(/^[^=]+=/, '').gsub(/([a-z_]+):/, '"\1":').delete("\n ").tr("'", '"')).symbolize_keys
+              config = JSON.parse(Rest::Client.new(base_url: "#{base_url}/config.js", redirect_max: 3, session: session).call(operation: 'GET').sub(/^[^=]+=/, '').gsub(/([a-z_]+):/, '"\1":').delete("\n ").tr("'", '"')).symbolize_keys
               Log.dump(:config_js, config)
               {
                 base_url: "#{base_url}/#{root}",

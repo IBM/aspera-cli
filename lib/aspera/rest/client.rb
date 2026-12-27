@@ -6,6 +6,7 @@
 require_relative '../mime'
 require_relative 'parameters'
 require_relative 'pacer'
+require_relative 'session_settings'
 require_relative 'util'
 require_relative 'call_error'
 require_relative 'error_analyzer'
@@ -44,7 +45,7 @@ module Aspera
 
       # Create and start keep alive connection on demand
       # @return [Net::HTTP] Started HTTP session
-      def http_session = @http_session ||= Rest.start_http_session(@base_url)
+      def http_session = @http_session ||= Rest.start_http_session(@base_url, session: @session_settings)
 
       public
 
@@ -72,13 +73,14 @@ module Aspera
           headers:        @headers.dup,        # Hash
           errors:         @errors,             # Array (frozen)
           pace:           @pace,               # Numeric, nil
-          paging:         @paging              # Paging::Position, nil
+          paging:         @paging,             # Paging::Position, nil
+          session:        @session_settings    # SessionSettings, nil
         }
       end
 
       # Create a REST object for API calls
-      # HTTP sessions parameters can be modified using global parameters in Parameters
-      # For example, TLS verification can be skipped.
+      # An object is used by one thread at a time: its HTTP session is kept open between calls.
+      # The parameters of the HTTP session (e.g. validation of certificates) are those of `session`, else common to all clients: see Parameters
       # @param base_url [String] base URL of REST API
       # @param auth [Hash] authentication parameters:
       #     :type (:none, :basic, :url, :oauth2)
@@ -93,6 +95,8 @@ module Aspera
       # @param pace           [Numeric, nil] Minimum seconds between the starts of two requests to the host of `base_url`, by all clients
       #   with a pace (see `Pacer`), e.g. for a site used with the session of a user; `nil`: no wait
       # @param paging         [Paging::Page, Paging::Offset, nil] Paging protocol of the lists of the API, see `read_list`; `nil`: none
+      # @param session        [Hash, SessionSettings, nil] Settings of the HTTP sessions of this client (and of its login): `tls`, `proxy` and timeouts, e.g.
+      #   `{tls: {trusted_certs: ['DEF', '/path/ca.pem']}, read_timeout: 30}`, see `SessionSettings#initialize`; `nil`: common settings only
       # @api public
       def initialize(
         base_url:,
@@ -102,7 +106,8 @@ module Aspera
         headers: {},
         errors: [],
         pace: nil,
-        paging: nil
+        paging: nil,
+        session: nil
       )
         Aspera.assert_type(base_url, String)
         # base url with no trailing slashes (note: string may be frozen)
@@ -119,6 +124,7 @@ module Aspera
         Aspera.assert_type(@not_auth_codes, Array)
         # persistent session
         @http_session = nil
+        @session_settings = SessionSettings.create(session, url: @base_url)
         @redirect_max = redirect_max
         Aspera.assert_type(@redirect_max, Integer)
         @headers = headers.clone
@@ -142,6 +148,8 @@ module Aspera
         if @oauth.nil?
           Aspera.assert(@auth_params[:type].eql?(:oauth2), 'no OAuth defined')
           oauth_parameters = @auth_params.reject { |k, _v| k.eql?(:type) }
+          # Same settings for the login: the certificate of a login server on another host is validated
+          oauth_parameters[:session] = @session_settings unless @session_settings.nil? || oauth_parameters.key?(:session)
           Log.dump(:oauth_parameters, oauth_parameters)
           @oauth = OAuth::Factory.instance.create(**oauth_parameters)
         end

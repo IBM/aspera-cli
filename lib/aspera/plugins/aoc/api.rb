@@ -170,9 +170,10 @@ module Aspera
 
           # Get information from link
           # @param url [String] URL of AoC public link
+          # @param session [Hash, Rest::SessionSettings, nil] Settings of the HTTP session, see `Rest::Client#initialize`
           # @return [Hash{Symbol => String, Hash}] Information about public link, or nil if not a public link
-          def link_info(url)
-            final_uri = Rest::Client.new(base_url: url, redirect_max: MAX_AOC_URL_REDIRECT).call(operation: 'GET', ret: :resp).uri
+          def link_info(url, session: nil)
+            final_uri = Rest::Client.new(base_url: url, redirect_max: MAX_AOC_URL_REDIRECT, session: session).call(operation: 'GET', ret: :resp).uri
             Log.dump(:final_uri, final_uri, level: :trace1)
             org_domain = split_org_domain(final_uri)
             if (m = final_uri.path.match(%r{/oauth2/([^/]+)/login$}))
@@ -273,12 +274,13 @@ module Aspera
           private_key: nil,
           passphrase: nil,
           username: nil,
-          password: nil
+          password: nil,
+          session: nil
         )
           # Test here because link may set url
           Aspera.assert(url, 'Missing mandatory option: url', type: ParameterError)
           # analyze type of url
-          url_info = self.class.link_info(url)
+          url_info = self.class.link_info(url, session: session)
           Log.dump(:url_info, url_info)
           @private_link = url_info[:private_link]
           Aspera.assert(auth, 'Missing mandatory option: auth', type: ParameterError) unless url_info.key?(:token)
@@ -348,7 +350,7 @@ module Aspera
             auth_params[:type] = :none
           else Aspera.error_unexpected_value(auth_params[:grant_method]) { 'auth, use one of: web, jwt, boot' }
           end
-          super(**base_args)
+          super(session: session, **base_args)
         end
 
         # Read all pages of a list
@@ -498,6 +500,7 @@ module Aspera
             node_params[:headers] = {Node::Api::HEADER_X_ASPERA_ACCESS_KEY => node_info['access_key']}
           end
           node_params[:app_info] = app_info
+          node_params[:session] = @session_settings
           return Node::Api.new(**node_params)
         end
 
