@@ -5,6 +5,8 @@
 
 require_relative '../../id_generator'
 require_relative '../../assert'
+require_relative '../../log'
+require_relative '../../persistency_memory'
 require_relative '../../string_ext'
 require 'singleton'
 require 'base64'
@@ -91,8 +93,8 @@ module Aspera
 
       # Initialize the factory with default parameters and empty collections
       def initialize
-        # persistency manager
-        @persist = nil
+        # Cache of tokens: in the memory of the process, unless the application gives another one
+        @persist = PersistencyMemory.new
         # `true`: unusable tokens are deleted from the cache on its first access
         @garbage_collect_pending = false
         # token creation methods
@@ -114,25 +116,16 @@ module Aspera
 
       attr_reader :parameters
 
-      # Set the persistence manager for token caching.
+      # Set the cache of tokens, e.g. `PersistencyFolder` to keep them after the end of the process (default: `PersistencyMemory`).
       # Unusable tokens are deleted on the first access to the cache, when the parameters (e.g. `token_cache_max_age` of a default preset of a plugin) are known.
-      # @param manager [Object] The persistence manager instance
+      # @param manager [PersistencyFolder, PersistencyMemory] Cache, with methods `get`, `put`, `delete`, `garbage_collect` and `current_items`
       def persist_mgr=(manager)
         @persist = manager
         @garbage_collect_pending = true
       end
 
-      # Get or initialize the persistence manager
-      # @return [Object] The persistence manager instance
+      # @return [PersistencyFolder, PersistencyMemory] Cache of tokens
       def persist_mgr
-        if @persist.nil?
-          # use OAuth::Factory.instance.persist_mgr=PersistencyFolder.new)
-          Log.log.debug('Not using persistency')
-          # create NULL persistency class
-          @persist = Class.new do
-            def get(_x); nil; end; def delete(_x); nil; end; def put(_x, _y); nil; end; def garbage_collect(_x, _y = nil); []; end # rubocop:disable Style/Semicolon
-          end.new
-        end
         if @garbage_collect_pending
           @garbage_collect_pending = false
           @persist.garbage_collect(PERSIST_CATEGORY_TOKEN) { |value, saved_at| unusable_token?(value, saved_at) }
@@ -141,7 +134,7 @@ module Aspera
       end
 
       # Delete all existing tokens in cache
-      # @return [Array<String>] List of deleted file paths
+      # @return [Array<String>] List of deleted files (or identifiers, for a cache in memory)
       def flush_tokens
         persist_mgr.garbage_collect(PERSIST_CATEGORY_TOKEN)
       end

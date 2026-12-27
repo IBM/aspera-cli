@@ -30,10 +30,10 @@ module Aspera
           Aspera.assert_type(decoded, Hash) { 'Boot: token is not a decodable JWT' }
           sub = decoded['sub']
           Aspera.assert(username.nil? || username.eql?(sub)) { "Boot: --username #{username} does not match token subject #{sub}" }
-          super(**base_params, cache_ids: [sub])
+          super(**base_params, cache_ids: [sub], credential: cookie)
           token_data = {Factory::TOKEN_FIELD => token}
           token_data['refresh_token'] = cookies['aoc.refresh'] if cookies.key?('aoc.refresh')
-          Factory.instance.persist_mgr.put(@token_cache_id, JSON.generate(token_data))
+          Factory.instance.persist_mgr.put(cache_key, JSON.generate(token_data))
         end
       end
 

@@ -17,7 +17,7 @@ module Aspera
         **generic_params
       )
         cache_id = json[:username] || Digest::SHA256.hexdigest(json[:apikey] || json.to_s)[0..23]
-        super(**generic_params, cache_ids: [cache_id])
+        super(**generic_params, cache_ids: [cache_id], credential: json.to_s)
         @body = json
       end
 

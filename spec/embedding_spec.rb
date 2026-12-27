@@ -32,6 +32,10 @@ RSpec.describe('Library in the process of an application') do
     expect(@host['other_logger_same']).to(be(true))
   end
 
+  it 'gets one token for the clients with the same credential, without configuration' do
+    expect(@host['authorizations']).to(eq((['Bearer token1'] * 5) + ['Bearer token2']))
+  end
+
   it 'does not load the CLI, except the identity of the gem' do
     expect(@host['cli_files']).to(eq(%w[cli/info.rb cli/version.rb]))
   end

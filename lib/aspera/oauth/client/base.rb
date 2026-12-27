@@ -12,6 +12,7 @@ require_relative '../../rainbow'
 require 'date'
 require 'time'
 require 'openssl'
+require 'securerandom'
 using Rainbow
 
 module Aspera
@@ -27,7 +28,9 @@ module Aspera
       CREDENTIAL_PARAMS = %w[assertion code code_verifier].freeze
       # Hexadecimal characters of the digest of the API client in the cache id: enough to separate the few clients of a user on a server
       CLIENT_DIGEST_LENGTH = 8
-      private_constant :CREDENTIAL_PARAMS, :CLIENT_DIGEST_LENGTH
+      # Key of the digests of credentials (see {#cache_key}): only in the memory of this process
+      CREDENTIAL_DIGEST_KEY = SecureRandom.bytes(32).freeze
+      private_constant :CREDENTIAL_PARAMS, :CLIENT_DIGEST_LENGTH, :CREDENTIAL_DIGEST_KEY
       class << self
         # @param path [String] Path of an end point
         # @return [Boolean] `true` if `path` is an absolute URL (`http` or `https`)
@@ -47,6 +50,7 @@ module Aspera
       # @param use_query      [Boolean] Provide parameters in query instead of body
       # @param token_field    [String]  Field in result that contains the token, or dot-separated path of a nested field (e.g. `authed_user.access_token`)
       # @param cache_ids      [Array]   List of unique identifiers for cache id generation
+      # @param credential     [String, nil] Secret used by the token creator, if not in `params` or in the parameters for REST, e.g. a private key (see {#cache_key})
       # @param rest_params    [Hash]    Parameters for REST
       # @api public
       def initialize(
@@ -55,6 +59,7 @@ module Aspera
         use_query: false,
         token_field: Factory::TOKEN_FIELD,
         cache_ids: [],
+        credential: nil,
         **rest_params
       )
         Aspera.assert_type(params, Hash)
@@ -66,6 +71,7 @@ module Aspera
         @token_field = token_field
         @use_query = use_query
         @token_cache_id = Factory.cache_id(@api.base_url, self.class, *cache_ids, self.class.client_id_digest(@params[:client_id]), @params[:scope])
+        @credential_digest = OpenSSL::HMAC.hexdigest('SHA256', CREDENTIAL_DIGEST_KEY, [credential, @params, rest_params.slice(:auth, :headers)].inspect)
       end
 
       # The OAuth API Object
@@ -159,15 +165,24 @@ module Aspera
       # @return [nil]
       # @api public
       def forget_token
-        Factory.instance.persist_mgr.delete(@token_cache_id)
+        Factory.instance.persist_mgr.delete(cache_key)
         nil
       end
 
       private
 
+      # Identifier of the token in the cache.
+      # The cache in memory is shared by all the users of the library in the process, e.g. the steps of Orchestrator: the token obtained with a credential
+      # is not given to a client that has another one (e.g. same user and wrong private key).
+      # The cache in files belongs to one user: its identifiers, so the names of its files, do not depend on the credential.
+      # @return [String] Identifier in the current cache
+      def cache_key
+        Factory.instance.persist_mgr.is_a?(PersistencyMemory) ? "#{@token_cache_id}_#{@credential_digest}" : @token_cache_id
+      end
+
       # @return [Hash, nil] Token information from cache (see {Factory#get_token_info}), or `nil` if none
       def cached_token_info
-        Factory.instance.get_token_info(@token_cache_id, token_field: @token_field)
+        Factory.instance.get_token_info(cache_key, token_field: @token_field)
       end
 
       # Delete the cached token
@@ -175,7 +190,7 @@ module Aspera
       def discard_cached_token
         token_info = cached_token_info
         return if token_info.nil?
-        Factory.instance.persist_mgr.delete(@token_cache_id)
+        Factory.instance.persist_mgr.delete(cache_key)
         refresh_token = token_info[:data]['refresh_token']
         refresh_token unless refresh_token.eql?(Factory::REFRESH_NOT_SUPPORTED)
       end
@@ -206,7 +221,7 @@ module Aspera
         # Lifetime of the refresh token, e.g. Keycloak (`0`: no expiration, e.g. offline token)
         refresh_lifetime = Integer(token_data['refresh_expires_in'], exception: false)
         token_data[Factory::REFRESH_EXPIRES_AT_FIELD] = (now + refresh_lifetime).utc.iso8601 if refresh_lifetime&.positive?
-        Factory.instance.persist_mgr.put(@token_cache_id, JSON.generate(token_data))
+        Factory.instance.persist_mgr.put(cache_key, JSON.generate(token_data))
         # Logs decoded token information
         cached_token_info
         token_data

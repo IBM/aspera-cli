@@ -48,7 +48,7 @@ module Aspera
         Aspera.assert_type(cache_ids, Array) { 'cache ids' }
         # `nil` (e.g. no `scope` in payload) is not in the cache id
         new_cache_ids = cache_ids.clone.push(payload[:sub], payload[:scope])
-        super(**base_params, cache_ids: new_cache_ids)
+        super(**base_params, cache_ids: new_cache_ids, credential: private_key_obj.to_der)
         @private_key_obj = private_key_obj
         @additional_payload = payload
         @headers = headers

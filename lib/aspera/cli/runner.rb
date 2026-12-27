@@ -515,7 +515,8 @@ module Aspera
         @context.config = Plugins::Config.new(context: @context)
         @context.man_header = true
         # Sync cache_tokens from Config into the OAuth persist_mgr (now that option is parsed)
-        OAuth::Factory.instance.persist_mgr = @context.persistency if @context.options.get_option(:cache_tokens)
+        # Not cached in files: one token for the command, in memory, also after a command that uses files in the same process (`mcp server`)
+        OAuth::Factory.instance.persist_mgr = @context.options.get_option(:cache_tokens) ? @context.persistency : PersistencyMemory.new
         # Email service: depends on options declared by Config
         @context.mailer = Mailer.new(@context.options, @context.main_folder)
         # Secret finder: depends on options (:secret) and presets, both set by Bootstrapper

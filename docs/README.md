@@ -3169,7 +3169,7 @@ Commands:
 
 Tokens and refresh tokens are hidden in results, as other secrets (see option `--out.secrets` in section [Output](#output)).
 
-Option `cache_tokens` (**yes**/no): with `no`, tokens are not saved, and a new token is created for each HTTP request (with a login in the browser: one login per request).
+Option `cache_tokens` (**yes**/no): with `no`, tokens are not saved in files, and each command creates a new token, kept in memory until the command ends (with a login in the browser: one login per command).
 
 > [!NOTE]
 > The cache contains credentials: tokens and refresh tokens.

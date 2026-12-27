@@ -2,7 +2,7 @@
 # Elements: `<CONSTANT>` (class, module or value), `<CONSTANT>.<METHOD>` (method of the class or module, `new`: constructor), `<CONSTANT>#<METHOD>` (instance method).
 # Their documentation has the tag `@api public`; a public class or module: all its public methods.
 # Checked by `spec/plugin_api_spec.rb`; rules of change in `CONTRIBUTING.md`.
-version: '1.0'
+version: '1.1'
 elements:
   Aspera::BundleRegistry.require_bundle:
     kind: method
@@ -331,6 +331,7 @@ elements:
     - key use_query
     - key token_field
     - key cache_ids
+    - key credential
     - keyrest rest_params
   Aspera::OAuth::Factory#register_token_creator:
     kind: method

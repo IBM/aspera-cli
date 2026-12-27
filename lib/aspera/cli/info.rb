@@ -27,7 +27,7 @@ module Aspera
       # MINOR + 1: something added to the API; MAJOR + 1: something removed or changed incompatibly.
       # A bundle requires it with field `engine` of its manifest (e.g. `~> 1.0`): not met, the bundle is unavailable.
       # @api public
-      PLUGIN_API_VERSION = '1.0'
+      PLUGIN_API_VERSION = '1.1'
       # Version with which this version of CLI was tested
       SDK_VERSION = '1.1.10'
       # Ruby version with which this version of CLI was tested, packaged in container image and portable packages
