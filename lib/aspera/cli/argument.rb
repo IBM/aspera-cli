@@ -31,6 +31,7 @@ module Aspera
     #                                                     `:extended`: extended value (`@json:`, `@file:`, `@val:`...); a value without prefix stays a string.
     #                                                     `:smart`: `true`/`yes`/`false`/`no` and numbers are converted, else extended value (as dotted options).
     #                                                     `:none`: the string as typed, not evaluated (e.g. `@env:`).
+    # @!attribute value_of    [Symbol, nil]               With `evaluate: :smart`: argument read before, which names the value (dot-path): the digits of a secret are kept
     # @!attribute complete    [Symbol, nil]               Values proposed by shell completion, one of `Complete::KINDS` (e.g. `:file`)
     # @!attribute omit_absent [Boolean]                   For an optional argument: when not given, it is not passed to the action,
     #                                                     so that the action (with its own default) can tell it from a value `nil` (`@none:`)
@@ -54,6 +55,7 @@ module Aspera
       :allowed,
       :interactive,
       :evaluate,
+      :value_of,
       :complete,
       :omit_absent,
       :access,
@@ -73,6 +75,7 @@ module Aspera
         kwargs[:type] = [String, StandardInput] if kwargs[:stdin]
         kwargs[:type] = String unless kwargs.key?(:type) || kwargs[:allowed]
         raise ArgumentError, "evaluate: #{kwargs[:evaluate].inspect}, expecting one of: #{Argument::EVALUATIONS.join(', ')}" unless Argument::EVALUATIONS.include?(kwargs[:evaluate])
+        raise ArgumentError, "value_of: only with evaluate: :smart: #{kwargs[:name]}" if kwargs[:value_of] && !kwargs[:evaluate].eql?(:smart)
         raise ArgumentError, "access: #{kwargs[:access].inspect}, expecting one of: #{Argument::ACCESSES.join(', ')}" unless kwargs[:access].nil? || Argument::ACCESSES.include?(kwargs[:access])
         raise ArgumentError, "stdin: only with access: :read: #{kwargs[:name]}" if kwargs[:stdin] && !kwargs[:access].eql?(:read)
         super

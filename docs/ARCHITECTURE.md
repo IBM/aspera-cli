@@ -833,7 +833,7 @@ presets:
     password: "@vault:aoc_password"
 ```
 
-- `config preset set` accepts dot-notation keys (deep-merged, with type coercion)
+- `config preset set` accepts dot-notation keys (deep-merged). The value is converted by `Parser.smart_convert`, as the one of a dotted option: with a hint, the JSON types expected (`Option::Value#key_types`, from the schema of the option; else `Parser.types_by_name`, which keeps the digits of a secret), and never an error: the schema validation reports a value of a wrong type
 - Keys starting with `_` (e.g. `_comment`) are ignored
 - **Option changes and migrations**: when an option syntax changes and an automatic conversion is possible (e.g. deprecated option format), `PresetManager#validate_config_presets!` inspects the presets, converts them to the new syntax, creates a backup copy of the original file (`<config_file>.pre<VERSION>.bak`), and immediately saves the rewritten configuration file to disk.
 

@@ -120,6 +120,10 @@ module Aspera
         # @return [Schema::Reader, nil] Schema of the value, `nil` if none
         def schema_reader = @schema && Schema::Registry.instance.reader(@schema)
 
+        # @param keys [Array<String>] Path of a key in the value of the option
+        # @return [Array<String>, nil] Types of the key in the schema of the option (in any variant), `nil` if not known
+        def key_types(keys) = schema_reader&.key_types(keys)
+
         # What two declarations of the option on one parser must share (e.g. by the engine and by a plugin, or by two plugins of a run).
         # Not the description (each plugin can give its own), the callbacks, the completion and the deprecation.
         # @return [Hash] Types and values allowed, default, schema, shorthand, security level, options with the URLs that receive the secret

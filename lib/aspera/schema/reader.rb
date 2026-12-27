@@ -84,6 +84,15 @@ module Aspera
         Reader.new(@root, @root.dig(*ref[2..].split('/')))
       end
 
+      # Types of a value of the structure, in all the variants of the schema (`oneOf`, `anyOf`, e.g. parameters of each transfer agent).
+      # @param keys [Array<String>] Path of the value: name of a property, or index in an array
+      # @return [Array<String>, nil] JSON types, without `null`, e.g. `["string", "integer"]`, `nil` if the schema does not tell
+      def key_types(keys)
+        nodes = keys.reduce(all_nodes(@current)) { |parents, key| child_nodes(parents, key).flat_map { |node| all_nodes(node) } }
+        types = nodes.flat_map { |node| Array(node['type']) }.uniq - ['null']
+        types unless types.empty?
+      end
+
       # Read schema from file or from cache
       # @param root [Hash] root schema
       # @param current [Hash, nil] current position in
@@ -200,6 +209,28 @@ module Aspera
       end
 
       private
+
+      # @param node [Hash]        Schema node
+      # @param seen [Array<Hash>] Nodes found: a schema can refer to itself
+      # @return [Array<Hash>] The node, and the nodes it is made of (`$ref`, `allOf`) or can be (`oneOf`, `anyOf`)
+      def all_nodes(node, seen = [])
+        return seen if !node.is_a?(Hash) || seen.any? { |other| other.equal?(node) }
+        seen.push(node)
+        all_nodes(resolve_ref(node['$ref']).current, seen) if node['$ref']
+        %w[allOf oneOf anyOf].each { |key| node[key]&.each { |branch| all_nodes(branch, seen) } }
+        seen
+      end
+
+      # @param parents [Array<Hash>] Nodes of a structure, see `all_nodes`
+      # @param key     [String]      Name of a property, or index in an array
+      # @return [Array<Hash>] Nodes of the property (in each variant), else of the items of an array, or of the properties not listed
+      def child_nodes(parents, key)
+        listed = parents.filter_map { |node| node.dig('properties', key) }
+        return listed unless listed.empty?
+        others = parents.map { |node| node['additionalProperties'] }
+        others += parents.map { |node| node['items'] } if key.match?(/\A\d+\z/)
+        others.grep(Hash)
+      end
 
       # @param node [Hash] Branch of `allOf` or `oneOf`
       # @return [Reader] Reader on the branch, with `$ref` resolved

@@ -196,7 +196,7 @@ module Aspera
           merge_preset(name, param_name)
           return Result::Status.new("Updated: #{preset_name(name)}")
         end
-        param_value = options.get_next_argument('param_value', validation: nil, evaluate: :smart) if param_value.equal?(NOT_GIVEN)
+        param_value = options.get_next_argument('param_value', validation: nil, evaluate: :smart, types: Parser.types_by_name(param_name.split(DotContainer::SEPARATOR).last.to_s)) if param_value.equal?(NOT_GIVEN)
         name = preset_name(name, create: true)
         # Key names are not secrets: converted, or split with dot-notation, a secret would not be hidden in results
         Security.instance.check_secret_processing('preset parameter name', hint: 'give a name that is not a secret') do

@@ -278,6 +278,12 @@ RSpec.describe(Aspera::Secret::Hider) do
       expect(hider.contains_secret?({'a' => {secret => 1}})).to(be(true))
     end
 
+    it 'hides a number under a name that is the name of a secret, not of a property of a secret' do
+      number = SecureRandom.random_number(10**8)
+      expect(hider.hidden_copy({'password' => number, 'n' => [{api_key: 1.5}], 'token_lifetime' => 3600, 'password_enabled' => true, 'token' => nil}))
+        .to(eq({'password' => '🔑', 'n' => [{api_key: '🔑'}], 'token_lifetime' => 3600, 'password_enabled' => true, 'token' => nil}))
+    end
+
     it 'hides secrets in a Struct, without modifying it' do
       data = Struct.new(:user, :password).new('a', secret)
       expect(hider.hidden_copy(data).to_a).to(eq(['a', '🔑']))

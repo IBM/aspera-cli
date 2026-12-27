@@ -662,6 +662,15 @@ module Aspera
             expect { Argument.new(name: :a, evaluate: :raw) }.to(raise_error(ArgumentError, /evaluate: :raw, expecting one of: extended, smart, none/))
           end
 
+          it 'keeps the digits of a value named as a secret by the argument of value_of' do
+            allow(options).to(receive(:command_or_arg_empty?).and_return(false))
+            allow(options).to(receive(:get_next_argument)) { |_, types: nil, **| types }
+            args = [Argument.new(name: :param), Argument.new(name: :value, type: nil, evaluate: :smart, value_of: :param)]
+            types = ['smtp.password', 'port', {'a' => 1}].map { |param| plugin.resolve_arguments(args.last(1), {param: param})[:value] }
+            expect(types).to(eq([%w[string boolean], nil, nil]))
+            expect { Argument.new(name: :value, value_of: :param) }.to(raise_error(ArgumentError, /value_of: only with evaluate: :smart/))
+          end
+
           it 'passes multiple: true correctly' do
             allow(options).to(receive(:get_next_argument).with('files', mandatory: true, multiple: true, validation: String, accept_list: nil, default: nil, schema: nil, evaluate: :extended).and_return(%w[a b]))
             arg_spec = Argument.new(name: :files, type: String, multiple: true)

@@ -1664,12 +1664,17 @@ A [dot-path](#dot-path-notation) is a `String` where segments are separated by `
 
 For example, the path `a.b.0` means: key `a`, then key `b`, then the first element of an array.
 
-When a **value** is assigned to the path (**write** with `=`), it is automatically converted to the simplest matching type: `Boolean`, `Integer`, `Float`, or `String`.
+When a **value** is assigned to the path (**write** with `=`), it is converted to the type of the key:
+
+- For a key of an option with a schema (shown with `help`, e.g. `--smtp=help`), the type is the one of the schema: the value of a `String` key is kept as typed, e.g. `--smtp.password=0123`.
+- Otherwise, the value is converted to the simplest matching type: `Boolean`, `Integer`, `Float`, or `String`.
+  The digits of a secret are kept (e.g. a key whose name ends with `password`, `secret` or `token`): `0123` is not converted to the number `123`.
+
 Values `true` and `yes` are converted to `Boolean` `true`, and values `false` and `no` to `false`.
 For an option expecting a list of values that includes `yes` or `no` (e.g. `--out.table.pivot=no`), the `Boolean` is converted back to that value.
 
 > [!NOTE]
-> A value of `1` will be automatically converted to an `Integer`.
+> When the type of the key is not known, a value of `1` is converted to an `Integer`.
 > When a specific type is required for the value, the [Extended Value](#extended-value-syntax) syntax modifiers `@json:` or `@ruby:` can be used.
 > For example: `--opt.x=1` generates `{"x": 1}`.
 > To get a `String`: `--opt.x=@json:\"1\"` or `--opt.x=@ruby:%q{1}`.

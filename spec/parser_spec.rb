@@ -517,6 +517,9 @@ module Aspera
       end
 
       describe '.smart_convert' do
+        # Text of a secret that looks like a number
+        let(:digits) { "00#{SecureRandom.random_number(10**6)}" }
+
         it 'converts true, yes, false and no to Boolean' do
           expect(%w[true yes false no].map { |v| Parser.smart_convert(v) }).to(eq([true, true, false, false]))
         end
@@ -527,6 +530,50 @@ module Aspera
 
         it 'converts integers in base 10, also with leading zero' do
           expect(%w[010 08].map { |v| Parser.smart_convert(v) }).to(eq([10, 8]))
+        end
+
+        it 'converts only to the expected types, and keeps the text otherwise: the check of the schema reports it' do
+          given = %w[0012 yes 12E5 text]
+          expected = {
+            nil                => [12, true, 1_200_000.0, 'text'],
+            %w[string]         => given,
+            %w[integer]        => [12, 'yes', '12E5', 'text'],
+            %w[number]         => [12, 'yes', 1_200_000.0, 'text'],
+            %w[boolean]        => ['0012', true, '12E5', 'text'],
+            %w[string integer] => [12, 'yes', '12E5', 'text'],
+            %w[object]         => given
+          }
+          expect(expected.keys.to_h { |types| [types, given.map { |v| Parser.smart_convert(v, types: types) }] }).to(eq(expected))
+        end
+
+        it 'evaluates an extended value whatever the expected type' do
+          expect(Parser.smart_convert('@json:[1]', types: %w[string])).to(eq([1]))
+          expect(Parser.smart_convert('@val:0012', types: %w[integer])).to(eq('0012'))
+        end
+
+        it 'keeps the text of a number too large' do
+          expect(Parser.smart_convert('12345E99999')).to(eq('12345E99999'))
+          expect(Parser.smart_convert('-1E999', types: %w[number])).to(eq('-1E999'))
+        end
+
+        it 'uses the type of the key in the schema of the option' do
+          opts = build_parser(['--smtp.username=0012', "--smtp.password=#{digits}", '--smtp.server=no', '--smtp.port=0025', '--smtp.tls=yes'])
+          opts.declare(:smtp, schema: Aspera::Schema::Registry::SMTP_OPTIONS)
+          expect(opts.get_option(:smtp)).to(eq({'username' => '0012', 'password' => digits, 'server' => 'no', 'port' => 25, 'tls' => true}))
+        end
+
+        it 'keeps the digits of a secret whose type is not known, not of other keys' do
+          opts = build_parser(["--custom.password=#{digits}", '--custom.reset_password=yes', '--custom.count=0012', "a.client_secret=#{digits}", 'a.count=12'])
+          opts.declare(:custom, description: 'Object', allowed: Hash)
+          expect(opts.get_option(:custom)).to(eq({'password' => digits, 'reset_password' => true, 'count' => 12}))
+          expect(opts.args_as_extended('')).to(eq({'a' => {'client_secret' => digits, 'count' => 12}}))
+        end
+
+        it 'keeps the digits of a secret in the options stored in a preset' do
+          opts = build_parser(["--password=#{digits}", '--port=0012', '--smtp.username=0012'])
+          opts.declare(:smtp, schema: Aspera::Schema::Registry::SMTP_OPTIONS)
+          opts.parse_options!
+          expect(opts.unprocessed_options_with_value).to(include('password' => digits, 'port' => 12))
         end
 
         it 'converts a dotted option value' do

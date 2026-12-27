@@ -700,7 +700,9 @@ module Aspera
               when Symbol then ->(f, v) { send(lookup_cb, f, v, **current) }
               else ->(f, v) { instance_exec(f, v, **current, &lookup_cb) }
               end
-            value = check_argument_access(arg_spec, resolve_argument(arg_spec, &block))
+            name = ctx[arg_spec.value_of] if arg_spec.value_of
+            types = Parser.types_by_name(name.split(DotContainer::SEPARATOR).last.to_s) if name.is_a?(String)
+            value = check_argument_access(arg_spec, resolve_argument(arg_spec, types: types, &block))
             check_argument_credentials(arg_spec, value)
             ctx = ctx.merge(arg_spec.name => value)
           end
@@ -759,11 +761,12 @@ module Aspera
         # Only such arguments are read as a list with `--bulk=yes`: others (e.g. the id of a parent node) are single values.
         # For type: :identifier, an optional block provides the percent-selector lookup.
         # @param arg_spec [Argument]
+        # @param types    [Array<String>, nil] With `evaluate: :smart`: types expected, see `Parser.smart_convert`
         # @yieldparam field [String]  field name from a percent-selector (%field:value)
         # @yieldparam value [String]  value from a percent-selector
         # @yieldreturn [String]       resolved identifier
         # @return [Object] the resolved value, or Array when arg_spec.bulk is true
-        def resolve_argument(arg_spec, &block)
+        def resolve_argument(arg_spec, types: nil, &block)
           if arg_spec.bulk
             is_bulk = options.get_option(:bulk)
             if arg_spec.type.eql?(:identifier)
@@ -799,7 +802,8 @@ module Aspera
                   accept_list: arg_spec.allowed,
                   default:     arg_spec.interactive ? nil : arg_spec.default,
                   schema:      arg_spec.schema,
-                  evaluate:    arg_spec.evaluate
+                  evaluate:    arg_spec.evaluate,
+                  **{types: types}.compact
                 )
               end
             end

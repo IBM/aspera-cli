@@ -109,22 +109,34 @@ module Aspera
           nil
         end
 
-        # Using dotted hash notation, convert value to bool, int, float or extended value
+        # Convert a value given as text (dotted option, `key=value`) to Boolean, Integer or Float, else evaluate it as extended value.
         # `true` and `yes` are converted to `true`, `false` and `no` to `false`
+        # With `types`, only a conversion to one of these types is done. The text is kept otherwise, never an error here:
+        # the value is checked with the schema of the option.
         # @param value   [String]  The value to convert to appropriate type
+        # @param types   [Array<String>, nil] Types of the value in JSON schema (e.g. `string`, `integer`), `nil` if not known: any conversion
         # @param context [String]  Where the value comes from, for error messages
         # @param allowed [Class, Array, nil] Types accepted for an extended value
         # @return [Boolean, Integer, Float, String, Array, Hash] the converted value
-        def smart_convert(value, context: 'dotted expression', allowed: nil)
-          case value
-          when 'true', BoolValue::YES_SYM.to_s then true
-          when 'false', BoolValue::NO_SYM.to_s then false
-          else
-            Integer(value, 10, exception: false) ||
-              Float(value, exception: false) ||
-              ExtendedValue.instance.evaluate(value, context: context, allowed: allowed)
+        def smart_convert(value, types: nil, context: 'dotted expression', allowed: nil)
+          if types.nil? || types.include?('boolean')
+            case value
+            when 'true', BoolValue::YES_SYM.to_s then return true
+            when 'false', BoolValue::NO_SYM.to_s then return false
+            end
           end
+          number = Integer(value, 10, exception: false) if types.nil? || types.intersect?(%w[integer number])
+          number ||= Float(value, exception: false) if types.nil? || types.include?('number')
+          # Too large for a Float: `Infinity`, which has no JSON form
+          return number if number&.finite?
+          ExtendedValue.instance.evaluate(value, context: context, allowed: allowed)
         end
+
+        # Types to expect for a value known only by its name.
+        # The digits of a secret are kept (e.g. a password `0123`), but not the text `yes`: `reset_password=yes` is a Boolean.
+        # @param name [String, Symbol] Name of the value: last key of the path
+        # @return [Array<String>, nil] Types, see `smart_convert`, `nil` if any
+        def types_by_name(name) = Secret::Hider.instance.secret_name?(name) ? %w[string boolean] : nil
       end
 
       attr_accessor :ask_missing_mandatory, :ask_missing_optional
@@ -249,8 +261,9 @@ module Aspera
       # @param aliases     [Hash] map of aliases: key = alias, value = real value
       # @param default     [Object] default value
       # @param evaluate    [Symbol]  `:extended`: extended value, `:smart`: also `true`, `yes`, `false`, `no` and numbers, `:none`: as typed
+      # @param types       [Array<String>, nil] With `evaluate: :smart`: types expected, see `Parser.smart_convert`
       # @return [Object, Array, nil] one value, list or nil (if optional and no default)
-      def get_next_argument(descr, mandatory: true, multiple: false, accept_list: nil, validation: Option::Type::STRING, aliases: nil, default: nil, schema: nil, evaluate: :extended)
+      def get_next_argument(descr, mandatory: true, multiple: false, accept_list: nil, validation: Option::Type::STRING, aliases: nil, default: nil, schema: nil, evaluate: :extended, types: nil)
         ensure_parsed
         Aspera.assert_array_all(accept_list, Symbol) unless accept_list.nil?
         Aspera.assert_hash_all(aliases, Symbol, Symbol) unless aliases.nil?
@@ -259,7 +272,7 @@ module Aspera
         Aspera.assert_array_all(validation, Class) { 'validation' } unless validation.nil?
         descr = "#{descr}#{add_types_info(validation)}"
         result =
-          if !@command_line.pending_arguments.empty? then read_arguments(descr, multiple: multiple, validation: validation, accept_list: accept_list, aliases: aliases, evaluate: evaluate)
+          if !@command_line.pending_arguments.empty? then read_arguments(descr, multiple: multiple, validation: validation, accept_list: accept_list, aliases: aliases, evaluate: evaluate, types: types)
           elsif !default.nil? then default
           elsif mandatory then get_interactive(descr, multiple: multiple, accept_list: accept_list, aliases: aliases, schema: schema)
           end
@@ -503,7 +516,7 @@ module Aspera
           path = [tok.name, *tok.dot_path]
           declare_secrets(path.last, tok.value)
           Log.log.debug { "option #{path.join(DotContainer::SEPARATOR)}=#{Secret::Hider.instance.hidden_copy(tok.value)}" }
-          DotContainer.dotted_to_container(path, Parser.smart_convert(tok.value), result)
+          DotContainer.dotted_to_container(path, Parser.smart_convert(tok.value, types: option_value_types(declared_options[tok.name.to_sym], path)), result)
         end
         result
       end
@@ -590,7 +603,8 @@ module Aspera
           get_next_argument('args', multiple: end_marker).each do |argument|
             Aspera.assert(argument.include?(CommandLine::Option::VALUE_SEP), type: BadArgument) { "Argument collected by @: does not include #{CommandLine::Option::VALUE_SEP}: #{argument} (end marker: #{end_marker})" }
             path, value = argument.split(CommandLine::Option::VALUE_SEP, 2)
-            result = DotContainer.dotted_to_container(path.split(DotContainer::SEPARATOR), Parser.smart_convert(value), result)
+            path = path.split(DotContainer::SEPARATOR)
+            result = DotContainer.dotted_to_container(path, Parser.smart_convert(value, types: Parser.types_by_name(path.last)), result)
           end
         end
         result
@@ -679,12 +693,12 @@ module Aspera
 
       # Consume positional arguments, and evaluate them as told by `evaluate`
       # @return [Object, Array] one value, or list if `multiple`
-      def read_arguments(descr, multiple:, validation:, accept_list:, aliases:, evaluate:)
+      def read_arguments(descr, multiple:, validation:, accept_list:, aliases:, evaluate:, types:)
         values = @command_line.shift_arguments(multiple)
         context = "argument: #{descr}"
         case evaluate
         when :extended then values = values.map { |v| ExtendedValue.instance.evaluate(v, context: context, allowed: validation) }
-        when :smart then values = values.map { |v| Parser.smart_convert(v, context: context, allowed: validation) }
+        when :smart then values = values.map { |v| Parser.smart_convert(v, types: types, context: context, allowed: validation) }
         when :none then nil
         else Aspera.error_unexpected_value(evaluate)
         end
@@ -771,7 +785,7 @@ module Aspera
               # and the result is complete (e.g. `--opt.0=a --opt.1=b`): not merged again.
               # Only the key of the dot path is checked against the security level: the other keys are the current value, checked when set, or from a source not restricted (e.g. the environment).
               # The value is converted once: an extended value (e.g. `@secret:`) is not evaluated twice
-              converted = Parser.smart_convert(value)
+              converted = Parser.smart_convert(value, types: option_value_types(option, [tok.name, *tok.dot_path]))
               current = copy_containers(option.value(log: false))
               value = DotContainer.dotted_to_container(tok.dot_path, converted, current)
               option.assign_value(value, source: :cmdline, merge: false, given: DotContainer.dotted_to_container(tok.dot_path, converted))
@@ -779,6 +793,11 @@ module Aspera
           end
         end
       end
+
+      # @param option [Option::Value, nil] Option, `nil` if not declared
+      # @param path   [Array<String>]      Name of the option, and keys of the value in the option, if any
+      # @return [Array<String>, nil] Types of the value: from the schema of the option, else from its name, see `Parser.smart_convert`
+      def option_value_types(option, path) = option&.key_types(path.drop(1)) || Parser.types_by_name(path.last)
 
       # Copy nested `Hash` and `Array` containers, keep other values as-is (e.g. a `Proc` cannot be marshalled)
       # @param value [Object] value to copy

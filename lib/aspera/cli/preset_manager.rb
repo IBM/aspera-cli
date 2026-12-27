@@ -225,7 +225,10 @@ module Aspera
       def set_key(preset, param_name, param_value)
         Aspera.assert_type(param_name, String, Symbol) { 'parameter' }
         param_name = param_name.to_s
-        param_value = self.class.stringify_secrets(param_name.split(DotContainer::SEPARATOR).last, param_value)
+        key_name = param_name.split(DotContainer::SEPARATOR).last
+        param_value = self.class.stringify_secrets(key_name, param_value)
+        # Value for logs: hidden if the parameter is a secret
+        displayed = ->(value) { Secret::Hider.instance.hidden_copy({key_name => value})[key_name] }
         selected = @config_presets[preset]
         if selected.nil?
           Log.log.debug { "Unknown preset name: #{preset}, initializing" }
@@ -246,7 +249,7 @@ module Aspera
             # dot-path: build nested hash and deep-merge into existing preset
             nested = DotContainer.dotted_to_container(keys, param_value)
             self.class.deep_merge!(selected, nested)
-            Log.log.info("Updated: #{preset}: #{param_name} <- #{param_value}")
+            Log.log.info("Updated: #{preset}: #{param_name} <- #{displayed.call(param_value)}")
           end
         elsif param_value.nil?
           selected.delete(param_name)
@@ -254,13 +257,13 @@ module Aspera
         else
           if selected.key?(param_name)
             if selected[param_name].eql?(param_value)
-              Log.log.warn { "keeping same value for #{preset}: #{param_name}: #{param_value}" }
+              Log.log.warn { "keeping same value for #{preset}: #{param_name}: #{displayed.call(param_value)}" }
               return
             end
-            Log.log.warn { "overwriting value for #{param_name}: #{selected[param_name]}" }
+            Log.log.warn { "overwriting value for #{param_name}: #{displayed.call(selected[param_name])}" }
           end
           selected[param_name] = param_value
-          Log.log.info("Updated: #{preset}: #{param_name} <- #{param_value}")
+          Log.log.info("Updated: #{preset}: #{param_name} <- #{displayed.call(param_value)}")
         end
         nil
       end

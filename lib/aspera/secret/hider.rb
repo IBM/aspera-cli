@@ -167,6 +167,14 @@ module Aspera
         !false_positive?(name) && name.end_with?(*KEY_SECRETS)
       end
 
+      # A secret is a String, but it may have been read as a number (e.g. a password with only digits, in JSON or YAML): hidden under the name of a secret only,
+      # not under a name that contains it, e.g. `token_lifetime`
+      # @param keyword [String, Symbol] Key name
+      # @param value   [Object]         Associated value
+      # @return [Boolean] `true` if the value is not to be displayed
+      def hidden_value?(keyword, value) = value.is_a?(Numeric) ? secret_name?(keyword) : secret?(keyword, value)
+      private :hidden_value?
+
       # Hides secrets in a structure: by key name, and declared values, also in key names (e.g. a secret given as name of a parameter).
       # Containers are copied, not modified: the structure may be shared (e.g. configuration, transfer spec).
       # @param obj           [Object]  Hash, Array, Struct, String, or other value (returned as is)
@@ -177,9 +185,9 @@ module Aspera
       def hidden_copy(obj, short_in_text: false, serialized: false)
         copy = ->(item) { hidden_copy(item, short_in_text: short_in_text, serialized: serialized) }
         case obj
-        when Hash then obj.to_h { |k, v| [k.is_a?(String) ? copy.call(k) : k, secret?(k, v) ? hidden_marker : copy.call(v)] }
+        when Hash then obj.to_h { |k, v| [k.is_a?(String) ? copy.call(k) : k, hidden_value?(k, v) ? hidden_marker : copy.call(v)] }
         when Array then obj.map(&copy)
-        when Struct then obj.dup.tap { |s| s.each_pair { |k, v| s[k] = secret?(k, v) ? hidden_marker : copy.call(v) } }
+        when Struct then obj.dup.tap { |s| s.each_pair { |k, v| s[k] = hidden_value?(k, v) ? hidden_marker : copy.call(v) } }
         when String
           text = hide_values_in_string(obj, hidden_marker, short_in_text: short_in_text)
           serialized ? hide_serialized_secrets(text) : text

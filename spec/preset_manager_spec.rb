@@ -32,6 +32,19 @@ RSpec.describe(Aspera::Cli::PresetManager) do
       expect(Aspera::Secret::Hider.instance.contains_secret?({'note' => secret})).to(be(true))
     end
 
+    it 'does not log the value of a secret parameter' do
+      old, new = Array.new(2) { SecureRandom.alphanumeric(12) }
+      pm = manager("config: {version: '#{Aspera::Cli::VERSION}'}\n")
+      messages = []
+      %i[info warn].each { |level| allow(Aspera::Log.log).to(receive(level)) { |text = nil, &block| messages.push(text || block.call) } }
+      [old, old, new].each { |value| pm.set_key('p', 'node_password', value) }
+      pm.set_key('p', 'smtp.password', new)
+      pm.set_key('p', 'url', 'https://example.com')
+      expect(messages.length).to(eq(6))
+      expect(messages.join("\n")).to(include('Updated: p: url <- https://example.com').and(match(/keeping same value.*node_password/)).and(match(/overwriting value.*node_password/)))
+      expect(messages.join("\n")).not_to(match(/#{old}|#{new}/))
+    end
+
     it 'converts a number under a secret key to a String, so that it is hidden, without saving the file' do
       number = SecureRandom.random_number(10**8...10**9)
       pm = manager("config: {version: '#{Aspera::Cli::VERSION}'}\nnode: {port: 33001, password: #{number}, ts: {remote_password: #{number + 1}}}\n") # HashiCorpIgnore

@@ -129,7 +129,7 @@ module Aspera
           command :set, description: 'Merge into presets: <Hash> of presets, <name> <Hash>, or <name> <param> <value> (@none: removes)', security: :low,
             arguments: [{name: :name, type: [String, Hash], complete: :preset},
                         {name: :param_name, type: [String, Hash], mandatory: false, omit_absent: true, complete: :preset_parameter},
-                        {name: :param_value, type: nil, mandatory: false, omit_absent: true, evaluate: :smart}]
+                        {name: :param_value, type: nil, mandatory: false, omit_absent: true, evaluate: :smart, value_of: :param_name}]
           command :initialize, description: "Initialize a preset with a value (#{Deprecation.new(last: DEPRECATED_LAST, message: 'use delete, then set <name> <Hash>')})", security: :low,
             arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :preset, type: Hash}]
           command :update,     description: "Update a preset with option values (#{Deprecation.new(last: DEPRECATED_LAST, message: 'use set <name> <Hash>')})", security: :low,

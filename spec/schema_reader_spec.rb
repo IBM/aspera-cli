@@ -297,6 +297,39 @@ RSpec.describe(Aspera::Schema::Reader) do
     end
   end
 
+  describe '#key_types' do
+    let(:reader) do
+      described_class.new({
+        'components' => {
+          'schemas' => {
+            'Node'   => {'properties' => {'password' => {'type' => 'string'}, 'speed' => {'type' => 'integer'}, 'node' => {'$ref' => '#/components/schemas/Node'}}},
+                    'Direct' => {'allOf' => [{'properties' => {'speed' => {'type' => %w[string null]}}}, {'properties' => {'speed' => {}}}]}
+          }
+        },
+        'properties' => {
+          'agent'  => {'type' => 'string'},
+          'any'    => {'description' => 'Any type'},
+          'list'   => {'type' => 'array', 'items' => {'type' => 'number'}},
+          'expiry' => {'oneOf' => [{'type' => 'integer'}, {'type' => 'boolean'}]},
+          'free'   => {'type' => 'object', 'properties' => {'a' => {'type' => 'integer'}}, 'additionalProperties' => {'type' => 'string'}}
+        },
+        'oneOf'      => [{'$ref' => '#/components/schemas/Node'}, {'$ref' => '#/components/schemas/Direct'}]
+      })
+    end
+
+    it 'gives the types of a key, in all the variants' do
+      expected = {
+        'agent' => %w[string], 'password' => %w[string], 'speed' => %w[integer string], 'expiry' => %w[integer boolean],
+        'node.node.password' => %w[string], 'list' => %w[array], 'list.0' => %w[number], 'free.a' => %w[integer], 'free.b' => %w[string]
+      }
+      expect(expected.keys.to_h { |path| [path, reader.key_types(path.split('.'))] }).to(eq(expected))
+    end
+
+    it 'is nil when the schema does not tell' do
+      expect(%w[any unknown agent.x list.x unknown.x].map { |path| reader.key_types(path.split('.')) }).to(all(be_nil))
+    end
+  end
+
   describe '.first_sentence' do
     it 'gives the first sentence of the first line, without final period' do
       expect(described_class.first_sentence("Output format.\nSecond line.")).to(eq('Output format'))
