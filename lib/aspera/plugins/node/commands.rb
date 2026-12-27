@@ -92,7 +92,7 @@ module Aspera
         option :asperabrowserurl, description: 'URL of Aspera Browser, web application to browse the node', default: 'https://laurent-martin.github.io/aspera-browser-react/'
         option :node_api,         description: 'Gen4: use of the Node API', schema: API_OPTIONS, on_set: Api.method(:api_options=)
         option :root_id,          description: 'Gen4: File id of top folder when using access key (override AK root id)'
-        option :dynamic_key,      description: 'Private key PEM to use for dynamic key auth', on_set: Api.method(:use_dynamic_key=)
+        option :dynamic_key,      description: 'Gen3: Private key (PEM) of the client for the SSH connection of upload and download, instead of the key shared by Aspera clients', on_set: Api.method(:use_dynamic_key=)
 
         # @param wizard  [Wizard] The wizard object
         # @param app_url [String] Tested URL

@@ -10322,6 +10322,22 @@ The number of items requested per API call is the parameter `per_page` of option
 Set to `nil` (`@none:`) to deactivate paging.
 Default: `1000` when `accept_v4` is `true`.
 
+#### SSH key of the client
+
+By default, a transfer over SSH with a token uses a private key shared by all Aspera clients.
+For `upload` and `download` (Gen3), option `dynamic_key` gives a private key of the client to use instead, in PEM format (RSA or ECDSA):
+
+```shell
+ssh-keygen -t ecdsa -b 521 -m PEM -N '' -f my_client_key
+ascli node upload my_file.bin --to-folder=/ --dynamic-key=@file:my_client_key
+```
+
+The public key is registered on the node for the time of the token, and the private key is not sent to the node.
+
+This requires HSTS 4.4.6 or later, configured as described in [Configuring SSH dynamic keys](https://www.ibm.com/docs/en/ahts/4.4.x?topic=iu-configuring-ssh-dynamic-keys).
+If the node does not register the key, the command fails before the transfer.
+The option has no effect on a transfer with Web Socket, which does not use an SSH key.
+
 ### Operation `find` on **gen4/access key**
 
 The command `find <FOLDER> [filter_expr]` is available for **gen4/access key**, under `access_keys do self`.

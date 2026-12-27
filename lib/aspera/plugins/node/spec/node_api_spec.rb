@@ -64,7 +64,30 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
     it 'adds the public key in OpenSSH format when a dynamic key is set' do
       expect(described_class.add_public_key({})).to(eq({}))
       described_class.use_dynamic_key = OpenSSL::PKey::RSA.new(2048).to_pem
-      expect(described_class.add_public_key({})['public_keys']).to(match(%r{\Assh-rsa [A-Za-z0-9+/=]+\z}))
+      expect(described_class.add_public_key({})).to(match('client_pubkey' => match(%r{\Assh-rsa [A-Za-z0-9+/=]+\z})))
+    end
+
+    it 'supports an elliptic curve key' do
+      described_class.use_dynamic_key = OpenSSL::PKey::EC.generate('secp521r1').to_pem
+      expect(described_class.add_public_key({})['client_pubkey']).to(match(%r{\Aecdsa-sha2-nistp521 [A-Za-z0-9+/=]+\z}))
+    end
+  end
+
+  describe '.add_private_key' do
+    let(:pem) { OpenSSL::PKey::RSA.new(2048).to_pem }
+
+    it 'does not change the transfer spec without dynamic key' do
+      expect(described_class.add_private_key({'token' => token})).to(eq('token' => token))
+    end
+
+    it 'replaces the public key registered by the node with the private key' do
+      described_class.use_dynamic_key = pem
+      expect(described_class.add_private_key({'token' => token, 'client_pubkey' => 'ssh-rsa AAAA'})).to(eq('token' => token, 'ssh_private_key' => pem))
+    end
+
+    it 'fails if the node did not register the public key' do
+      described_class.use_dynamic_key = pem
+      expect { described_class.add_private_key({'token' => token}) }.to(raise_error(Aspera::ParameterError, /did not register the public key.*enable_dynamic_ssh_key/))
     end
   end
 

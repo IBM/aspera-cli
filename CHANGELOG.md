@@ -185,6 +185,7 @@ Highlights:
 * `node`:
   * `access_keys do <ID> permission list`: when a page of the list cannot be read, the command fails with the error (the permissions already read were displayed with a warning and exit code 0).
   * `browse` (Gen3) with `recursive`: all items of a folder with several pages are listed (the items of the previous folders were counted, and the end of the list was missing).
+  * Option `dynamic_key`: `upload` and `download` failed with `failed to authenticate`, because the public key was sent in a field that the node ignores. If the node does not register the key (feature disabled, or HSTS before 4.4.6), an error tells it. Now described in the manual.
 * `orchestrator`:
   * An error of the API is reported also with HTTP code 200 (default of Orchestrator), it was shown as a result. The reason why a work order is not started or failed is given (`status_details`, was empty).
 * `preview`:

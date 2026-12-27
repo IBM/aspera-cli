@@ -103,6 +103,9 @@ module Aspera
         private_constant :NEXT_TOKEN_HEADER, :NEXT_TOKEN_LINK
         # / in cloud
         PATH_SEPARATOR = '/'
+        # Public key of the client: parameter of `upload_setup` and `download_setup`, returned in the transfer spec if the node registered it
+        CLIENT_PUBLIC_KEY = 'client_pubkey'
+        private_constant :CLIENT_PUBLIC_KEY
 
         # Register node special token decoder
         OAuth::Factory.instance.register_decoder(lambda { |token| Api.decode_bearer_token(token) })
@@ -148,8 +151,8 @@ module Aspera
             self.dynamic_key = OpenSSL::PKey.read(pem_content)
           end
 
-          # Adds fields `public_keys` in provided Hash, if dynamic key is set.
-          # @param parameters [Hash] Hash to add public key to
+          # Adds field `client_pubkey` in provided Hash, if dynamic key is set: the node registers the key for the SSH connection of the transfer.
+          # @param parameters [Hash] Transfer request of `upload_setup` or `download_setup`
           # @return [Hash] Hash with public key added
           def add_public_key(parameters)
             if @dynamic_key
@@ -157,7 +160,7 @@ module Aspera
               require 'net/ssh/buffer'
               ssh_key = Net::SSH::Buffer.from(:key, @dynamic_key)
               # Get pub key in OpenSSH public key format (authorized_keys)
-              parameters['public_keys'] = [
+              parameters[CLIENT_PUBLIC_KEY] = [
                 ssh_key.read_string,
                 Base64.strict_encode64(ssh_key.to_s)
               ].join(' ')
@@ -165,10 +168,19 @@ module Aspera
             return parameters
           end
 
-          # Adds fields `ssh_private_key` in provided Hash, if dynamic key is set.
-          # @param parameters [Hash] Hash to add private key to
+          # Adds field `ssh_private_key` in provided Hash, if dynamic key is set.
+          # @param parameters [Hash] Transfer spec returned by `upload_setup` or `download_setup` for the request of `add_public_key`
+          # @return [Hash] Transfer spec with private key added
+          # @raise [ParameterError] If the node did not register the public key: it ignores it without error
           def add_private_key(parameters)
-            parameters['ssh_private_key'] = @dynamic_key.to_pem if @dynamic_key
+            if @dynamic_key
+              # Not a parameter of the transfer agents
+              registered = parameters.delete(CLIENT_PUBLIC_KEY)
+              Aspera.assert(!registered.nil?, type: ParameterError) do
+                'dynamic_key: the node did not register the public key: it requires HSTS 4.4.6 or later, with enable_dynamic_ssh_key set to true in aspera.conf'
+              end
+              parameters['ssh_private_key'] = @dynamic_key.to_pem
+            end
             return parameters
           end
 
