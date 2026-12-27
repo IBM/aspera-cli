@@ -364,6 +364,24 @@ shares_sync_push:
     - push
     - $(PATH_SHARES_SYNC)
     - --to-folder=@extend:@preset:shares.share_folder@/synctst
+shares_sync_bidi:
+  depends_on:
+    - shares_sync_push
+  pre: |
+    (PATH_TMP_SYNCS / 'shares_sync_bidi').rmtree if (PATH_TMP_SYNCS / 'shares_sync_bidi').exist?
+    (PATH_TMP_SYNCS / 'shares_sync_bidi').mkpath
+    (PATH_TMP_SYNCS / 'shares_sync_bidi' / 'bidi.txt').write('bidi.txt')
+  post: |
+    found = (PATH_TMP_SYNCS / 'shares_sync_bidi').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[bidi.txt sample_file.txt])
+  args:
+    - shares
+    - files
+    - sync
+    - bidi
+    - $(PATH_TMP_SYNCS / 'shares_sync_bidi')
+    - --to-folder=@extend:@preset:shares.share_folder@/synctst
+    - '@json:{"reset":true}'
 # New Shares commands ------------------------------------------
 # health_check: native JSON endpoint
 shares_health_check:

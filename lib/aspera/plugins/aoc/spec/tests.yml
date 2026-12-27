@@ -407,6 +407,154 @@ aoc_sync_conf_pull_params_alt_status:
     - admin
     - status
     - $(PATH_TMP_SYNCS / 'aoc_sync_conf_pull_params_alt')
+aoc_dynamic_key_cleanup:
+  tags:
+    - cleanup
+    - no_doc
+  args:
+    - --preset=aoc_admin
+    - aoc
+    - admin
+    - node
+    - do
+    - "%name:@preset:awa.node_name"
+    - --secret=@preset:awa.ak_secret
+    - delete
+    - /tst_aoc_dynkey
+aoc_dynamic_key_folder:
+  depends_on:
+    - aoc_dynamic_key_cleanup
+  tags:
+    - no_doc
+  args:
+    - --preset=aoc_admin
+    - aoc
+    - admin
+    - node
+    - do
+    - "%name:@preset:awa.node_name"
+    - --secret=@preset:awa.ak_secret
+    - mkdir
+    - /tst_aoc_dynkey
+aoc_adm_nd_upload_dynamic_key:
+  depends_on:
+    - aoc_dynamic_key_folder
+  tags:
+    - no_doc
+  args:
+    - --preset=aoc_admin
+    - aoc
+    - admin
+    - node
+    - do
+    - "%name:@preset:awa.node_name"
+    - --secret=@preset:awa.ak_secret
+    - upload
+    - $(PATH_TST_ASC_LCL)
+    - --to-folder=/tst_aoc_dynkey
+    - --dynamic-key=auto
+aoc_adm_nd_sync_pull:
+  $comment: "Only the folder is synchronized, not the root of the storage"
+  depends_on:
+    - aoc_adm_nd_upload_dynamic_key
+  pre: |
+    (PATH_TMP_SYNCS / 'aoc_adm_nd_sync_pull').rmtree if (PATH_TMP_SYNCS / 'aoc_adm_nd_sync_pull').exist?
+    (PATH_TMP_SYNCS / 'aoc_adm_nd_sync_pull').mkpath
+  post: |
+    found = (PATH_TMP_SYNCS / 'aoc_adm_nd_sync_pull').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[data_file.bin])
+  args:
+    - --preset=aoc_admin
+    - aoc
+    - admin
+    - node
+    - do
+    - "%name:@preset:awa.node_name"
+    - --secret=@preset:awa.ak_secret
+    - sync
+    - pull
+    - /tst_aoc_dynkey
+    - --to-folder=$(PATH_TMP_SYNCS / 'aoc_adm_nd_sync_pull')
+    - '@json:{"reset":true}'
+aoc_dynamic_key_delete:
+  depends_on:
+    - aoc_adm_nd_sync_pull
+  tags:
+    - no_doc
+  args:
+    - --preset=aoc_admin
+    - aoc
+    - admin
+    - node
+    - do
+    - "%name:@preset:awa.node_name"
+    - --secret=@preset:awa.ak_secret
+    - delete
+    - /tst_aoc_dynkey
+aoc_files_dynamic_key_cleanup:
+  tags:
+    - cleanup
+    - no_doc
+  args:
+    - --preset=aoc_user
+    - aoc
+    - files
+    - delete
+    - /tst_dynkey
+aoc_files_dynamic_key_folder:
+  depends_on:
+    - aoc_files_dynamic_key_cleanup
+  tags:
+    - no_doc
+  args:
+    - --preset=aoc_user
+    - aoc
+    - files
+    - mkdir
+    - /tst_dynkey
+aoc_files_upload_dynamic_key:
+  depends_on:
+    - aoc_files_dynamic_key_folder
+  args:
+    - --preset=aoc_user
+    - aoc
+    - files
+    - upload
+    - $(PATH_TST_ASC_LCL)
+    - --to-folder=/tst_dynkey
+    - --dynamic-key=auto
+aoc_files_sync_pull_dynamic_key:
+  depends_on:
+    - aoc_files_upload_dynamic_key
+  tags:
+    - no_doc
+  pre: |
+    (PATH_TMP_SYNCS / 'aoc_files_sync_dynkey').rmtree if (PATH_TMP_SYNCS / 'aoc_files_sync_dynkey').exist?
+    (PATH_TMP_SYNCS / 'aoc_files_sync_dynkey').mkpath
+  post: |
+    found = (PATH_TMP_SYNCS / 'aoc_files_sync_dynkey').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[data_file.bin])
+  args:
+    - --preset=aoc_user
+    - aoc
+    - files
+    - sync
+    - pull
+    - /tst_dynkey
+    - --to-folder=$(PATH_TMP_SYNCS / 'aoc_files_sync_dynkey')
+    - '@json:{"reset":true}'
+    - --dynamic-key=auto
+aoc_files_dynamic_key_delete:
+  depends_on:
+    - aoc_files_sync_pull_dynamic_key
+  tags:
+    - no_doc
+  args:
+    - --preset=aoc_user
+    - aoc
+    - files
+    - delete
+    - /tst_dynkey
 aoc_file_browse_id:
   depends_on:
     - aoc_files_transfer

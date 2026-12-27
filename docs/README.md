@@ -9755,6 +9755,7 @@ admin node do %name:my_node_name --secret=<AK_SECRET> delete /folder1
 admin node do %name:my_node_name --secret=<AK_SECRET> delete /folder_sub
 admin node do %name:my_node_name --secret=<AK_SECRET> mkdir /folder1
 admin node do %name:my_node_name --secret=<AK_SECRET> mkdir /folder_sub
+admin node do %name:my_node_name --secret=<AK_SECRET> sync pull /tst_aoc_dynkey --to-folder=/data/local_sync @json:'{"reset":true}'
 admin node do %name:my_node_name --secret=<AK_SECRET> v3 access_key create @json:'{"id":"test-sub-1","storage":{"path":"/folder_sub"}}'
 admin node do %name:my_node_name --secret=<AK_SECRET> v3 access_key delete test-sub-1
 admin node do %name:my_node_name --secret=<AK_SECRET> v3 events
@@ -9838,6 +9839,7 @@ files transfer push /test-src --to-folder=/test-dst test_file.bin
 files upload --to-folder=/ test_file.bin --url=<PUBLIC_LINK_FOLDER_NO_PASS>
 files upload --to-folder=/test-src test_file.bin
 files upload --to-folder=/test-src test_file.bin test_file.bin
+files upload test_file.bin --to-folder=/tst_dynkey --dynamic-key=auto
 files v3 info
 gateway @: url=https://localhost:12347/aspera/faspex
 organization
@@ -10021,6 +10023,7 @@ access_key create --cloud=softlayer --region=my_region @json:'{"id":"ak2ibmcloud
 access_key delete ak2ibmcloud
 access_key entitlement ak2ibmcloud
 access_key list --fields=name,id
+access_key node ak2ibmcloud --secret=<SECRET> sync pull /tst_ats_sync --to-folder=/data/local_sync @json:'{"reset":true}'
 access_key node ak2ibmcloud browse / --secret=<SECRET>
 access_key show ak2ibmcloud
 api_key create
@@ -10766,7 +10769,11 @@ access_key do my_ak_name mklink /mklink.txt --query=@json:'{"target":"/mkfile.tx
 access_key do my_ak_name node_info / --secret=<AK_SECRET>
 access_key do my_ak_name rename /tst_nd_ak test_nd_ak2 --secret=<AK_SECRET>
 access_key do my_ak_name show %id:1 --secret=<AK_SECRET>
+access_key do my_ak_name sync bidi /data/local_sync --to-folder=/tst_nd_sync @json:'{"reset":true}' --dynamic-key=auto --secret=<AK_SECRET>
+access_key do my_ak_name sync pull /tst_nd_sync --to-folder=/data/local_sync @json:'{"reset":true}' --secret=<AK_SECRET>
+access_key do my_ak_name sync push /data/local_sync --to-folder=/tst_nd_sync @json:'{"reset":true}' --secret=<AK_SECRET>
 access_key do my_ak_name upload 'faux:///test_nd_ak3?100k' --node-api.standard_ports=false --secret=<AK_SECRET>
+access_key do my_ak_name upload test_file.bin --to-folder=/tst_nd_sync --dynamic-key=auto --secret=<AK_SECRET>
 access_key do self permission %id:<ID> create @json:'{"access_type":"user","access_id":"666"}'
 access_key do self permission / delete 1
 access_key do self permission / modify 1 @: 'access_levels=@list: read list'
@@ -10774,7 +10781,6 @@ access_key do self permission / show 1
 access_key list
 access_key set_bearer_key self @file:<PRIVATE_KEY_FILE>
 access_key show %id:self
-access_keys do self sync pull /aspera-test-dir-tiny --to-folder=/data/local_sync
 api_details
 async bandwidth %name:my_sync_session_name
 async counters %name:my_sync_session_name
@@ -10792,6 +10798,7 @@ central file modify --validator=1 @: files=@list:.
 central session list
 delete @list:,my_upload_folder/a_folder,my_upload_folder/tdlink,my_upload_folder/a_file
 delete my_upload_folder/test_file.bin
+download /tst_nd_sync/test_file.bin --to-folder=/data/local_sync --dynamic-key=@file:my_client_key.pem --username=my_ak_name --password=<AK_SECRET>
 download my_upload_folder/test_file.bin --to-folder=.
 emulator @json:'{"url":"http://localhost:12348","username":"sim","password":"<PASSWORD>","password_min_bits":0,"docroot":"/data"}'
 health
@@ -10821,6 +10828,7 @@ ssync stop %name:my_node_sync
 ssync summary %name:my_node_sync
 stream list
 sync admin status /data/local_sync
+sync bidi /data/local_sync --to-folder=/tst_nd_sync @json:'{"reset":true}' --dynamic-key=auto --username=my_ak_name --password=<AK_SECRET>
 sync pull /aspera-test-dir-tiny --to-folder=/data/local_sync @: reset=true
 sync pull /aspera-test-dir-tiny --to-folder=/data/local_sync @json:'{"name":"my_sync_session_name","reset":true}'
 transfer bandwidth_average
@@ -10835,6 +10843,7 @@ upload 'faux:///testfile1?1m' --to-folder=my_local_path
 upload --to-folder=my_upload_folder --sources=@ts --ts=@json:'{"paths":[{"source":"/aspera-test-dir-small/10MB.2"}],"precalculate_job_size":true}' --transfer.agent=node --transfer.url=https://node.example.com/path --transfer.username=my_username --transfer.password=<PASSWORD>
 upload --username=my_ak_name --password=<AK_SECRET> test_file.bin
 upload my_mxf my_docx --ts=@json:'{"target_rate_kbps":1000000,"resume_policy":"none"}'
+upload test_file.bin --to-folder=/tst_nd_sync --dynamic-key=auto --username=my_ak_name --password=<AK_SECRET>
 watch_folder list
 ```
 
@@ -12001,6 +12010,7 @@ files delete my_share_folder/test_file.bin
 files download --to-folder=. my_share_folder/test_file.bin
 files download --to-folder=. my_share_folder/test_file.bin my_share_folder/test_file.bin --transfer.agent=httpgw --transfer.url=https://tst.example.com/path
 files mkdir my_share_folder/new_folder
+files sync bidi /data/local_sync --to-folder=my_share_folder/synctst @json:'{"reset":true}'
 files sync push /data/local_sync --to-folder=my_share_folder/synctst
 files sync push /data/local_sync --to-folder=my_share_folder/synctst @: reset=true
 files upload 'faux:///test-file?1m' --to-folder=my_share_folder --transfer.agent=httpgw --transfer.url=https://tst.example.com/path --transfer.synchronous=true --transfer.api_version=v1 --transfer.upload_chunk_size=100000

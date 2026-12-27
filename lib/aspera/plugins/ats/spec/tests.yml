@@ -90,6 +90,86 @@ ats_ak_browse_ibm:
     - browse
     - /
     - --secret=@preset:misc.secret_here
+ats_ak_sync_cleanup:
+  tags:
+    - cleanup
+    - no_doc
+  args:
+    - ats
+    - access_key
+    - node
+    - ak2ibmcloud
+    - --secret=@preset:misc.secret_here
+    - delete
+    - /tst_ats_sync
+ats_ak_sync_folder:
+  depends_on:
+    - ats_ak_browse_ibm
+    - ats_ak_sync_cleanup
+  tags:
+    - no_doc
+  args:
+    - ats
+    - access_key
+    - node
+    - ak2ibmcloud
+    - --secret=@preset:misc.secret_here
+    - mkdir
+    - /tst_ats_sync
+ats_ak_sync_push:
+  depends_on:
+    - ats_ak_sync_folder
+  tags:
+    - no_doc
+  pre: |
+    (PATH_TMP_SYNCS / 'ats_ak_sync_push').rmtree if (PATH_TMP_SYNCS / 'ats_ak_sync_push').exist?
+    (PATH_TMP_SYNCS / 'ats_ak_sync_push').mkpath
+    (PATH_TMP_SYNCS / 'ats_ak_sync_push' / 'pushed.txt').write('pushed.txt')
+  args:
+    - ats
+    - access_key
+    - node
+    - ak2ibmcloud
+    - --secret=@preset:misc.secret_here
+    - sync
+    - push
+    - $(PATH_TMP_SYNCS / 'ats_ak_sync_push')
+    - --to-folder=/tst_ats_sync
+    - '@json:{"reset":true}'
+ats_ak_sync_pull:
+  $comment: "Only the folder is synchronized, not the root of the storage"
+  depends_on:
+    - ats_ak_sync_push
+  pre: |
+    (PATH_TMP_SYNCS / 'ats_ak_sync_pull').rmtree if (PATH_TMP_SYNCS / 'ats_ak_sync_pull').exist?
+    (PATH_TMP_SYNCS / 'ats_ak_sync_pull').mkpath
+  post: |
+    found = (PATH_TMP_SYNCS / 'ats_ak_sync_pull').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[pushed.txt])
+  args:
+    - ats
+    - access_key
+    - node
+    - ak2ibmcloud
+    - --secret=@preset:misc.secret_here
+    - sync
+    - pull
+    - /tst_ats_sync
+    - --to-folder=$(PATH_TMP_SYNCS / 'ats_ak_sync_pull')
+    - '@json:{"reset":true}'
+ats_ak_sync_delete:
+  depends_on:
+    - ats_ak_sync_pull
+  tags:
+    - no_doc
+  args:
+    - ats
+    - access_key
+    - node
+    - ak2ibmcloud
+    - --secret=@preset:misc.secret_here
+    - delete
+    - /tst_ats_sync
 ats_ak_cluster_ibm:
   args:
     - ats

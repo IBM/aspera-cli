@@ -945,21 +945,6 @@ nd_sync_pull_json:
     - /aspera-test-dir-tiny
     - --to-folder=$(PATH_TMP_SYNCS / 'nd_sync_pull_json')
     - '@json:{"name":"my_sync_session_name","reset":true}'
-nd_sync_gen4_pull:
-  pre: |
-    (PATH_TMP_SYNCS / 'nd_sync_gen4_pull').rmtree
-    (PATH_TMP_SYNCS / 'nd_sync_gen4_pull').mkdir
-  post: |
-    raise 'the root of the storage was synchronized, not the folder' if (PATH_TMP_SYNCS / 'nd_sync_gen4_pull' / 'aspera-test-dir-tiny').exist?
-  args:
-    - node
-    - access_keys
-    - do
-    - self
-    - sync
-    - pull
-    - /aspera-test-dir-tiny
-    - --to-folder=$(PATH_TMP_SYNCS / 'nd_sync_gen4_pull')
 nd_sync_status:
   depends_on:
     - nd_sync_pull_json
@@ -969,6 +954,230 @@ nd_sync_status:
     - admin
     - status
     - $(PATH_TMP_SYNCS / 'nd_sync_pull_json')
+nd_ak_sync_cleanup:
+  tags:
+    - cleanup
+    - no_doc
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - delete
+    - /tst_nd_sync
+    - --secret=@preset:awa.ak_secret
+nd_ak_sync_folder:
+  depends_on:
+    - nd_ak_sync_cleanup
+  tags:
+    - no_doc
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - mkdir
+    - /tst_nd_sync
+    - --secret=@preset:awa.ak_secret
+nd_ak_sync_push:
+  depends_on:
+    - nd_ak_sync_folder
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_ak_sync_push').rmtree if (PATH_TMP_SYNCS / 'nd_ak_sync_push').exist?
+    (PATH_TMP_SYNCS / 'nd_ak_sync_push').mkpath
+    (PATH_TMP_SYNCS / 'nd_ak_sync_push' / 'pushed.txt').write('pushed.txt')
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - sync
+    - push
+    - $(PATH_TMP_SYNCS / 'nd_ak_sync_push')
+    - --to-folder=/tst_nd_sync
+    - '@json:{"reset":true}'
+    - --secret=@preset:awa.ak_secret
+nd_ak_sync_pull:
+  $comment: "Only the folder is synchronized, not the root of the storage"
+  depends_on:
+    - nd_ak_sync_push
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_ak_sync_pull').rmtree if (PATH_TMP_SYNCS / 'nd_ak_sync_pull').exist?
+    (PATH_TMP_SYNCS / 'nd_ak_sync_pull').mkpath
+  post: |
+    found = (PATH_TMP_SYNCS / 'nd_ak_sync_pull').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[pushed.txt])
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - sync
+    - pull
+    - /tst_nd_sync
+    - --to-folder=$(PATH_TMP_SYNCS / 'nd_ak_sync_pull')
+    - '@json:{"reset":true}'
+    - --secret=@preset:awa.ak_secret
+nd_ak_sync_bidi_dynamic_key:
+  depends_on:
+    - nd_ak_sync_pull
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_ak_sync_bidi').rmtree if (PATH_TMP_SYNCS / 'nd_ak_sync_bidi').exist?
+    (PATH_TMP_SYNCS / 'nd_ak_sync_bidi').mkpath
+    (PATH_TMP_SYNCS / 'nd_ak_sync_bidi' / 'gen4.txt').write('gen4.txt')
+  post: |
+    found = (PATH_TMP_SYNCS / 'nd_ak_sync_bidi').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[gen4.txt pushed.txt])
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - sync
+    - bidi
+    - $(PATH_TMP_SYNCS / 'nd_ak_sync_bidi')
+    - --to-folder=/tst_nd_sync
+    - '@json:{"reset":true}'
+    - --dynamic-key=auto
+    - --secret=@preset:awa.ak_secret
+nd_sync_bidi_dynamic_key:
+  depends_on:
+    - nd_ak_sync_bidi_dynamic_key
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_sync_bidi').rmtree if (PATH_TMP_SYNCS / 'nd_sync_bidi').exist?
+    (PATH_TMP_SYNCS / 'nd_sync_bidi').mkpath
+    (PATH_TMP_SYNCS / 'nd_sync_bidi' / 'gen3.txt').write('gen3.txt')
+  post: |
+    found = (PATH_TMP_SYNCS / 'nd_sync_bidi').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[gen3.txt gen4.txt pushed.txt])
+  args:
+    - node
+    - sync
+    - bidi
+    - $(PATH_TMP_SYNCS / 'nd_sync_bidi')
+    - --to-folder=/tst_nd_sync
+    - '@json:{"reset":true}'
+    - --dynamic-key=auto
+    - --username=@preset:awa.ak_name
+    - --password=@preset:awa.ak_secret
+nd_ak_sync_not_folder:
+  depends_on:
+    - nd_sync_bidi_dynamic_key
+  tags:
+    - must_fail
+    - no_doc
+  expect: the remote entry is not a folder
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - sync
+    - pull
+    - /tst_nd_sync/pushed.txt
+    - --to-folder=$(PATH_TMP_SYNCS / 'nd_ak_sync_pull')
+    - --secret=@preset:awa.ak_secret
+nd_ak_upload_dynamic_key:
+  depends_on:
+    - nd_ak_sync_not_folder
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - upload
+    - $(PATH_TST_ASC_LCL)
+    - --to-folder=/tst_nd_sync
+    - --dynamic-key=auto
+    - --secret=@preset:awa.ak_secret
+nd_ak_download_dynamic_key:
+  depends_on:
+    - nd_ak_upload_dynamic_key
+  tags:
+    - no_doc
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_ak_download_dynamic_key').rmtree if (PATH_TMP_SYNCS / 'nd_ak_download_dynamic_key').exist?
+    (PATH_TMP_SYNCS / 'nd_ak_download_dynamic_key').mkpath
+  post: |
+    found = (PATH_TMP_SYNCS / 'nd_ak_download_dynamic_key').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[data_file.bin])
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - download
+    - /tst_nd_sync/$(FILENAME_ASCII)
+    - --to-folder=$(PATH_TMP_SYNCS / 'nd_ak_download_dynamic_key')
+    - --dynamic-key=auto
+    - --secret=@preset:awa.ak_secret
+nd_upload_dynamic_key:
+  depends_on:
+    - nd_ak_download_dynamic_key
+  args:
+    - node
+    - upload
+    - $(PATH_TST_ASC_LCL)
+    - --to-folder=/tst_nd_sync
+    - --dynamic-key=auto
+    - --username=@preset:awa.ak_name
+    - --password=@preset:awa.ak_secret
+nd_download_dynamic_key_file:
+  depends_on:
+    - nd_upload_dynamic_key
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_download_dynamic_key_file').rmtree if (PATH_TMP_SYNCS / 'nd_download_dynamic_key_file').exist?
+    (PATH_TMP_SYNCS / 'nd_download_dynamic_key_file').mkpath
+    (TMP / 'my_client_key.pem').write(OpenSSL::PKey::RSA.new(3072).to_pem, perm: 0o600)
+  post: |
+    (TMP / 'my_client_key.pem').delete
+    found = (PATH_TMP_SYNCS / 'nd_download_dynamic_key_file').children.map { |i| i.basename.to_s }.reject { |i| i.start_with?('.') }.sort
+    raise "not the content of the folder: #{found}" unless found.eql?(%w[data_file.bin])
+  args:
+    - node
+    - download
+    - /tst_nd_sync/$(FILENAME_ASCII)
+    - --to-folder=$(PATH_TMP_SYNCS / 'nd_download_dynamic_key_file')
+    - --dynamic-key=@file:$(TMP / 'my_client_key.pem')
+    - --username=@preset:awa.ak_name
+    - --password=@preset:awa.ak_secret
+nd_ak_sync_delete:
+  depends_on:
+    - nd_download_dynamic_key_file
+  tags:
+    - no_doc
+  args:
+    - --preset=node_ak_adm
+    - node
+    - access_key
+    - do
+    - "@preset:awa.ak_name"
+    - delete
+    - /tst_nd_sync
+    - --secret=@preset:awa.ak_secret
+nd_dynamic_key_not_enabled:
+  $comment: "The local node does not have enable_dynamic_ssh_key"
+  tags:
+    - must_fail
+    - no_doc
+  pre: system('ensure_local_node')
+  expect: the node did not register the public key
+  args:
+    - -N
+    - --preset=preview_ak
+    - node
+    - upload
+    - $(PATH_TST_ASC_LCL)
+    - --to-folder=/
+    - --dynamic-key=auto
 nd_async_show_invalid_id:
   $comment: Fails because only search by name is supported
   tags:
