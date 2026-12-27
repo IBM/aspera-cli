@@ -185,6 +185,8 @@ Highlights:
 * `httpgw` (agent):
   * The name of the package used as name of the zip file must be a plain file name.
 * `node`:
+  * `access_keys do <ACCESS_KEY> sync` with the secret of the access key (and `ats`, `aoc admin node do` with a secret): the folder was ignored, and **the root of the storage was synchronized** (`push`, `pull` and `bidi`). It uses the path of the folder now, with a token limited to it. Not changed with a bearer token.
+  * `sync bidi` (**gen3**): refused by the server (`async failed`): the token was requested for the local path instead of the remote folder.
   * `access_keys do <ID> permission list`: when a page of the list cannot be read, the command fails with the error (the permissions already read were displayed with a warning and exit code 0).
   * `browse` (Gen3) with `recursive`: all items of a folder with several pages are listed (the items of the previous folders were counted, and the end of the list was missing).
   * Option `dynamic_key`: `upload` and `download` failed with `failed to authenticate`, because the public key was sent in a field that the node ignores. If the node does not register the key (feature disabled, or HSTS before 4.4.6), an error tells it. Now described in the manual.

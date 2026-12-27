@@ -206,6 +206,9 @@ The `node` plugin provides three commands for file synchronization:
 
 For details on the `sync` action, see [IBM Aspera Sync](#ibm-aspera-sync).
 
+`access_keys do <ACCESS_KEY> sync` (**gen4**) with the secret of the access key: the folder is given to the server by its path, with a token limited to this folder, as the server ignores a file ID in this case.
+The remote entry must be a folder.
+
 For the `async` subcommands `show` and `delete`, you can use the special identifier `ALL`.
 
 ### FASP Stream

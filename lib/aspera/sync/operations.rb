@@ -42,8 +42,11 @@ module Aspera
         # @param sync_info      [Hash]   Sync parameters, in `conf` or `args` format.
         # @param remote_dir_key [String] Key to update in above hash
         # @param transfer_spec  [Hash]   Transfer spec
-        def update_remote_dir(sync_info, remote_dir_key, transfer_spec)
-          if transfer_spec.dig(*%w[tags aspera node file_id])
+        # @param remote_dir     [String, nil] Actual remote folder, if known
+        def update_remote_dir(sync_info, remote_dir_key, transfer_spec, remote_dir = nil)
+          if remote_dir
+            sync_info[remote_dir_key] = remote_dir
+          elsif transfer_spec.dig(*%w[tags aspera node file_id])
             # in AoC, use gen4
             sync_info[remote_dir_key] = '/'
           elsif transfer_spec['cookie']&.start_with?('aspera.shares2')
@@ -99,7 +102,7 @@ module Aspera
         # @yieldparam direction [Symbol] Sync direction (one of DIRECTIONS: :push, :pull, :bidi)
         # @yieldparam local_dir [String] Local directory path
         # @yieldparam remote_dir [String] Remote directory path
-        # @yieldreturn [Hash] Transfer spec to use for authentication
+        # @yieldreturn [Hash, Array(Hash, String)] Transfer spec to use for authentication, and optionally the actual remote folder
         def start(sync_info, opt_ts = nil, agent_options: {})
           Log.dump(:sync_params_initial, sync_info)
           Aspera.assert_type(sync_info, Hash)
@@ -114,12 +117,12 @@ module Aspera
             normalize_target_rate(sync_info['transport'])
             # get transfer spec if possible, and feed back to new structure
             if block_given?
-              transfer_spec = yield(direction_sym(sync_info), sync_info['local']['path'], remote['path'])
+              transfer_spec, remote_dir = yield(direction_sym(sync_info), sync_info['local']['path'], remote['path'])
               Log.dump(:auth_ts, transfer_spec)
               transfer_spec.deep_merge!(opt_ts) unless opt_ts.nil?
               Transfer::Spec.resolve_target_rate(transfer_spec)
               tspec_to_sync_info(transfer_spec, sync_info, CONF_SCHEMA)
-              update_remote_dir(remote, 'path', transfer_spec)
+              update_remote_dir(remote, 'path', transfer_spec, remote_dir)
             end
             remote['connect_mode'] ||= transfer_spec['wss_enabled'] ? 'ws' : 'ssh'
             # Private key of the client, for the SSH connection of a transfer authorized by a token
@@ -156,7 +159,7 @@ module Aspera
               sync_info['sessions'].each do |session|
                 Aspera.assert_type(session['local_dir'], String, type: ParameterError) { 'local_dir' }
                 Aspera.assert_type(session['remote_dir'], String, type: ParameterError) { 'remote_dir' }
-                transfer_spec = yield(direction_sym(session), session['local_dir'], session['remote_dir'])
+                transfer_spec, remote_dir = yield(direction_sym(session), session['local_dir'], session['remote_dir'])
                 Log.dump(:auth_ts, transfer_spec)
                 transfer_spec.deep_merge!(opt_ts) unless opt_ts.nil?
                 Transfer::Spec.resolve_target_rate(transfer_spec)
@@ -169,7 +172,7 @@ module Aspera
                     session['private_key_paths'] = Ascp::Installation.instance.aspera_token_ssh_key_paths(:rsa)
                   end
                 end
-                update_remote_dir(session, 'remote_dir', transfer_spec)
+                update_remote_dir(session, 'remote_dir', transfer_spec, remote_dir)
               end
             end
             if sync_info.key?('instance')

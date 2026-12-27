@@ -138,6 +138,54 @@ module Aspera
           end
         end
 
+        describe 'access_keys do sync' do
+          let(:entry) { {'type' => 'folder', 'name' => 'sub', 'path' => '/top/sub'} }
+          let(:token) { "Basic #{['<ACCESS_KEY>:<SECRET>'].pack('m0')}" }
+          let(:gen4_spec) { {'token' => token, 'remote_host' => 'node.example.com', 'tags' => {'aspera' => {'node' => {'access_key' => 'ak', 'file_id' => '12'}, 'app' => 'files'}}} }
+
+          before do
+            allow(api).to(receive(:resolve_api_fid).with('5', '/sub').and_return(Aspera::Plugins::Node::NodeFileId.new(api, '12')))
+            allow(api).to(receive(:transfer_spec_gen4).and_return(gen4_spec))
+            allow(api).to(receive(:read).with('files/12').and_return(entry))
+            allow(api).to(receive(:add_tspec_info) { |spec| spec })
+            allow(api).to(receive(:create).with('files/sync_setup', anything).and_return({'transfer_specs' => [{'transfer_spec' => {'token' => '<FOLDER_TOKEN>'}}]}))
+          end
+
+          # @return [Hash, Array] What the block of the command gives to `Sync::Operations.start`
+          def authorize(direction)
+            context = Context.new
+            context.man_header = false
+            context.options = Parser.new('test', [])
+            described_class.new(context: context, api: api).send(:sync_gen4_block, '5').call(direction, '/local', '/sub')
+          end
+
+          {push: %w[sync_upload /local /top/sub], pull: %w[sync_download /top/sub /local], bidi: %w[sync /top/sub /local]}.each do |direction, (type, source, destination)|
+            it "#{direction}: uses the path of the folder, and a token limited to it, with the secret of the access key" do
+              spec, remote_dir = authorize(direction)
+              expect(remote_dir).to(eq('/top/sub'))
+              expect(spec['token']).to(eq('<FOLDER_TOKEN>'))
+              expect(spec['remote_host']).to(eq('node.example.com'))
+              expect(spec['tags']).to(eq('aspera' => {'node' => {'access_key' => 'ak'}, 'app' => 'files'}))
+              expect(api).to(have_received(:create).with('files/sync_setup', {transfer_requests: [{transfer_request: {type: type.to_sym, paths: [{source: source, destination: destination}]}}]}))
+            end
+          end
+
+          it 'keeps the file ID with a bearer token' do
+            gen4_spec['token'] = 'Bearer <TOKEN>'
+            expect(authorize(:push)).to(eq(gen4_spec))
+            expect(gen4_spec.dig('tags', 'aspera', 'node', 'file_id')).to(eq('12'))
+            expect(api).not_to(have_received(:create))
+          end
+
+          it 'refuses an entry that is not a folder, or a folder without path' do
+            entry['type'] = 'link'
+            expect { authorize(:push) }.to(raise_error(BadArgument, /not a folder: sub \(link\)/))
+            entry.merge!('type' => 'folder', 'path' => nil)
+            expect { authorize(:push) }.to(raise_error(Aspera::Cli::Error, /does not give the path/))
+            expect(api).not_to(have_received(:create))
+          end
+        end
+
         describe 'telemetry' do
           let(:otel) { instance_double(Rest::Client, create: nil) }
 

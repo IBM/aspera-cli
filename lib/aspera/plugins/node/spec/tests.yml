@@ -945,6 +945,21 @@ nd_sync_pull_json:
     - /aspera-test-dir-tiny
     - --to-folder=$(PATH_TMP_SYNCS / 'nd_sync_pull_json')
     - '@json:{"name":"my_sync_session_name","reset":true}'
+nd_sync_gen4_pull:
+  pre: |
+    (PATH_TMP_SYNCS / 'nd_sync_gen4_pull').rmtree
+    (PATH_TMP_SYNCS / 'nd_sync_gen4_pull').mkdir
+  post: |
+    raise 'the root of the storage was synchronized, not the folder' if (PATH_TMP_SYNCS / 'nd_sync_gen4_pull' / 'aspera-test-dir-tiny').exist?
+  args:
+    - node
+    - access_keys
+    - do
+    - self
+    - sync
+    - pull
+    - /aspera-test-dir-tiny
+    - --to-folder=$(PATH_TMP_SYNCS / 'nd_sync_gen4_pull')
 nd_sync_status:
   depends_on:
     - nd_sync_pull_json

@@ -244,7 +244,7 @@ module Aspera
           transfer.assert_no_dry_run
           sync_info = async_info_from_args(path: path, sync_info: sync_info, direction: direction)
           Sync::Operations.start(sync_info, transfer.user_transfer_spec, agent_options: transfer.sync_agent_options) do |*args|
-            yield(*args).tap { |transfer_spec| transfer.check_sync_credentials(transfer_spec, sync_info) }
+            yield(*args).tap { |transfer_spec, _remote_dir| transfer.check_sync_credentials(transfer_spec, sync_info) }
           end
           Cli::Result::Success.new
         end

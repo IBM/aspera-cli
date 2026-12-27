@@ -272,10 +272,11 @@ module Aspera
             }]
           }
           when :bidi then {
+            # The node authorizes the source, for this type
             type:  :sync,
             paths: [{
-              source:      local_path,
-              destination: remote_path
+              source:      remote_path,
+              destination: local_path
             }]
           }
           else Aspera.error_unexpected_value(sync_direction)
@@ -652,16 +653,25 @@ module Aspera
           cli_result_from_paths_response(resp, 'entry moved')
         end
 
+        # Transfer spec authorized by the node for a sync of the given folders (token limited to the remote folder)
+        # @param node_api    [Api]    Node
+        # @param direction   [Symbol] One of push pull bidi
+        # @param local_path  [String] Local folder
+        # @param remote_path [String] Remote folder
+        # @return [Hash] Transfer spec
+        def sync_setup(node_api, direction, local_path, remote_path)
+          request_transfer_spec = sync_spec_request(direction, local_path, remote_path)
+          node_api.add_tspec_info(request_transfer_spec) if node_api.respond_to?(:add_tspec_info)
+          node_api.create(
+            'files/sync_setup',
+            {transfer_requests: [{transfer_request: request_transfer_spec}]}
+          )['transfer_specs'].first.fetch('transfer_spec').compact
+        end
+
         # Obtains a transfer spec via the Node API for the given direction/folders.
         def sync_gen3_block
           lambda do |direction, local_path, remote_path|
-            request_transfer_spec = sync_spec_request(direction, local_path, remote_path)
-            api_node.add_tspec_info(request_transfer_spec) if api_node.respond_to?(:add_tspec_info)
-            transfer_spec = api_node.create(
-              'files/sync_setup',
-              {transfer_requests: [{transfer_request: request_transfer_spec}]}
-            )['transfer_specs'].first&.fetch('transfer_spec')
-            transfer_spec.delete_if { |_k, v| v.nil? }
+            transfer_spec = sync_setup(api_node, direction, local_path, remote_path)
             api_node.register_dynamic_key(transfer_spec)
             Log.dump(:ts, transfer_spec)
             transfer_spec
@@ -819,12 +829,32 @@ module Aspera
           end
         end
 
+        # Gen4 sync with the secret of an access key: the `async` server ignores the file ID with a Basic token, and works on the root of the storage.
+        # So, use a token limited to the path of the folder, instead.
+        # @param apifid        [NodeFileId] Remote folder
+        # @param transfer_spec [Hash]       Gen4 transfer spec, modified
+        # @param direction     [Symbol]     One of push pull bidi
+        # @param local_path    [String]     Local folder
+        # @return [String] Path of the remote folder, from the root of the access key
+        def sync_gen4_use_path(apifid, transfer_spec, direction, local_path)
+          entry = apifid.node_api.read("files/#{apifid.file_id}")
+          Aspera.assert(entry['type'].eql?('folder'), type: Cli::BadArgument) { "Sync: the remote entry is not a folder: #{entry['name']} (#{entry['type']})" }
+          folder_path = entry['path']
+          Aspera.assert(folder_path.is_a?(String) && folder_path.start_with?(Api::PATH_SEPARATOR), type: Cli::Error) { "Sync: the node does not give the path of folder #{apifid.file_id}" }
+          transfer_spec['token'] = sync_setup(apifid.node_api, direction, local_path, folder_path).fetch('token')
+          transfer_spec['tags'][Aspera::Transfer::Spec::TAG_RESERVED]['node'].delete('file_id')
+          folder_path
+        end
+
         # Shared Gen4 sync block: obtains a transfer spec via the Gen4 API for the given direction/remote_path.
         def sync_gen4_block(do_root_file_id)
-          lambda do |direction, _local_path, remote_path|
+          lambda do |direction, local_path, remote_path|
             ts_direction = direction.eql?(:pull) ? Aspera::Transfer::Spec::DIRECTION_RECEIVE : Aspera::Transfer::Spec::DIRECTION_SEND
             apifid = api_node.resolve_api_fid(do_root_file_id, remote_path)
-            apifid.node_api.transfer_spec_gen4(apifid.file_id, ts_direction)
+            transfer_spec = apifid.node_api.transfer_spec_gen4(apifid.file_id, ts_direction)
+            next transfer_spec unless transfer_spec['token'].start_with?('Basic ')
+            folder_path = sync_gen4_use_path(apifid, transfer_spec, direction, local_path)
+            [transfer_spec, folder_path]
           end
         end
 

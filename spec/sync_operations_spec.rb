@@ -141,6 +141,18 @@ RSpec.describe(Aspera::Sync::Operations) do
       expect(args).not_to(include('--private-key-path'))
     end
 
+    it 'uses the actual remote folder given with the transfer spec (conf and args)' do
+      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process))
+      conf = conf_info
+      described_class.start(conf, {}) { [server_ts.dup, '/actual'] }
+      expect(conf['remote']['path']).to(eq('/actual'))
+      allow(Aspera::Ascp::Installation.instance).to(receive(:path).with(:async).and_return('async'))
+      allow(Aspera::Environment).to(receive(:secure_execute))
+      args = args_info
+      described_class.start(args, {}) { [server_ts.dup, '/actual'] }
+      expect(args['sessions'].first['remote_dir']).to(eq('/actual'))
+    end
+
     it 'uses target_rate_kbps of transfer spec (conf)' do
       expect(start_conf(conf_info, {}).dig('transport', 'target_rate')).to(eq(5_000))
     end
