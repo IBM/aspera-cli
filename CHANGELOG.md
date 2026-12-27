@@ -79,6 +79,7 @@ Highlights:
 ### Issues Fixed
 
 * `ascli`:
+  * JRuby: local HTTPS servers (e.g. browser login with an `https` redirect URI, `mcp server`): a connection was sometimes closed without response after 30 seconds (TLS 1.3).
   * Windows: a local file given as an absolute path with a drive letter (e.g. `D:/folder/file.yml`) was refused with `scheme for [...]: unexpected value: "d"`: option `plugin_specs` of `orchestrator`, a local image shown with `--format=image`, and `@uri:`.
   * Download of a file whose name in header `Content-Disposition` is not UTF-8 (e.g. `filename="signé.pdf"` in ISO-8859-1, sent by Box): it failed with `Illegal byte sequence`. The name of `filename*` (RFC 8187) is now used first, a `filename` that is not UTF-8 is taken as ISO-8859-1, and a `;` inside a quoted name no longer cuts it.
   * An unknown option on the command line, e.g. mistyped (`server upload <FILE> --to-foldr=/x`), or of a plugin that the command does not use, is refused before the command is executed (exit code 2): the command was executed without it, then the error was reported (here, the file was transferred to the default folder).

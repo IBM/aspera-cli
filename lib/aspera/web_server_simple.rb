@@ -32,6 +32,28 @@ module Aspera
     end
     private_constant :WebrickLogger
 
+    # Socket under a TLS connection: ready to read also when the TLS layer already holds data.
+    # WEBrick waits for a request on the raw socket. JRuby can read the request from the socket with the end of the TLS 1.3 handshake:
+    # nothing more comes on the raw socket, and WEBrick closed the connection without response after `RequestTimeout` (30 seconds).
+    class TlsRawSocket < SimpleDelegator
+      # @param tls_socket [OpenSSL::SSL::SSLSocket] TLS connection
+      def initialize(tls_socket)
+        super(tls_socket.to_io)
+        @tls_socket = tls_socket
+      end
+
+      # @param timeout [Numeric, nil] Maximum time to wait, in seconds
+      # @return [Object, nil] `nil` if there is nothing to read after `timeout`
+      def wait_readable(timeout = nil)
+        data = @tls_socket.read_nonblock(1, exception: false)
+        return __getobj__.wait_readable(timeout) if data.is_a?(Symbol)
+        # `nil`: end of the connection, found by the next read
+        @tls_socket.ungetc(data) unless data.nil?
+        self
+      end
+    end
+    private_constant :TlsRawSocket
+
     # @return [URI] URL of the server, with the port it listens on: any free port if `0` was given
     attr_reader :uri
 
@@ -179,6 +201,16 @@ module Aspera
         # kill (-TERM) for graceful shutdown
         handler = proc { shutdown }
         %i{INT TERM}.each { |sig| trap(sig, &handler) }
+      end
+      super
+    end
+
+    # Serve the requests of a connection, see `TlsRawSocket`
+    # @param sock [TCPSocket, OpenSSL::SSL::SSLSocket] Connection
+    def run(sock)
+      if RUBY_ENGINE.eql?('jruby') && config[:SSLEnable]
+        raw_socket = TlsRawSocket.new(sock)
+        sock.define_singleton_method(:to_io) { raw_socket }
       end
       super
     end

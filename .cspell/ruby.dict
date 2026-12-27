@@ -150,3 +150,5 @@ srand
 getaddrinfo
 nodename
 servname
+getobj
+ungetc

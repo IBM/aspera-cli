@@ -119,6 +119,31 @@ RSpec.describe(Aspera::WebServerSimple) do
     end
   end
 
+  describe 'TlsRawSocket' do
+    let(:raw_socket) { instance_double(TCPSocket, wait_readable: nil) }
+    let(:tls_socket) { instance_double(OpenSSL::SSL::SSLSocket, to_io: raw_socket, ungetc: nil) }
+    let(:socket) { described_class.const_get(:TlsRawSocket).new(tls_socket) }
+
+    it 'is ready when the TLS layer already holds data, which is kept for the next read' do
+      allow(tls_socket).to(receive(:read_nonblock).with(1, exception: false).and_return('P'))
+      expect(socket.wait_readable(0.5)).to(be_truthy)
+      expect(tls_socket).to(have_received(:ungetc).with('P'))
+      expect(raw_socket).not_to(have_received(:wait_readable))
+    end
+
+    it 'is ready at the end of the connection' do
+      allow(tls_socket).to(receive(:read_nonblock).and_return(nil))
+      expect(socket.wait_readable(0.5)).to(be_truthy)
+      expect(tls_socket).not_to(have_received(:ungetc))
+    end
+
+    it 'waits on the socket when the TLS layer has nothing' do
+      allow(tls_socket).to(receive(:read_nonblock).and_return(:wait_readable))
+      expect(socket.wait_readable(0.5)).to(be_nil)
+      expect(raw_socket).to(have_received(:wait_readable).with(0.5))
+    end
+  end
+
   describe '#service' do
     it 'reads the body of a refused request: no reset of the connection before the client reads the response' do
       server = described_class.new(URI('https://127.0.0.1:0'))
