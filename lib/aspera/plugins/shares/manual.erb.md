@@ -143,11 +143,9 @@ To add an LDAP or SAML user to a local group, use `group all users` in the same 
 
 #### Shares: Permissions
 
-Example: Create a share, grant access to a user and list user permissions on it.
+Example: Grant access to a user on a share, and list user permissions on it.
 
 ```shell
-<%=cmd%> shares admin share create @json:'{"node_id":1,"name":"test1","directory":"test1","create_directory":true}'
-
 user_id=$(<%=cmd%> shares admin user all show %username:john@example.com --out.fields=id --out.level=data)
 
 <%=cmd%> shares admin share user_permissions %name:test1 create @json:'{"user_id":'$user_id',"browse_permission":true,"download_permission":true,"upload_permission":true}'
