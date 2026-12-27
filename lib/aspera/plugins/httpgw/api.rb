@@ -47,7 +47,8 @@ module Aspera
         API_V1 = 'v1'
         API_V2 = 'v2'
         THR_RECV = 'recv'
-        private_constant :MSG_RECV_DATA_RECEIVED_SIGNAL, :MSG_RECV_SLICE_UPLOAD_SIGNAL
+        WS_HEARTBEAT_TYPES = %i[ping pong].freeze
+        private_constant :MSG_RECV_DATA_RECEIVED_SIGNAL, :MSG_RECV_SLICE_UPLOAD_SIGNAL, :WS_HEARTBEAT_TYPES
 
         # Send message on http gw web socket
         # @param msg_type [String] type of message to send
@@ -134,6 +135,9 @@ module Aspera
               frame_parser << byte
               frame_ok = frame_parser.next
               next if frame_ok.nil?
+              # Control frames are not messages of the gateway. After its `close` frame, there is nothing more to read.
+              break if frame_ok.type.eql?(:close)
+              next if WS_HEARTBEAT_TYPES.include?(frame_ok.type)
               process_received_message(frame_ok.data.to_s)
               Log.log.trace2 { "#{log_ws_recv}counts: #{@shared_info[:count]}" }
             rescue => e
@@ -256,6 +260,8 @@ module Aspera
           Log.log.debug("Finished upload, waiting for end of #{THR_RECV} thread.")
           @ws_read_thread.join
           Log.log.debug { 'Read thread joined' }
+          # Error sent by the gateway after the last data was sent
+          raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
         ensure
           # session no more used
           @ws_io = nil
@@ -331,6 +337,8 @@ module Aspera
           # get API info
           @api_info = read('info').freeze
           Log.dump(:api_info, @api_info)
+          # E.g. the web page of another application or of a proxy
+          Aspera.assert(@api_info.is_a?(Hash) && (@upload_version.eql?(API_V1) || @api_info['endpoints'].is_a?(Array)), type: ParameterError) { "#{@gw_root_url} is not an HTTP Gateway: unexpected answer to `#{INFO_ENDPOINT}`" }
           # web socket endpoint: by default use v2 (newer gateways), without base64 encoding
           # is the latest supported? else revert to old api
           if !@upload_version.eql?(API_V1)

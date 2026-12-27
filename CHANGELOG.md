@@ -86,6 +86,9 @@ Highlights:
 
 ### Issues Fixed
 
+* `httpgw`:
+  * Upload: an error sent by the HTTP Gateway after the last data was ignored, the transfer was reported as successful.
+  * A URL that is not of an HTTP Gateway (e.g. a web page answers) is reported as such: it failed with `undefined method 'any?' for nil`.
 * `ascli`:
   * JRuby: local HTTPS servers (e.g. browser login with an `https` redirect URI, `mcp server`): a connection was sometimes closed without response after 30 seconds (TLS 1.3).
   * Windows: a local file given as an absolute path with a drive letter (e.g. `D:/folder/file.yml`) was refused with `scheme for [...]: unexpected value: "d"`: option `plugin_specs` of `orchestrator`, a local image shown with `--format=image`, and `@uri:`.
