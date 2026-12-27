@@ -7,6 +7,8 @@ $comment: >-
   x-ts-name      [Boolean,String] `true` if same name in transfer spec, else real name in transfer spec
   x-ts-convert   [String]         Name of methods to convert value from transfer spec to `conf`
   x-unit         [String]         Time unit of the integer value (e.g. `ms`), the command line option is a DURATION
+  x-security     [String]         Most restrictive security level that allows the parameter (it executes, or cannot be checked)
+  x-local-path   [String]         Local file or folder: `read`, `write`, or `sync` (the synchronized folder)
   `x-` fields are also documented in `command_line_builder.rb`
 type: object
 required:
@@ -15,6 +17,8 @@ required:
   - remote
 properties:
   ascp_dir:
+    # Folder of an executable that `async` starts: level `low` only
+    x-security: low
     description: Directory containing ascp executable to use.
     type: string
     x-cli-complete: folder
@@ -208,18 +212,22 @@ properties:
         description: Authenticate the local async with the specified password.
         type: string
       path:
+        x-local-path: sync
         description: The directory to be synchronized on the local host.
         type: string
         x-cli-complete: folder
         x-cli-option: --local-dir
         x-cli-short: -d
   local_apply_docroot:
+    # The local folder is then relative to a docroot that only `async` knows: not checked, level `low` only
+    x-security: low
     description: Prepend the docroot to the directory on the local host.
     type: boolean
     default: false
     x-cli-option: --apply-local-docroot
     x-cli-switch: true
   local_db_dir:
+    x-local-path: write
     description: Use the specified database directory on the local host.
       Default is `.private-asp` at the root level of the synchronized directory.
     type: string
@@ -233,6 +241,8 @@ properties:
     default: 4
     x-cli-option: true
   local_db_store_dir:
+    # A path, a URI or `-`: not checked as a local path, level `low` only
+    x-security: low
     description:
       Store/Restore the database to/from the specified directory on the local host.
       The value can be an absolute path, an URI or - (use the local sync dir)
@@ -252,11 +262,13 @@ properties:
     default: 1
     x-cli-option: true
   local_keep_dir:
+    x-local-path: write
     description: Move deleted files into the specified directory on the local host.
     type: string
     x-cli-complete: folder
     x-cli-option: --keep-dir-local
   local_mount_signature:
+    x-local-path: read
     description: Verify that the file system is mounted by the existence of this file on the local host.
     type: string
     x-cli-option: true
@@ -323,6 +335,7 @@ properties:
         x-cli-special: true
         x-cli-switch: true
       local_dir:
+        x-local-path: write
         description: Use the specified logging directory on the local host.
         type: string
         x-cli-complete: folder
@@ -334,6 +347,7 @@ properties:
         x-cli-option: --remote-logdir
         x-cli-short: -R
   manifest_path:
+    x-local-path: write
     description:
       A directory path where ascp will create manifest TEXT files (passed
       to ascp as --file-manifest-path)
@@ -538,6 +552,7 @@ properties:
         x-cli-special: true
         x-cli-switch: true
       private_key_paths:
+        x-local-path: read
         description: Authenticate with the specified SSH private key file.
         type: array
         items:
@@ -847,6 +862,8 @@ properties:
         x-cli-option: true
         x-cli-short: -a
       raw_options:
+        # Raw arguments to `ascp`, as `ascp_args` of agent `direct`: can start a local program, level `low` only
+        x-security: low
         description: Pass arbitrary arguments to `ascp`.
         type: array
         items:
@@ -891,6 +908,8 @@ properties:
         x-cli-option: true
         x-cli-short: -O
   watchd:
+    # Connection to a datastore chosen by the caller: level `low` only
+    x-security: low
     description: When connection is configured, `asperawatchd` is used to detect the changes on the source directory.
     type: object
     x-cli-option: --watchd

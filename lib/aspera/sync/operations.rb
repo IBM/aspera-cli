@@ -287,6 +287,36 @@ module Aspera
           end
         end
 
+        # Parameters given to `async` that act on the local host, for a caller that restricts them (e.g. the security level of the command line).
+        # In the `conf` format, a key that is not in the schema is given as is to `async`: it is listed too.
+        # @param sync_info [Hash] Sync parameters, `conf` or `args` format
+        # @return [Array<Array(String, Symbol, Object)>] Name of the parameter (path with dots), kind, and value. Kinds: `:unknown` (not in the schema),
+        #   the level of `x-security` in the schema (`:low`: executes, or cannot be checked), and `x-local-path` in the schema: `:read` and `:write`
+        #   (local file or folder that `async` reads or writes), `:sync` (the local folder that is synchronized)
+        def local_parameters(sync_info)
+          Aspera.assert(PARAM_KEYS.any? { |k| sync_info.key?(k) }, 'At least one of `local` or `sessions` must be present in async parameters', type: ParameterError)
+          return schema_local_parameters(sync_info, CONF_SCHEMA.current, []) if sync_info.key?('local')
+          Aspera.assert_type(sync_info['sessions'], Array, type: ParameterError) { 'sessions' }
+          schema_local_parameters(sync_info['instance'], ARGS_INSTANCE_SCHEMA.current, ['instance']) +
+            sync_info['sessions'].each_with_index.flat_map { |session, index| schema_local_parameters(session, ARGS_SESSION_SCHEMA.current, ['sessions', index]) }
+        end
+
+        # @param value  [Object] Parameters of `async`, or a part of them
+        # @param schema [Hash]   Schema of `value`
+        # @param path   [Array]  Keys from the parameters to `value`
+        # @return [Array<Array(String, Symbol, Object)>] See `local_parameters`
+        def schema_local_parameters(value, schema, path)
+          return [] unless value.is_a?(Hash)
+          value.flat_map do |key, item|
+            name = (path + [key]).join('.')
+            property = schema['properties']&.fetch(key.to_s, nil)
+            next [[name, :unknown, item]] if property.nil?
+            kind = property['x-security'] || property['x-local-path']
+            next [[name, kind.to_sym, item]] unless kind.nil?
+            property.key?('properties') ? schema_local_parameters(item, property, path + [key]) : []
+          end
+        end
+
         def session_name(sync_info)
           Aspera.assert(PARAM_KEYS.any? { |k| sync_info.key?(k) }, 'At least one of `local` or `sessions` must be present in async parameters', type: ParameterError)
           if sync_info.key?('local')

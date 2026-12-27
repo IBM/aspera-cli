@@ -36,6 +36,7 @@ module Aspera
         'x-cli-complete', # [String]       Values proposed by shell completion: `file`, `folder` (see `Cli::Complete::KINDS`)
         'x-security',     # [String]       Most restrictive security level that allows the key (see `Cli::Security`); enforced when the option is set; a peer does not set the key (see `Spec.restrict_to_peer`)
         'x-local-effect', # [Array]        Directions of the command (`send`, `receive`) in which the parameter acts on the local host: a peer does not set it then (see `Spec.restrict_to_peer`)
+        'x-local-path',   # [String]       (async) Local file or folder: `read`, `write`, or `sync` (the synchronized folder), see `Sync::Operations.local_parameters`
         'x-agents',       # [Array]        Supported agents (for doc only), if not specified: all
         'x-agent-read',   # [Hash]         Agent => `name` and `values` read by that agent, if not as the schema (see `Spec.for_agent`)
         'x-ts-name',      # [Boolean,String] (async) true if same name in transfer spec, else real name in transfer spec, else ignored

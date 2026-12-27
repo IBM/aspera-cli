@@ -231,6 +231,66 @@ module Aspera
           Cli::Result::ObjectList.new(Sync::LogParser.notable_events(files, readable: Cli::Security.instance.method(:readable_path?)), fields: Sync::LogParser::FIELDS)
         end
 
+        # A sync runs the local `async` on local folders, with the parameters of the client: at level `medium`, those that act on the local host are
+        # restricted as for a transfer (see `Cli::Security`, and `Sync::Operations.local_parameters` for the kinds of parameters):
+        # - the local folder is read in `allowed_paths` (pushed), written in `writable_paths` (pulled, or its files removed once pushed)
+        # - the database of the session is written in `writable_paths`: `local_db_dir`, by default the local folder
+        # - another local path is read in `allowed_paths` or written in `writable_paths`
+        # - a parameter that executes (e.g. raw arguments of `ascp`) or cannot be checked, and a key that is not a known parameter (given as is to `async`), are refused
+        # - symbolic links are neither followed outside when pushed, nor created when pulled
+        # @param sync_info [Hash] Parameters of `async`, with the local folder and the direction; `symbolic_links` is set to `skip` if needed
+        # @return [nil]
+        # @raise [Cli::BadArgument] If a parameter is refused at the current level
+        def check_sync_local_access(sync_info)
+          security = Cli::Security.instance
+          return if security.level.eql?(:low)
+          session = sync_info.key?('sessions') ? sync_info['sessions'].first : sync_info
+          direction = Sync::Operations.direction_sym(session)
+          # Local files are changed: received, or removed once sent
+          written = !direction.eql?(:push) || session['remove_after_transfer']
+          Sync::Operations.local_parameters(sync_info).each do |name, kind, value|
+            what = "sync_info: #{name}"
+            sync_local_paths(what, value) do |path|
+              case kind
+              when :unknown then security.check_level(:low, "#{what}: not a known parameter of async")
+              when :low then security.check_level(:low, what)
+              when :read then security.readable_path(path)
+              when :write then security.writable_path(path)
+              when :sync
+                security.readable_path(path) unless direction.eql?(:pull)
+                security.writable_path(path) if written
+              else Aspera.error_unexpected_value(kind) { what }
+              end
+            end
+          end
+          sync_local_paths('sync_info: local_db_dir (database of the session, by default in the local folder)', Sync::Operations.local_db_folder(sync_info)) { |path| security.writable_path(path) }
+          check_sync_links(session, direction) if sync_info.key?('local')
+          nil
+        end
+
+        # @param what  [String] Name of the parameter, for the error message
+        # @param value [Object] Value of the parameter: a path, or a list of paths, else given once as is
+        # @yieldparam path [Object] Each path, or the value
+        # @raise [Cli::BadArgument] The error of the block, with the name of the parameter
+        def sync_local_paths(what, value, &block)
+          (value.is_a?(Array) && value.all?(String) ? value : [value]).each(&block)
+        rescue Cli::BadArgument => e
+          raise if e.message.start_with?(what)
+          raise Cli::BadArgument, "#{what}: #{e.message}"
+        end
+
+        # Symbolic links of a sync in `conf` format, at level `medium`: `follow` sends the file that a link of the local folder leads to, maybe outside of
+        # `allowed_paths`, and `copy` (the default of `async`, except on Windows) creates in the local folder the links of the remote folder, which lead anywhere.
+        # @param session   [Hash]   Parameters of `async`: `symbolic_links` is set to `skip` when links would be created by default
+        # @param direction [Symbol] Direction of the sync
+        # @raise [Cli::BadArgument] If the handling of links is refused for this direction
+        def check_sync_links(session, direction)
+          refused = {push: %w[follow], pull: %w[copy], bidi: %w[follow copy]}.fetch(direction)
+          policy = session['symbolic_links']
+          Cli::Security.instance.check_level(:low, "sync_info: symbolic_links: #{policy} (#{direction}: use skip)") if refused.include?(policy)
+          session['symbolic_links'] = 'skip' if policy.nil? && refused.include?('copy')
+        end
+
         # Execute a sync transfer for a given direction.
         # @param direction [Symbol]    one of Sync::Operations::DIRECTIONS (:push, :pull, :bidi)
         # @param path      [String]    local or remote path (depends on direction)
@@ -243,6 +303,7 @@ module Aspera
           Cli::Security.instance.check_level(:medium, 'sync (local async)')
           transfer.assert_no_dry_run
           sync_info = async_info_from_args(path: path, sync_info: sync_info, direction: direction)
+          check_sync_local_access(sync_info)
           Sync::Operations.start(sync_info, transfer.user_transfer_spec, agent_options: transfer.sync_agent_options) do |*args|
             yield(*args).tap { |transfer_spec, _remote_dir| transfer.check_sync_credentials(transfer_spec, sync_info) }
           end

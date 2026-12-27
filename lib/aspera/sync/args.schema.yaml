@@ -9,13 +9,18 @@ $comment: >-
 type: object
 properties:
   alt_logdir:
+    x-local-path: write
     type: string
     x-cli-complete: folder
     x-cli-option: true
   watchd:
+    # Connection to a datastore chosen by the caller: level `low` only
+    x-security: low
     type: string
     x-cli-option: true
   apply_local_docroot:
+    # The local folder is then relative to a docroot that only `async` knows: not checked, level `low` only
+    x-security: low
     type: boolean
     x-cli-option: true
     x-cli-switch: true
@@ -37,6 +42,7 @@ properties:
           type: string
           x-cli-option: true
         local_dir:
+          x-local-path: sync
           type: string
           x-cli-complete: folder
           x-cli-option: true
@@ -44,6 +50,7 @@ properties:
           type: string
           x-cli-option: true
         local_db_dir:
+          x-local-path: write
           type: string
           x-cli-complete: folder
           x-cli-option: true
@@ -59,6 +66,7 @@ properties:
           x-cli-option: true
           x-ts-name: remote_user
         private_key_paths:
+          x-local-path: read
           type: array
           x-cli-option: "--private-key-path"
         direction:
