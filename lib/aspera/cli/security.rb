@@ -261,11 +261,13 @@ module Aspera
           "at security level #{level}: use an agent of the configuration (preset), or give the secrets in option ts (#{where_to_set})"
       end
 
+      # Path of a local file given by the user, to read it: checked with the security level (option `security`), to call before any read.
       # At level `medium`, the real path is checked, so that neither `..` nor a symbolic link leads outside of allowed paths.
       # A missing file gets the same error as a file outside allowed paths: no information on other files.
       # @param path [String] Path of a file to read
       # @return [String] Path to read
       # @raise [BadArgument] If reading the file is refused at current level
+      # @api public
       def readable_path(path)
         path = File.expand_path(path)
         case level
@@ -299,6 +301,7 @@ module Aspera
         false
       end
 
+      # Path of a local file or folder given by the user, to write it: checked with the security level (option `security`), to call before any write.
       # Writing a file where the client chooses (e.g. downloaded file) could replace a file that is used later (e.g. plugin, shell startup file).
       # At level `medium` and `high`, files can be written only in `writable_paths` (none by default): the real path of the folder is checked,
       # so that neither `..` nor a symbolic link leads outside of them.
@@ -306,6 +309,7 @@ module Aspera
       #   (not called for a transfer agent that writes on a remote system, see `Agent::Base#local_files?`)
       # @return [String] Path to write: unchanged at level `low` (no restriction), else the real path
       # @raise [BadArgument] If writing is refused at current level
+      # @api public
       def writable_path(path)
         return path if level.eql?(:low)
         path = File.expand_path(path)

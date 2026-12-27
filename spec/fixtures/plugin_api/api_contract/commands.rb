@@ -10,6 +10,7 @@ require 'aspera/bundle_registry'
 require 'aspera/cli/info'
 require 'aspera/cli/plugins/base'
 require 'aspera/cli/plugins/basic_auth'
+require 'aspera/cli/security'
 require 'aspera/log'
 require 'aspera/rest'
 require 'aspera/secret/hider'
@@ -56,6 +57,7 @@ module Aspera
           command :load, description: 'Load the value'
           command :delete, description: 'Delete the value'
         end
+        command :copy, description: 'Copy a file, as allowed by the security level', arguments: [{name: :source}, {name: :destination}]
         command :login, description: 'Save a session with a token', arguments: [{name: :token}]
         command :info, description: 'The saved session, its token logged'
         command :logout, description: 'Delete the saved session'
@@ -77,6 +79,7 @@ module Aspera
           case type
           when 'object'  then Cli::Result::SingleObject.new({'name' => 'one'})
           when 'list'    then Cli::Result::ObjectList.new([{'name' => 'one'}, {'name' => 'two'}])
+          when 'values'  then Cli::Result::ValueList.new(%w[one two], name: 'name')
           when 'status'  then Cli::Result::Status.new('modified')
           when 'success' then Cli::Result::Success.new
           when 'text'    then Cli::Result::Text.new('some text')
@@ -108,6 +111,12 @@ module Aspera
         def action_kept_delete(**)
           persistency.delete(KEPT_ID)
           Cli::Result::Status.new('deleted')
+        end
+
+        def action_copy(source:, destination:, **)
+          content = File.binread(Cli::Security.instance.readable_path(source))
+          File.binwrite(Cli::Security.instance.writable_path(destination), content)
+          Cli::Result::Status.new('copied')
         end
 
         def action_login(token:, **)

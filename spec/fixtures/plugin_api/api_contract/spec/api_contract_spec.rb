@@ -40,6 +40,13 @@ RSpec.describe('Bundle api_contract') do
     expect(session_store.load).to(include('token' => token, 'user' => 'contract'))
   end
 
+  it 'uses a value kept by the spec, and the one kept by a command' do
+    persistency.put('api_contract_kept', 'by the spec')
+    expect(ascli('api_contract', 'kept', 'load').data).to(eq('by the spec'))
+    ascli('api_contract', 'kept', 'save', 'by a command')
+    expect(persistency.get('api_contract_kept')).to(eq('by a command'))
+  end
+
   it 'answers the requests of the plugin: structure, text, with the query decoded' do
     http_answers do |request|
       case request.path

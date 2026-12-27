@@ -312,6 +312,10 @@ module Aspera
       class ValueList < Result
         attr_reader :name
 
+        # List of values, not objects: displayed as a table with one column
+        # @param data [Array]  Values
+        # @param name [String] Name of the column
+        # @api public
         def initialize(data, name: 'id')
           Aspera.assert_type(data, Array) { 'value list result data' }
           Aspera.assert_type(name, String) { 'value list name' }

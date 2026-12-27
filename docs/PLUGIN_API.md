@@ -187,6 +187,20 @@ Kinds: `class` and `module` (all their public methods are part of the API), `met
 | --- | --- | --- | --- |
 | `.new` | method | `data` | Constructor |
 
+### `Aspera::Cli::Result::ValueList`
+
+| Element | Kind | Parameters | Description |
+| --- | --- | --- | --- |
+| `.new` | method | `data, name` | List of values, not objects: displayed as a table with one column |
+
+### `Aspera::Cli::Security`
+
+| Element | Kind | Parameters | Description |
+| --- | --- | --- | --- |
+| `#readable_path` | method | `path` | Path of a local file given by the user, to read it: checked with the security level (option `security`), to call before any read. At level `medium`, the real path is checked, so that neither `..` nor a symbolic link leads outside of allowed paths. A missing file gets the same error as a file outside allowed paths: no information on other files. |
+| `#writable_path` | method | `path` | Path of a local file or folder given by the user, to write it: checked with the security level (option `security`), to call before any write. Writing a file where the client chooses (e.g. downloaded file) could replace a file that is used later (e.g. plugin, shell startup file). At level `medium` and `high`, files can be written only in `writable_paths` (none by default): the real path of the folder is checked, so that neither `..` nor a symbolic link leads outside of them. |
+| `.instance` | method |  |  |
+
 ### `Aspera::Cli::SessionStore`
 
 | Element | Kind | Parameters | Description |
@@ -208,6 +222,7 @@ Kinds: `class` and `module` (all their public methods are part of the API), `met
 | `#http_answers` | method | `block` | Answer the HTTP requests of the next commands |
 | `#http_requests` | method |  | Returns `Array<Request>` Requests of the commands of the example, in order |
 | `#http_response` | method | `body, status, headers` | Returns `Object` Answer for the block of `http_answers` |
+| `#persistency` | method |  | Returns `PersistencyFolder` Values kept by the plugins in the main folder of the example (`persistency` in a plugin): to keep one before a command, or to check the one a command kept |
 | `#plugin_folders` | method |  | Returns `Array<String>` Plugin folders of the commands: the one of the bundle (define the method to add other folders, e.g. of a dependency) |
 | `#plugin_name` | method |  | Returns `String` Name of the plugin of the bundle |
 | `#session_store` | method | `plugin` | Returns `SessionStore` Session of the plugin in the main folder of the example: to save one before a command, or to check the one a command saved |

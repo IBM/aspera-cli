@@ -138,6 +138,21 @@ elements:
     kind: method
     parameters:
     - req data
+  Aspera::Cli::Result::ValueList.new:
+    kind: method
+    parameters:
+    - req data
+    - key name
+  Aspera::Cli::Security#readable_path:
+    kind: method
+    parameters:
+    - req path
+  Aspera::Cli::Security#writable_path:
+    kind: method
+    parameters:
+    - req path
+  Aspera::Cli::Security.instance:
+    kind: method
   Aspera::Cli::SessionStore:
     kind: class
   Aspera::Cli::SessionStore#delete:
@@ -177,6 +192,8 @@ elements:
     - opt body
     - key status
     - key headers
+  Aspera::Cli::TestKit#persistency:
+    kind: method
   Aspera::Cli::TestKit#plugin_folders:
     kind: method
   Aspera::Cli::TestKit#plugin_name:

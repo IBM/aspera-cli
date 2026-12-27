@@ -106,6 +106,7 @@ module Aspera
       it 'gives a result of each type' do
         expect(result('result', 'object')).to(eq({'name' => 'one'}))
         expect(result('result', 'list')).to(eq([{'name' => 'one'}, {'name' => 'two'}]))
+        expect(result('result', 'values')).to(eq(%w[one two]))
         expect(result('result', 'auto')).to(eq([{'name' => 'one'}]))
         expect(result('result', 'text')).to(eq('some text'))
         expect(result('result', 'status')).to(eq('modified'))
@@ -129,6 +130,16 @@ module Aspera
         expect(result('kept', 'load')).to(eq('kept value'))
         expect(result('kept', 'delete')).to(eq('deleted'))
         expect(result('kept', 'load')).to(eq([]))
+      end
+
+      it 'reads and writes the files that the security level allows' do
+        source = File.join(home, 'source.txt')
+        copy = File.join(home, 'copy.txt')
+        File.write(source, 'content')
+        expect(result('copy', source, copy)).to(eq('copied'))
+        expect(File.read(copy)).to(eq('content'))
+        _, error, status = ascli('api_contract', 'copy', source, copy, "--security=@json:#{JSON.generate({level: 'medium'})}")
+        expect(status).to(eq(ExitCode::USAGE), error)
       end
 
       it 'keeps the session of the plugin between runs, its secrets hidden in the logs and the results, until logout' do

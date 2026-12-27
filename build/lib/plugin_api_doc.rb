@@ -10,7 +10,7 @@ require 'erb'
 require 'yaml'
 %w[
   bundle_registry cli/info cli/context cli/error cli/formatter cli/option/declarator cli/option/type cli/parser cli/plugins/base cli/plugins/basic_auth
-  cli/result cli/test_kit environment log markdown mime nagios oauth/client/base oauth/client/factory oauth/client/web persistency_folder rest
+  cli/result cli/security cli/test_kit environment log markdown mime nagios oauth/client/base oauth/client/factory oauth/client/web persistency_folder rest
   secret/hider ssh units/timestamp
 ].each { |file| require_relative "../../lib/aspera/#{file}" }
 

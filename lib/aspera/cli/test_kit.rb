@@ -179,9 +179,12 @@ module Aspera
       # @return [String] Name of the plugin of the bundle
       def plugin_name = File.basename(bundle_folder)
 
+      # @return [PersistencyFolder] Values kept by the plugins in the main folder of the example (`persistency` in a plugin): to keep one before a command, or to check the one a command kept
+      def persistency = Bootstrapper.persistency(home)
+
       # @param plugin [String] Name of the plugin
       # @return [SessionStore] Session of the plugin in the main folder of the example: to save one before a command, or to check the one a command saved
-      def session_store(plugin = plugin_name) = SessionStore.new(persistency: Bootstrapper.persistency(home), plugin: plugin)
+      def session_store(plugin = plugin_name) = SessionStore.new(persistency: persistency, plugin: plugin)
 
       # Answer the HTTP requests of the next commands
       # @yieldparam request [Request] Request of the plugin

@@ -97,7 +97,7 @@ module Aspera
             _, error, status = Open3.capture3(RbConfig.ruby, "-I#{File.expand_path('../lib', __dir__)}", Gem.bin_path('rspec-core', 'rspec'),
               '--options', File::NULL, '--format', 'json', '--out', report, File.expand_path('fixtures/plugin_api/api_contract/spec', __dir__))
             expect(status.success?).to(be(true), error)
-            expect(JSON.parse(File.read(report))['summary']).to(include('example_count' => 7, 'failure_count' => 0, 'errors_outside_of_examples_count' => 0))
+            expect(JSON.parse(File.read(report))['summary']).to(include('example_count' => 8, 'failure_count' => 0, 'errors_outside_of_examples_count' => 0))
           end
         end
       end
