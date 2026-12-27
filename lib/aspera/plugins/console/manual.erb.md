@@ -77,7 +77,7 @@ For example, the transfers in error whose name contains `daily`, with the reason
 
 <%=tool%> converts `filter` to the parameters of the API: `filter1`, `comp1`, `val1`, `filter2`... These can also be given directly in option `query`.
 
-Console applies `filter`, before it sends the result. To compute on the result, for example to count, use [`--out.query`](#option---outquery-jmespath-expression):
+Console applies `filter`, before it sends the result. To compute on the result, for example to count, use [`--out.query`](#filtering-results):
 
 ```shell
 <%=cmd%> console transfer current list --out.query='length(@)'

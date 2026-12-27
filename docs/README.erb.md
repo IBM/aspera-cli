@@ -366,13 +366,13 @@ The examples use the demo server ([Option A](#option-a---test-with-the-aspera-de
 
 #### Developer: Structured output
 
-By default, a result is a table for a person. A script uses another [format](#option---outformat), here JSON:
+By default, a result is a table for a person. A script uses another [format](#output), here JSON:
 
 ```shell
 <%=cmd%> server browse /aspera-test-dir-small --out.format=json
 ```
 
-`--out.query` transforms the result with a [JMESPath expression](#option---outquery-jmespath-expression), so `jq`, `grep` and `awk` are rarely needed.
+`--out.query` transforms the result with a [JMESPath expression](#filtering-results), so `jq`, `grep` and `awk` are rarely needed.
 For example, the names in the root folder, one per line, then the total size of a folder:
 
 ```shell
