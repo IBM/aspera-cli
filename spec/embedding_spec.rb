@@ -40,6 +40,11 @@ RSpec.describe('Library in the process of an application') do
     expect(@host['tls']).to(eq({'insecure' => ['accepted'] * 3, 'default' => ['refused'] * 3}))
   end
 
+  it 'logs in the logger of the application, without secrets, and does not modify it' do
+    lines = ['password=', 'RuntimeError', 'visible']
+    expect(@host['logger']).to(eq({'secret_shown' => [false, false], 'lines' => [lines, lines], 'tagged' => [true, false], 'unchanged' => true}))
+  end
+
   it 'does not load the CLI, except the identity of the gem' do
     expect(@host['cli_files']).to(eq(%w[cli/info.rb cli/version.rb]))
   end

@@ -174,6 +174,91 @@ RSpec.describe(Aspera::Log) do
     expect { log.logger_type = :bad }.to(raise_error(Aspera::InternalError))
   end
 
+  describe '#logger= (logger of a host application)' do
+    let(:secret) { SecureRandom.alphanumeric(12) }
+    let(:host) { Logger.new(output, level: Logger::DEBUG, formatter: ->(severity, _time, program, message) { "#{severity} #{program.inspect} #{message}\n" }) }
+
+    before { log.logger = host }
+
+    it 'keeps the logger of the application as it is' do
+      before = [host.level, host.formatter]
+      log.level = :trace2
+      log.level = :error
+      log.logger.close
+      expect([host.level, host.formatter]).to(eq(before))
+      host.info('still open')
+      expect(output.string).to(include('still open'))
+      expect { log.formatter = 'standard' }.to(raise_error(Aspera::Error, /logger of the application/))
+    end
+
+    it 'hides secrets in lines, blocks, exceptions, other objects and raw text' do
+      logger = log.logger
+      logger.info("password=#{secret}")
+      logger.warn { %Q({"token": "#{secret}"}) }
+      logger.error(RuntimeError.new("refused: password=#{secret}"))
+      logger.debug({'token' => secret})
+      logger << "password=#{secret}"
+      expect(output.string.scan(Aspera::Secret::Hider.instance.hidden_marker).length).to(eq(5))
+      expect(output.string).to(include('INFO', 'WARN', 'ERROR', 'DEBUG', 'RuntimeError'))
+      expect(output.string).not_to(include(secret))
+    end
+
+    it 'shows secrets when log_secrets is set' do
+      Aspera::Secret::Hider.instance.log_secrets = true
+      log.logger.info("password=#{secret}")
+      expect(output.string).to(include(secret))
+    ensure
+      Aspera::Secret::Hider.instance.log_secrets = false
+    end
+
+    it 'follows the level of the application' do
+      host.level = Logger::WARN
+      expect(log.level).to(eq(:warn))
+      expect(log.logger.info?).to(be(false))
+      log.logger.info { raise 'not evaluated' }
+      host.level = Logger::INFO
+      log.logger.info('now')
+      expect(output.string).to(eq("INFO nil now\n"))
+    end
+
+    it 'has its own level, not lower than the one of the application' do
+      log.level = :error
+      log.logger.warn('hidden')
+      host.level = Logger::FATAL
+      log.logger.error('hidden')
+      expect(output.string).to(be_empty)
+    end
+
+    it 'sends the trace levels as DEBUG, only if enabled' do
+      log.logger.trace1('hidden')
+      expect(output.string).to(be_empty)
+      log.level = :trace1
+      log.logger.trace1('shown')
+      log.logger.trace2('hidden')
+      expect(output.string).to(eq("DEBUG nil shown\n"))
+      host.level = Logger::INFO
+      expect(log.logger.trace1?).to(be(false))
+    end
+
+    it 'accepts the parameters of Logger#add' do
+      log.logger.add(Logger::INFO) { 'block' }
+      log.logger.add(Logger::INFO, nil, 'as message')
+      log.logger.add(Logger::INFO, 'message', 'Program')
+      expect(output.string.lines(chomp: true)).to(eq(['INFO nil block', 'INFO nil as message', 'INFO "Program" message']))
+      # No severity: unknown, the highest
+      host.level = Logger::FATAL
+      log.logger.add(nil, 'unknown')
+      expect(output.string).to(end_with(" nil unknown\n"))
+    end
+
+    it 'is not wrapped twice' do
+      current = log.logger
+      log.logger = current
+      expect(log.logger).to(be(current))
+      expect { log.logger = 'text' }.to(raise_error(Aspera::AssertError, /not a logger/))
+    end
+  end
+
   describe 'status line' do
     let(:terminal) { StringIO.new.tap { |io| io.define_singleton_method(:tty?) { true } } }
     let(:status_line) { double('status_line') }

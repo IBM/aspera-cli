@@ -89,7 +89,73 @@ module Aspera
       # Standard streams are not closed
       def close; end
     end
-    private_constant :TerminalDevice
+
+    # Logger of the library when the lines go to the logger of a host application (see Log#logger=), which is not modified:
+    # - secrets are hidden in the lines, whatever its formatter does (e.g. tagged or broadcast logging)
+    # - the trace levels, that it does not know, are sent with severity `DEBUG`
+    class HostLogger < ::Logger
+      # @param host [Logger] Logger of the application
+      def initialize(host)
+        super(nil)
+        @host = host
+      end
+
+      # The trace levels are only enabled by the level of this logger (default: `DEBUG`): they are not levels of the application
+      # @return [Integer] Level of this logger, or the one of the application if it is higher
+      def level
+        [super, (@host.level if @host.level > DEBUG)].compact.max
+      end
+
+      # Same parameters as `Logger#add`
+      # @return [true]
+      def add(severity, message = nil, progname = nil)
+        severity ||= UNKNOWN
+        return true if severity < level
+        if message.nil?
+          if block_given?
+            message = yield
+          else
+            message = progname
+            progname = nil
+          end
+        end
+        @host.add([severity, DEBUG].max, text_of(message), progname)
+        true
+      end
+      alias_method :log, :add
+
+      # @param message [String] Text, sent without severity
+      # @return [self]
+      def <<(message)
+        @host << text_of(message)
+        self
+      end
+
+      # The logger of the application is not closed
+      def close; end
+
+      private
+
+      # The message may be any object, e.g. an exception: secrets are found only in text
+      # @param message [Object] Message
+      # @return [String] Text of the message, without secrets
+      def text_of(message)
+        case message
+        when String then without_secrets(message)
+        # The class is added after: a secret at the end of a line would not be found
+        when Exception then ["#{without_secrets(message.message)} (#{message.class})", *message.backtrace].join("\n")
+        else without_secrets(message.inspect)
+        end
+      end
+
+      # @param text [String] Text
+      # @return [String] Text without secrets, unless they are to be shown
+      def without_secrets(text)
+        hider = Secret::Hider.instance
+        hider.log_secrets ? text : hider.hide_secrets_in_string(text, all: true)
+      end
+    end
+    private_constant :TerminalDevice, :HostLogger
 
     # Levels are :trace2,:trace1,:debug,:info,:warn,:error,fatal,:unknown
     LEVELS = Logger::Severity.constants.sort { |a, b| Logger::Severity.const_get(a) <=> Logger::Severity.const_get(b) }.map { |c| c.downcase.to_sym }.freeze
@@ -182,12 +248,14 @@ module Aspera
     end
 
     # Send logs to the logger of a host application (e.g. `Rails.logger`), until `logger_type` is set.
-    # Its level and formatter are not changed: secrets are hidden in dumps (`Log.dump`), not in log lines.
+    # That logger is not modified: `level=` applies only to the lines of the library, which must also pass the level of the application,
+    # and its format is the one of the application. Secrets are hidden in the lines.
+    # Lines of the trace levels are sent only after `level = :trace1` (or `:trace2`), with severity `DEBUG`.
     # @param logger [Logger] Logger of the host application
     # @return [nil]
     def logger=(logger)
       Aspera.assert(%i[add level].all? { |m| logger.respond_to?(m) }) { "not a logger: #{logger.class}" }
-      @logger = logger
+      @logger = logger.is_a?(HostLogger) ? logger : HostLogger.new(logger)
       nil
     end
 
@@ -201,7 +269,9 @@ module Aspera
     # Set log formatter; accepts a symbol name, a Proc, or a Logger::Formatter instance
     # @param formatter [String, Proc, Logger::Formatter] Formatter to use; one of: standard, default, caller
     # @return [nil]
+    # @raise [Error] If logs are sent to the logger of a host application: it has its own format
     def formatter=(formatter)
+      Aspera.assert(!@logger.is_a?(HostLogger), 'Logs are sent to the logger of the application: set the formatter there', type: Error)
       if formatter.is_a?(String)
         Aspera.assert(FORMATTER_LAMBDAS.key?(formatter.to_sym), type: Error) { "Unknown formatter #{formatter}, use one of: #{FORMATTERS.join(', ')}" }
         formatter = FORMATTER_LAMBDAS[formatter.to_sym]

@@ -39,6 +39,12 @@ Highlights:
   * Option `config_file`: `--config-file=@none:` runs without configuration file: no preset is read, and a command that changes the configuration fails.
   * Option `smtp`: new keys `auth`, the login method (`login` by default, `plain`, `cram_md5`, `xoauth2`), and `oauth`, the parameters of the OAuth token used instead of `password` with `xoauth2`, e.g. for Microsoft 365, which turns off the login with a password for SMTP by default at the end of December 2026, or for Google Workspace with a service account. See the manual, section "SMTP for email notifications".
   * Gem `mime-types` is no longer a dependency.
+  * Use of the gem as a library, in the process of an application (e.g. with Rails):
+    * The gem can be installed with `marcel` 1.x and `net-ssh` 7.3 (plugin `preview` requires `marcel` 2.1).
+    * Classes `Hash` and `String` of Ruby are not modified: methods such as `deep_merge` replaced those of ActiveSupport.
+    * `Rest::Client.new(session:)`, and the APIs of `aoc`, `faspex5` and `node`: TLS, proxy and timeouts of one client, not shared with the others.
+    * OAuth tokens are kept in memory by default. A new token was requested for each HTTP request.
+    * `Log.instance.logger=`: secrets are hidden in the lines sent to the logger of the application, whose level and format are not modified.
 * Transfer spec:
   * New parameter `filters`: include and exclude rules applied in the order of the list (`ascp` options `-N` and `-E`). `transferd` and `connect` apply the rules by kind: an order that they cannot respect is refused.
   * New parameters `read_block_size` and `write_block_size` (`-g`, `-G`), `use_ipv6` (`-6`), `wss_cert_auth_path` (agent `direct`: certificate authority for Web Socket, security level `low`) and `http_fallback_proxy` (`-x` and its credentials, agents `direct` and `transferd`).
@@ -51,7 +57,7 @@ Highlights:
     * Install: `plugins install|uninstall|outdated|update|verify`, `plugins family install`. The newest version compatible with this version of `ascli` is installed.
     * Reproduce: `plugins export|import` (lock file), `plugins market pack` (archive for a host without network, with the gems of the plugins).
     * Publish: `plugins market index` generates the index of a market.
-  * Plugin API 1.0 for plugins outside of the gem, see `docs/PLUGIN_API.md`. Manifest of a plugin bundle: new fields `version`, `engine` (versions of the plugin API supported), `description`, `families`, `keywords` and `replaces`; an entry of `depends` may name another market or require a version. The specs of a bundle (folder `spec/`) use the test kit of the gem (`require 'aspera/cli/test_kit'`): commands run without network nor configuration file.
+  * Plugin API 1.1 for plugins outside of the gem, see `docs/PLUGIN_API.md`. Manifest of a plugin bundle: new fields `version`, `engine` (versions of the plugin API supported), `description`, `families`, `keywords` and `replaces`; an entry of `depends` may name another market or require a version. The specs of a bundle (folder `spec/`) use the test kit of the gem (`require 'aspera/cli/test_kit'`): commands run without network nor configuration file.
   * `plugins create <NAME> [<FOLDER>]` creates a plugin bundle: a folder with a manifest, the commands and a spec. It created a single file, and replaced an existing one; plugins in a single file still work.
   * `plugins list`: new columns `version`, `source` (`builtin`, `market` or `local`) and `market`; column `path` is no longer shown by default (`--out.fields=DEF,path`). It also lists the plugins replaced by a plugin of the same name, and the bundles without commands. `plugins show` gives the new fields of the manifest.
   * Gems of plugins (field `gems` of a manifest) are also loaded from folder `gems/<RUBY_ABI>` of the configuration folder, also with the portable packages and the container. The error for a missing gem gives the command that installs it there.
@@ -89,6 +95,7 @@ Highlights:
   * A secret given as a number (e.g. in JSON) is hidden in results: only a text was hidden.
   * Option `http` (and `http_options`), key `ssl_options`: names are added to, or removed from, the default options, as the manual says (they were applied to an empty list), and an integer is accepted (it was refused).
   * Option `poll`: the locks of option `lock` are held, and temporary files are kept, until polling ends. They were released and deleted before the first run: another instance could run at the same time.
+  * Option `cache_tokens=no`: a command creates one token, kept in memory until it ends. It created a token for each HTTP request (with `--auth=web`: one login per request).
   * OAuth token cache: a token that can be refreshed is kept until its refresh token expires, else for `token_cache_max_age`, now 30 days by default. It was deleted 30 minutes after it was obtained: e.g. with `--auth=web` (`shares`, `faspex5`, `aoc`), the browser login was asked again. `token_cache_max_age` in the default preset of a plugin is taken into account (it was ignored).
   * Errors of REST APIs: the message is given once, with the code of error of the product, then the method, URL (without query) and HTTP status. It was repeated (e.g. `invalid_grant`, `error_description: bad key`, `bad key`). When the format of an error is not known, an excerpt of the response is given.
   * `--format=table` and `csv`: a field with value `null` is displayed as `<null>`, as the manual says (it was not displayed).

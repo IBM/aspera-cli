@@ -11,6 +11,7 @@ require 'json'
 require 'net/http'
 require 'openssl'
 require 'pp'
+require 'securerandom'
 require 'shellwords'
 require 'stringio'
 require 'webrick'
@@ -18,6 +19,7 @@ require 'webrick/https'
 
 # Classes of Ruby, shared with the application
 SHARED = [Hash, String, Array, Symbol, Object, Kernel, Module, NilClass, Integer, Proc, Net::HTTP, OpenSSL::SSL::SSLContext, Logger, Logger::Formatter, Logger::Severity].freeze
+PASSWORD = SecureRandom.alphanumeric(20)
 
 # @return [Hash{String => Object}] Location of each method of the shared classes, and their ancestors
 def shared_state
@@ -99,6 +101,31 @@ def tls_results
   end
 end
 
+# Lines of the library in the logger of the application, as Rails makes it: broadcast to two outputs, one with tags
+# @return [Hash{String => Object}] What the outputs have
+def logger_results
+  outputs = Array.new(2) { StringIO.new }
+  loggers = outputs.map { |output| ActiveSupport::Logger.new(output) }
+  application = ActiveSupport::BroadcastLogger.new(ActiveSupport::TaggedLogging.new(loggers.first), loggers.last)
+  settings = -> { loggers.map { |logger| [logger.level, logger.formatter] } }
+  initial = settings.call
+  Aspera::Log.instance.logger = application
+  application.tagged('job1') do
+    Aspera::Log.log.info("password=#{PASSWORD}")
+    Aspera::Log.log.error(RuntimeError.new("password=#{PASSWORD}"))
+    Aspera::Log.dump(:data, {'password' => PASSWORD, 'name' => 'visible'})
+    Aspera::Log.log.trace1('trace not enabled')
+  end
+  texts = outputs.map(&:string)
+  parts = ['password=', 'RuntimeError', 'visible', 'trace not enabled']
+  {
+    secret_shown: texts.map { |text| text.include?(PASSWORD) },
+    lines:        texts.map { |text| parts.select { |part| text.include?(part) } },
+    tagged:       texts.map { |text| text.include?('[job1]') },
+    unchanged:    settings.call == initial
+  }
+end
+
 before = {state: shared_state, line: other_logger_line}
 $LOAD_PATH.unshift(File.expand_path('../../../lib', __dir__))
 require 'aspera/plugins/faspex5/api'
@@ -112,6 +139,7 @@ result = {
   deep_merge:        {a: 1}.deep_merge({a: 2}) { |_key, one, two| one + two },
   authorizations:    authorizations,
   tls:               tls_results,
+  logger:            logger_results,
   other_logger_same: other_logger_line == before[:line],
   cli_files:         $LOADED_FEATURES.filter_map { |path| path[%r{/lib/aspera/(cli/.*)}, 1] }.sort
 }
