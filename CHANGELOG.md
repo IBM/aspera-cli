@@ -86,6 +86,8 @@ Highlights:
 
 ### Issues Fixed
 
+* `ats`:
+  * `api_key` without option `instance`, on an IBM Cloud account without ATS instance: it says so, a request without instance was sent.
 * `httpgw`:
   * Upload: an error sent by the HTTP Gateway after the last data was ignored, the transfer was reported as successful.
   * A URL that is not of an HTTP Gateway (e.g. a web page answers) is reported as such: it failed with `undefined method 'any?' for nil`.

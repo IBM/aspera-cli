@@ -256,6 +256,7 @@ module Aspera
           instance = options.get_option(:instance)
           if instance.nil?
             instance = ats_api_v2_auth_ibm.read('instances')['data']&.first
+            Aspera.assert(!instance.nil?, type: Cli::Error) { 'No ATS instance in this IBM Cloud account' }
             formatter.display_status("using first instance: #{instance}")
           end
           ats_api_v2_auth_ibm({'X-ATS-Service-Instance-Id' => instance})
