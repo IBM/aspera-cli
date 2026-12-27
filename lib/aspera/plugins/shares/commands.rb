@@ -200,11 +200,16 @@ module Aspera
         # local group users: same operations (no create), via data/local_groups/{id}/local_users
         LOCAL_GROUP_USERS_OPS = GROUP_USERS_OPS
         # Arguments of group users commands, by operation
+        GROUP_USERS_ID_ARG = {name: :user_id, description: identifier_description('user'), type: :identifier}.freeze
         GROUP_USERS_ARGS = {
-          show:   [{name: :user_id, type: :identifier}],
-          modify: [{name: :user_id, type: :identifier}, {name: :user, type: Hash}],
-          delete: [{name: :user_id, type: :identifier}]
+          show:   [GROUP_USERS_ID_ARG],
+          modify: [GROUP_USERS_ID_ARG, {name: :user, description: body_description(:modify, 'user'), type: Hash}],
+          delete: [GROUP_USERS_ID_ARG]
         }.freeze
+        # Percent selector of users and groups, in descriptions of arguments
+        SELECTORS = {user: '%username:<NAME>', group: '%name:<NAME>'}.freeze
+        SHARE_ID_DESCRIPTION = identifier_description('share', '%name:<NAME>')
+        private_constant :GROUP_USERS_ID_ARG, :SELECTORS, :SHARE_ID_DESCRIPTION
 
         # --- DSL ---
 
@@ -223,8 +228,8 @@ module Aspera
             command :create,
               description: 'Notify Shares of a completed transfer (triggers email alerts)',
               arguments: [
-                {name: :share_id, type: :identifier, lookup: :lookup_share_id_user},
-                {name: :event, type: Hash}
+                {name: :share_id, description: SHARE_ID_DESCRIPTION, type: :identifier, lookup: :lookup_share_id_user},
+                {name: :event, description: 'Transfer to notify, with key faux_transfer', type: Hash}
               ]
           end
         end
@@ -252,17 +257,17 @@ module Aspera
               action: ->(**) { entity_list(api: @api_shares_admin, entity: 'directories') }
             command :show,
               description: 'Get details of an authentication directory',
-              arguments: [{name: :directory_id, type: :identifier}]
+              arguments: [{name: :directory_id, description: 'Directory URN, as shown by `directory list`', type: :identifier}]
             command :users,
               description: 'Search users in a directory',
-              arguments: [{name: :directory_id, type: :identifier}]
+              arguments: [{name: :directory_id, description: 'Directory URN, as shown by `directory list`', type: :identifier}]
             command :groups,
               description: 'Search groups in a directory',
-              arguments: [{name: :directory_id, type: :identifier}]
+              arguments: [{name: :directory_id, description: 'Directory URN, as shown by `directory list`', type: :identifier}]
           end
           command :authenticate,
             description: 'Validate credentials and optionally check a permission',
-            arguments: [{name: :credentials, type: Hash}]
+            arguments: [{name: :credentials, description: 'Credentials: username, password, optionally required_permission', type: Hash}]
           # user / group: sub-commands per location, generated for both entity types
           %i[user group].each do |entity_type|
             commands_under entity_type do
@@ -281,6 +286,7 @@ module Aspera
                   name:           entity_type.to_s,
                   operations:     Operations::ALL - %i[create modify],
                   lookup:         lookup_method_all,
+                  selector:       SELECTORS[entity_type],
                   display_fields: user_fields && (user_fields + %w[directory_user])
                 # share_permissions are read-only: tell where they are granted
                 grant_hint = "read-only, grant with: admin share #{entity_type}_permissions"
@@ -294,14 +300,14 @@ module Aspera
                     end
                   command setting,
                     description: setting.eql?(:share_permissions) ? "Permissions of a #{entity_type} on shares (#{grant_hint})" : "Manage #{entity_noun(setting, singular: false)} for a #{entity_type}",
-                    arguments: [{name: :"#{entity_type}_id", type: :identifier, lookup: lookup_method_all}]
+                    arguments: [{name: :"#{entity_type}_id", description: identifier_description(entity_type.to_s, SELECTORS[entity_type]), type: :identifier, lookup: lookup_method_all}]
                   commands_under setting do
                     setting_ops.each do |op|
                       # share_permissions > show needs a share identifier (list does not), modify needs data
                       op_args =
                         case op
-                        when :show   then setting.eql?(:share_permissions) ? [{name: :share_id, type: :identifier, lookup: :lookup_share_id}] : nil
-                        when :modify then [{name: setting, type: Hash}]
+                        when :show   then setting.eql?(:share_permissions) ? [{name: :share_id, description: SHARE_ID_DESCRIPTION, type: :identifier, lookup: :lookup_share_id}] : nil
+                        when :modify then [{name: setting, description: body_description(:modify, entity_noun(setting, singular: false)), type: Hash}]
                         end
                       op_description =
                         case [setting, op]
@@ -316,7 +322,7 @@ module Aspera
                 if entity_type.eql?(:group)
                   command :users,
                     description: 'Manage users of a group',
-                    arguments: [{name: :group_id, type: :identifier, lookup: :lookup_shares_group_all_id}]
+                    arguments: [{name: :group_id, description: identifier_description('group', SELECTORS[:group]), type: :identifier, lookup: :lookup_shares_group_all_id}]
                   commands_under :users do
                     GROUP_USERS_OPS.each do |op|
                       command op, description: "#{op.capitalize} users of a group", arguments: GROUP_USERS_ARGS[op]
@@ -332,18 +338,19 @@ module Aspera
                   api:            :@api_shares_admin,
                   name:           "local #{entity_type}",
                   lookup:         lookup_method_local,
+                  selector:       SELECTORS[entity_type],
                   display_fields: user_fields,
                   body_component: API_SCHEMA
                 if entity_type.eql?(:group)
                   command :users,
                     description: 'Manage users of a local group',
-                    arguments: [{name: :group_id, type: :identifier, lookup: :lookup_shares_group_local_id}]
+                    arguments: [{name: :group_id, description: identifier_description('local group', SELECTORS[:group]), type: :identifier, lookup: :lookup_shares_group_local_id}]
                   commands_under :users do
                     LOCAL_GROUP_USERS_OPS.each do |op|
                       local_op_args =
                         case op
-                        when :show, :delete then [{name: :user_id, type: :identifier}]
-                        when :modify then [{name: :user_id, type: :identifier}, {name: :user, type: Hash}]
+                        when :show, :delete then [GROUP_USERS_ID_ARG]
+                        when :modify then GROUP_USERS_ARGS[:modify]
                         end
                       command op, description: "#{op.capitalize} users of a local group", arguments: local_op_args
                     end
@@ -354,13 +361,13 @@ module Aspera
               # ldap: add only
               commands_under :ldap do
                 command :add, description: "Add a LDAP #{entity_type}",
-                  arguments: [{name: entity_type, bulk: true}]
+                  arguments: [{name: entity_type, description: "Name of the LDAP #{entity_type} to add", bulk: true}]
               end
 
               # saml: import only
               commands_under :saml do
                 command :import, description: "Import a SAML #{entity_type}",
-                  arguments: [{name: entity_type, type: Hash, bulk: true}]
+                  arguments: [{name: entity_type, description: 'SAML entry: id, name_id, optionally email, given_name, surname', type: Hash, bulk: true}]
               end
 
               # search: list + show by URN + (groups only) members
@@ -372,11 +379,11 @@ module Aspera
                   action: ->(**) { entity_list(api: @api_shares_admin, entity: entity_plural_search, items_key: 'members') }
                 command :show,
                   description: "Get directory #{entity_type} details by URN",
-                  arguments: [{name: :"#{entity_type}_urn", type: :identifier}]
+                  arguments: [{name: :"#{entity_type}_urn", description: "#{entity_type.capitalize} URN, as shown by `search list`", type: :identifier}]
                 if entity_type.eql?(:group)
                   command :members,
                     description: 'Search members in a directory group',
-                    arguments: [{name: :group_urn, type: :identifier}]
+                    arguments: [{name: :group_urn, description: 'Group URN, as shown by `search list`', type: :identifier}]
                 end
               end
             end
@@ -405,14 +412,15 @@ module Aspera
             api:            :@api_shares_admin,
             display_fields: SHARE_DISPLAY_FIELDS,
             body_component: API_SCHEMA,
-            lookup:         :lookup_share_id
+            lookup:         :lookup_share_id,
+            selector:       '%name:<NAME>'
           command :user_permissions,
             description: 'Manage user permissions on a share',
-            arguments: [{name: :share_id, type: :identifier, lookup: :lookup_share_id}],
+            arguments: [{name: :share_id, description: SHARE_ID_DESCRIPTION, type: :identifier, lookup: :lookup_share_id}],
             setup: :setup_share_permissions
           command :group_permissions,
             description: 'Manage group permissions on a share',
-            arguments: [{name: :share_id, type: :identifier, lookup: :lookup_share_id}],
+            arguments: [{name: :share_id, description: SHARE_ID_DESCRIPTION, type: :identifier, lookup: :lookup_share_id}],
             setup: :setup_share_permissions
         end
 
@@ -423,6 +431,7 @@ module Aspera
               api:            :@api_shares_admin,
               name:           entity_noun(perm_type),
               id_name:        :"#{entity_type}_id",
+              id_description: identifier_description(entity_type.to_s, SELECTORS[entity_type]),
               lookup:         :"lookup_shares_#{entity_type}_all_id",
               body_component: API_SCHEMA,
               schema_entity:  "data/shares/{share_id}/#{perm_type}"
