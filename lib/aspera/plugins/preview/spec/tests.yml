@@ -17,6 +17,13 @@ prev_dcm_mm:
     - "@preset:file.dcm"
     - --base=$(TMP / 'prev_dcm_mm')
     - --detect-mime=yes
+# converted in a sandbox (Linux: `bwrap`), else error image and a warning
+prev_svg:
+  args:
+    - preview
+    - test
+    - $(DOC / 'art/mascot.svg')
+    - --base=$(TMP / 'prev_svg')
 prev_jpg_unk_mm:
   args:
     - preview

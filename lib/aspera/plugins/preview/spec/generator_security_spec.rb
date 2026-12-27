@@ -7,10 +7,11 @@
 # run programs, or interpret the content as commands. Real ImageMagick and `ffmpeg`, harmless files only (markers in a temporary folder).
 # A tool that is not installed skips its tests.
 
-# spellchecker:ignore findfont scalefont setfont moveto showpage viewbox conv libx nendobj nendstream nstartxref
+# spellchecker:ignore viewbox conv libx nendobj nendstream nstartxref
 
 require 'spec_helper'
 require_relative '../generator'
+require_relative 'image_samples'
 require 'tmpdir'
 
 module Aspera
@@ -125,11 +126,26 @@ module Aspera
               expect(File.size(generate('jpeg.png'))).to(be_positive)
             end
 
-            {'svg' => 'SVG', 'png' => 'SVG named .png'}.each do |extension, title|
-              it "refuses a #{title} that draws a local file" do
-                write("drawing.#{extension}", svg(File.join(@tmp, 'marker.png')))
-                expect { generate("drawing.#{extension}") }.to(raise_error(Aspera::Error, /not an image of a supported format/))
-                expect(Dir.children(File.join(@tmp, 'out'))).to(be_empty)
+            # Formats that ImageMagick reads itself: see `image_converter_spec.rb` and `image_formats_spec.rb`
+            it 'converts formats without a known MIME type, DICOM, and the merged layers of GIMP' do
+              write('scan.dcm', ImageSamples.dicom(64, 48, pixels: [0, 0, 200].pack('C3') * (64 * 48)))
+              write('scan', File.binread(File.join(@tmp, 'scan.dcm')))
+              write('raster.sun', "\x59\xA6\x6A\x95".b + [64, 48, 24, 64 * 48 * 3, 1, 0, 0].pack('N7') + ([200, 0, 0].pack('C3') * (64 * 48)))
+              write('layers.xcf', ImageSamples.xcf(64, 48, [{width: 32, height: 48, rgb: [0, 0, 200]}, {width: 64, height: 48, rgb: [0, 0, 100]}]))
+              %w[scan.dcm scan raster.sun].each do |name|
+                red, green, blue = color(generate(name))
+                expect([red, green]).to(all(be < 10), name)
+                expect(blue).to(be_within(10).of(200), name)
+              end
+              expect(color(generate('layers.xcf'))[2]).to(be_within(15).of(150))
+            end
+
+            it 'reads another format named with one of these extensions by its content, or refuses it' do
+              %w[dcm ico cur pcx pef orf xcf hdr].each do |extension|
+                FileUtils.cp(File.join(@tmp, 'photo.jpg'), File.join(@tmp, "other.#{extension}"))
+                expect(color(generate("other.#{extension}"))[2]).to(be > 192, extension)
+                write("data.#{extension}", "\0\x01not an image")
+                expect { generate("data.#{extension}") }.to(raise_error(Aspera::Error), extension)
               end
             end
 
@@ -153,13 +169,11 @@ module Aspera
               expect { generate('text.png') }.to(raise_error(Aspera::Error, /not an image of a supported format/))
             end
 
-            it 'does not convert PostScript, fonts and other formats that ImageMagick gives to programs' do
-              program = "%!PS\n/Courier findfont 12 scalefont setfont 72 72 moveto (PS) show showpage\n"
-              write('program.ps', program)
-              expect { generator('program.ps') }.to(raise_error(Aspera::AssertError, /no conversion type/))
-              # found in the content
-              write('program.pdf', program)
-              expect { generator('program.pdf', mime: 'application/pdf') }.to(raise_error(Aspera::AssertError, /no conversion type/))
+            it 'does not convert fonts and other formats that ImageMagick gives to programs' do
+              {'a.ttf' => "\0\x01\0\0\0\x0C".b, 'a.msl' => '<?xml version="1.0"?><image/>', 'a.hpgl' => "\eE\e%0BIN;SP1;".b}.each do |name, content|
+                write(name, content)
+                expect { generator(name) }.to(raise_error(Aspera::AssertError, /no (?:conversion|MIME) type/), name)
+              end
             end
 
             it 'refuses images when ImageMagick does not apply the policy' do
@@ -183,14 +197,14 @@ module Aspera
               it "refuses #{format} for images" do
                 input = write("policy.#{format}", instance_exec(@tmp, &content))
                 expect { Utils.magick("#{format}:#{input}[0]", "png:#{File.join(folder, 'out.png')}", folder: folder, read: ImageFormats::CODERS) }
-                  .to(raise_error(RuntimeError, /not authorized/))
+                  .to(raise_error(RuntimeError, /not (?:authorized|allowed)/))
               end
             end
 
             it 'refuses PDF without the delegates of Ghostscript' do
               input = write('policy.pdf', "%PDF-1.4\n")
               expect { Utils.magick("pdf:#{input}[0]", "png:#{File.join(folder, 'out.png')}", folder: folder, read: %w[PDF]) }
-                .to(raise_error(RuntimeError, /not authorized/))
+                .to(raise_error(RuntimeError, /not (?:authorized|allowed)/))
             end
 
             it 'is the one of the server for the formats of images' do

@@ -6,6 +6,6 @@
   <policy domain="filter" rights="none" pattern="*"/>
   <policy domain="path" rights="none" pattern="@*"/>
   <policy domain="coder" rights="none" pattern="*"/>
-  <policy domain="coder" rights="read" pattern="{ARW,BMP,CR2,DNG,DPX,EXR,GIF,HEIC,ICC,J2K,JP2,JPEG,NEF,PNG,PSD,TGA,TIFF}"/>
+  <policy domain="coder" rights="read" pattern="{ARW,AVIF,BMP,CIN,CR2,CR3,CUR,DCM,DDS,DNG,DPX,EXR,FITS,GIF,HDR,HEIC,ICC,ICO,ICON,J2K,JP2,JPEG,NEF,ORF,PCX,PEF,PNG,PNM,PSD,QOI,RAF,RW2,SGI,SUN,TGA,TIFF,XCF}"/>
   <policy domain="coder" rights="read | write" pattern="WEBP"/>
 </policymap>

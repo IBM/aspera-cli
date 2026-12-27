@@ -7,6 +7,7 @@ require_relative '../../cli/plugins/basic_auth'
 require_relative 'generator'
 require_relative 'utils'
 require_relative 'file_types'
+require_relative 'vector_converter'
 require_relative '../../transfer/spec'
 require_relative '../../schema/registry'
 require_relative '../../persistency_action_once'
@@ -662,6 +663,7 @@ module Aspera
         def tools_cleanup
           FileTypes.instance.detect_mime = options.get_option(:detect_mime, mandatory: true)
           Utils.check_tools(@option_skip_types, font: @gen_options.thumb_text_font)
+          VectorConverter.check unless @option_skip_types.include?(:image)
           FileUtils.mkdir_p(@tmp_folder)
           Log.log.debug { "tmpdir: #{@tmp_folder}" }
           yield

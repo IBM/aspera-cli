@@ -5,6 +5,9 @@
 
 require_relative '../../log'
 require_relative '../../assert'
+require_relative 'image_formats'
+require_relative 'vector_formats'
+require 'pathname'
 require 'singleton'
 require 'marcel'
 
@@ -23,13 +26,16 @@ module Aspera
         CONVERSION_TYPES = %i[image office pdf plaintext video].freeze
 
         # Special cases for MIME types
-        # Images are only the formats of `ImageFormats`, found from the content: PostScript, fonts, MSL, HPGL... (that ImageMagick
+        # Images are only the formats of `ImageFormats` and `VectorFormats`, found from the content: fonts, MSL, HPGL... (that ImageMagick
         # converted, also with external programs) are not converted.
         # spellchecker:disable
         SUPPORTED_MIME_TYPES = {
+          'application/dicom'                  => :image,
           'application/json'                   => :plaintext,
           'text/plain'                         => :plaintext,
           'application/pdf'                    => :pdf,
+          # Also EPS, see `VectorFormats`
+          'application/postscript'             => :image,
           'audio/ogg'                          => :video,
           'application/mxf'                    => :video,
           'application/mac-binhex40'           => :office,
@@ -82,8 +88,10 @@ module Aspera
           exists = File.exist?(filepath)
           mimetype = Marcel::MimeType.for(exists ? Pathname.new(filepath) : nil, name: File.basename(filepath), declared_type: mimetype)
           mimetype = 'text/plain' if mimetype.eql?(TYPE_NOT_FOUND) && exists && ascii_text_file?(filepath)
-          Aspera.assert(!mimetype.eql?(TYPE_NOT_FOUND)) { "no MIME type found for #{File.basename(filepath)}" }
           conversion_type = mime_to_type(mimetype)
+          # Formats of images without a known MIME type, or whose extension has another meaning
+          conversion_type = :image if conversion_type.nil? && image_format?(filepath, exists)
+          Aspera.assert(!(conversion_type.nil? && mimetype.eql?(TYPE_NOT_FOUND))) { "no MIME type found for #{File.basename(filepath)}" }
           Aspera.assert(!conversion_type.nil?) { "no conversion type found for #{File.basename(filepath)}" }
           Log.log.trace1 { "conversion_type(#{File.basename(filepath)}): #{conversion_type.class.name} [#{conversion_type}]" }
           return conversion_type
@@ -93,6 +101,15 @@ module Aspera
 
         TYPE_NOT_FOUND = 'application/octet-stream'
         ACCEPT_CTRL_CHARS = [9, 10, 13].freeze
+
+        # @param exists [Boolean] `false` if the file is not downloaded yet: only its name is known
+        # @return [Boolean] `true` if it is an image of `ImageFormats` or `VectorFormats`
+        def image_format?(path, exists)
+          return ImageFormats.extension?(path) unless exists
+          return false unless File.file?(path)
+          head = File.binread(path, VectorFormats::HEAD_SIZE).to_s
+          !(ImageFormats.find(head, path) || VectorFormats.find(head, path)).nil?
+        end
 
         # Returns true if the file looks like ASCII text (printable ASCII + \t, \r, \n, space).
         # It reads only a small prefix (default: 64KB) and fails fast on the first bad byte.

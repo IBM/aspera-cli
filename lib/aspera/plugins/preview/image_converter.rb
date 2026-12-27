@@ -144,8 +144,12 @@ module Aspera
           Aspera.assert(position.positive?, type: StreamSession::FormatError) { 'empty file' }
         end
 
-        # @return [Boolean] `true` for a DPX that is not logarithmic
-        def video_dpx? = @format.eql?('dpx') && !DPX_LOGARITHMIC.include?(File.binread(path('image'), 1, DPX_TRANSFER)&.ord)
+        # Images whose values are ready for a display, but that ImageMagick takes for linear light: they would be too bright
+        # @return [Boolean] `true` for a DPX that is not logarithmic, and for DICOM
+        def display_values?
+          return true if @format.eql?('dcm')
+          @format.eql?('dpx') && !DPX_LOGARITHMIC.include?(File.binread(path('image'), 1, DPX_TRANSFER)&.ord)
+        end
 
         # @return [Process::Status]
         def run_magick
@@ -174,9 +178,9 @@ module Aspera
         def arguments
           [
             *LIMITS.flat_map { |name, value| ['-limit', name, value] }, '-limit', 'thread', @threads,
-            # first image only, for a PSD: all its layers merged
-            "#{@format}:#{path('image')}[0]",
-            *(video_dpx? ? %w[-set colorspace sRGB] : []),
+            # first image only, for a PSD or a XCF: all its layers merged
+            *ImageFormats.input(@format, path('image')),
+            *(display_values? ? %w[-set colorspace sRGB] : []),
             '-print', '%w %h %[orientation]\n',
             '-resize', "#{MAX_SIDE}x#{MAX_SIDE}>",
             # a color profile in the image is applied, then CMYK without profile, linear light (EXR)... are converted

@@ -100,10 +100,10 @@ paths:
       description: |
         The image is reduced to fit in 2560 x 2560 pixels, never enlarged, and turned as its EXIF orientation tells.
         Colors are converted to sRGB, transparency is kept, metadata (EXIF, GPS position...) are removed.
-        Of a file with several images, only the first one is converted; the layers of a PSD are merged.
+        Of a file with several images, only the first one is converted; the layers of a PSD or XCF are merged.
 
-        Formats read: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (DNG, CR2, NEF, ARW), if the ImageMagick of the server reads them.
-        The format is found in the content of the file. The extension is used only for TGA and camera RAW.
+        Formats read: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, XCF (GIMP), JPEG 2000, HEIC, AVIF, QOI, DPX, Cineon, EXR, Radiance HDR, TGA, SGI, DDS, PCX, Sun Raster, ICO, CUR, PNM (PBM, PGM, PPM, PAM, PFM), DICOM, FITS, and camera RAW (DNG, CR2, CR3, NEF, ARW, ORF, RAF, RW2, PEF), if the ImageMagick of the server reads them.
+        The format is found in the content of the file. The extension is used only for TGA, ICO, CUR, PCX, and the camera RAW formats based on TIFF (DNG, CR2, NEF, ARW, PEF).
       requestBody:
         $ref: '#/components/requestBodies/Source'
       responses:
@@ -127,11 +127,50 @@ paths:
                 type: integer
                 minimum: 1
             X-Image-Codec:
-              description: Codec of the original image, as named by `ffmpeg`. For camera RAW, name of the format.
+              description: Codec of the original image, as named by `ffmpeg`. For camera RAW, and formats that `ffmpeg` does not read, name of the format.
               required: true
               schema:
                 type: string
-                enum: [mjpeg, png, gif, bmp, webp, tiff, psd, jpeg2000, dpx, exr, targa, hevc, dng, cr2, nef, arw]
+                enum:
+                  - mjpeg
+                  - png
+                  - gif
+                  - bmp
+                  - webp
+                  - tiff
+                  - psd
+                  - jpeg2000
+                  - dpx
+                  - exr
+                  - targa
+                  - hevc
+                  - av1
+                  - dicom
+                  - xcf
+                  - ico
+                  - cur
+                  - hdr
+                  - fits
+                  - cineon
+                  - sgi
+                  - dds
+                  - pcx
+                  - sunrast
+                  - qoi
+                  - pbm
+                  - pgm
+                  - ppm
+                  - pam
+                  - pfm
+                  - dng
+                  - cr2
+                  - cr3
+                  - nef
+                  - arw
+                  - orf
+                  - raf
+                  - rw2
+                  - pef
           content:
             image/webp: {}
         '400':

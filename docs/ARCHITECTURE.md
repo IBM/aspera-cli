@@ -710,7 +710,15 @@ Communication via:
 - **gRPC**: Transfer Daemon communication
 - **JSON-RPC**: Desktop client communication ([`lib/aspera/json_rpc/`](../lib/aspera/json_rpc/))
 - **MCP**: Model Context Protocol for AI assistant integration
-- **External Tools**: Integration with system utilities (e.g. ffmpeg, ImageMagick, LibreOffice for previews)
+- **External Tools**: Integration with system utilities (e.g. ffmpeg, ImageMagick, LibreOffice for previews). See "Files that are not trusted" for the files given to those of plugin `preview`.
+
+#### Files that are not trusted
+
+Plugin `preview` converts files that anybody can upload. No tool chooses how to read them:
+
+- `Preview::ImageFormats`: formats of ImageMagick, found in the content. The format is always given explicitly, with a security policy of the plugin (`magick/policy.xml`, same list of formats): only formats that read no other file. Used by the generator and by the server (`ImageConverter`).
+- `Preview::VectorFormats`: formats that are like programs (SVG, PostScript, EPS). `VectorConverter` converts them to PNG in `Preview::Sandbox`, for the generator only; the PNG is not trusted, and is converted as another image.
+- `Preview::Sandbox`: runs one program on the files of one folder, isolated by the operating system (`bwrap` on Linux, `sandbox-exec` on macOS): no network, no other local file than those of the installed programs, limits. It is checked once per process (`available?`): when it does not work, nothing is executed, there is neither fallback nor option. It does not depend on the formats: other tools (e.g. LibreOffice, `ffmpeg`, `pdftoppm`) can be executed with it.
 
 ## Data Flow
 

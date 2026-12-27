@@ -13,9 +13,12 @@ autoloaded
 binutils
 bootstrapper
 BRTT
+bubblewrap
 bwdif
 BWMEAS
+bwrap
 choco
+Cineon
 ciphertext
 clickjacking
 CLICOLOR
@@ -39,6 +42,8 @@ deint
 demuxers
 devel
 devkit
+DICM
+DICOM
 DOCKERHUB
 Docsify
 drun
@@ -164,6 +169,7 @@ redist
 Redistributable
 referer
 revdep
+rlimit
 rmtree
 routable
 rubyinstaller
@@ -185,6 +191,7 @@ SSEAR
 subsampling
 subshell
 substr
+sunrast
 superfences
 systemsetup
 tamatebako
@@ -198,6 +205,7 @@ Tpng
 TRUNC
 Typst
 unoconv
+unsetenv
 usepackage
 vals
 venv

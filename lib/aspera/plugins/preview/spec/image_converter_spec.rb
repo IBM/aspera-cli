@@ -9,6 +9,7 @@
 require 'spec_helper'
 require_relative '../stream_servlet'
 require_relative 'server_api'
+require_relative 'image_samples'
 require 'json'
 require 'net/http'
 require 'securerandom'
@@ -159,16 +160,74 @@ module Aspera
           'JPEG 2000 code stream' => ['a.j2k',     'jpeg2000', *plain],
           'DPX'                   => ['a.dpx',     'dpx',      *plain, '-depth', '10'],
           'EXR, linear light'     => ['a.exr',     'exr',      *plain, '-colorspace', 'RGB'],
-          'TGA'                   => ['a.tga',     'targa',    *plain]
+          'TGA'                   => ['a.tga',     'targa',    *plain],
+          'AVIF'                  => ['a.avif',    'av1',      *plain],
+          'ICO, PNG inside'       => ['png.ico',   'ico',      '-size', '256x160', plain.last],
+          'ICO, BMP inside'       => ['bmp.ico',   'ico',      '-size', '64x40', plain.last],
+          'Radiance HDR'          => ['a.hdr',     'hdr',      *plain, '-colorspace', 'RGB'],
+          'Cineon'                => ['a.cin',     'cineon',   *plain],
+          'SGI'                   => ['a.sgi',     'sgi',      *plain],
+          'SGI, compressed'       => ['rle.rgb',   'sgi',      *plain, '-compress', 'RLE', 'sgi:'],
+          'DDS'                   => ['a.dds',     'dds',      *plain],
+          'PCX'                   => ['a.pcx',     'pcx',      *plain],
+          'Sun Raster'            => ['a.ras',     'sunrast',  *plain],
+          'QOI'                   => ['a.qoi',     'qoi',      *plain],
+          'PPM'                   => ['a.ppm',     'ppm',      *plain],
+          'PPM in text'           => ['text.ppm',  'ppm',      *plain, '-compress', 'none'],
+          'PPM with a comment'    => ['c.pnm',     'ppm',      *plain, '-set', 'comment', 'a comment'],
+          'PAM'                   => ['a.pam',     'pam',      *plain],
+          'PFM'                   => ['a.pfm',     'pfm',      *plain]
         }.each do |title, (name, codec, *arguments)|
           it "converts: #{title}" do
             format = arguments.last.end_with?(':') ? arguments.pop : ''
             skip('format not written by this ImageMagick') unless magick(*arguments, "#{format}#{File.join(@docroot, name)}")
+            size = arguments[arguments.index('-size') + 1].split('x').map(&:to_i)
             width, height, file = converted("/#{name}", codec)
-            expect([width, height]).to(eq([320, 200]))
-            expect(webp_size(file)).to(eq([320, 200]))
+            expect([width, height]).to(eq(size))
+            expect(webp_size(file)).to(eq(size))
             mean_color(file).first(3).zip(color).each { |found, expected| expect(found).to(be_within(6).of(expected)) }
           end
+        end
+
+        {'as they are' => :pixels, 'in JPEG' => :jpeg}.each do |title, content|
+          it "converts: DICOM, pixels #{title}" do
+            magick(*plain, '-quality', '100', File.join(@tmp, 'inside.jpg'))
+            data = {pixels: color.pack('C3') * (320 * 200), jpeg: File.binread(File.join(@tmp, 'inside.jpg'))}
+            write('a.dcm', ImageSamples.dicom(320, 200, content => data[content]))
+            width, height, file = converted('/a.dcm', 'dicom')
+            expect([width, height]).to(eq([320, 200]))
+            mean_color(file).first(3).zip(color).each { |found, expected| expect(found).to(be_within(6).of(expected)) }
+          end
+        end
+
+        it 'converts: DICOM and FITS, in gray' do
+          write('gray.dcm', ImageSamples.dicom(32, 20, pixels: "\x40\xA0" * 320, gray: true))
+          expect(mean_color(converted('/gray.dcm', 'dicom').last).first(3)).to(all(be_within(6).of(0x70)))
+          magick('-size', '32x20', 'xc:gray(100)', File.join(@docroot, 'gray.fits'))
+          expect(mean_color(converted('/gray.fits', 'fits').last).first(3)).to(all(be_within(6).of(100)))
+        end
+
+        it 'converts: CUR' do
+          magick('-size', '64x40', plain.last, "ico:#{File.join(@tmp, 'a.ico')}")
+          content = File.binread(File.join(@tmp, 'a.ico'))
+          # type, and position of the pointer
+          content[2] = "\x02"
+          content[10, 4] = [3, 4].pack('v2')
+          write('a.cur', content)
+          width, height, file = converted('/a.cur', 'cur')
+          expect([width, height]).to(eq([64, 40]))
+          mean_color(file).first(3).zip(color).each { |found, expected| expect(found).to(be_within(6).of(expected)) }
+        end
+
+        it 'converts: XCF, visible layers merged' do
+          layers = [{width: 320, height: 200, rgb: [0, 0, 255], visible: false}, {width: 160, height: 200, rgb: color, x: 160}, {width: 320, height: 200, rgb: color}]
+          write('a.xcf', ImageSamples.xcf(320, 200, layers))
+          width, height, file = converted('/a.xcf', 'xcf')
+          expect([width, height]).to(eq([320, 200]))
+          mean_color(file).first(3).zip(color).each { |found, expected| expect(found).to(be_within(6).of(expected)) }
+          layers[1][:rgb] = [0, 0, 0]
+          write('a.xcf', ImageSamples.xcf(320, 200, layers))
+          mean_color(converted('/a.xcf', 'xcf').last).first(3).zip(color).each { |found, expected| expect(found).to(be_within(6).of(expected / 2)) }
         end
 
         it 'converts: camera RAW (DNG), if ImageMagick has LibRaw' do
@@ -212,7 +271,12 @@ module Aspera
           'PDF named as a JPG' => ['pdf.jpg', "%PDF-1.4\n"],
           'list of files'      => ['@list.png', '/etc/passwd'],
           'damaged PNG'        => ['bad.png', "\x89PNG\r\n\x1A\nnothing"],
-          'TIFF named as RAW'  => ['tiff.cr2', "II*\0\x08\0\0\0\0\0"]
+          'TIFF named as RAW'  => ['tiff.cr2', "II*\0\x08\0\0\0\0\0"],
+          'SVG named as a DCM' => ['svg.dcm', svg],
+          'SVG named as an ICO' => ['svg.ico', svg],
+          'SVG named as a PCX' => ['svg.pcx', svg],
+          'SVG in a DICOM'     => ['jpeg.dcm', ImageSamples.dicom(50, 50, jpeg: svg)],
+          'SVG in an ICO'      => ['png.ico', [0, 1, 1, 50, 50, 0, 0, 1, 32, svg.bytesize, 22].pack('v3C4vvVV') + svg]
         }.each do |title, (name, content)|
           it "refuses: #{title}" do
             write(name, content)
@@ -254,7 +318,7 @@ module Aspera
           it "has a policy of ImageMagick that refuses #{format}" do
             write('policy.bin', content)
             allow(described_class).to(receive(:format).and_return([format, format]))
-            expect { engine.image({'type' => 'file', 'path' => '/policy.bin'}) }.to(raise_error(StreamSession::FormatError, /not authorized.*policy/))
+            expect { engine.image({'type' => 'file', 'path' => '/policy.bin'}) }.to(raise_error(StreamSession::FormatError, /not (?:authorized|allowed).*policy/))
           end
         end
 

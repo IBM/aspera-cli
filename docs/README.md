@@ -12554,6 +12554,7 @@ If you use a value different from `16777216`, then specify it using option `max_
 - **FFmpeg** : `ffmpeg` `ffprobe`
 - **LibreOffice** : `unoconv`
 - **Poppler** : `pdftoppm` (recommended: PDF and office documents, see [PDF: `pdftoppm`](#pdf-pdftoppm))
+- **librsvg** : `rsvg-convert`, **Ghostscript** : `gs`, and on Linux **bubblewrap** : `bwrap` (optional: SVG, PostScript and EPS, see [Sandbox: SVG, PostScript, EPS](#sandbox-svg-postscript-eps))
 
 Installation is shown here for Red Hat/Rocky Linux.
 
@@ -12631,6 +12632,37 @@ Without it, ImageMagick converts PDF with Ghostscript (package `ghostscript`), w
 ```shell
 dnf install -y poppler-utils
 ```
+
+#### Sandbox: SVG, PostScript, EPS
+
+SVG and PostScript files are like programs: they can read other files, and PostScript is a programming language.
+They are converted only by a program isolated by the operating system, in a sandbox:
+
+| Operating system | Sandbox                                                          |
+|------------------|------------------------------------------------------------------|
+| Linux            | `bwrap` (bubblewrap)                                             |
+| macOS            | `sandbox-exec` (part of macOS)                                   |
+| Windows, AIX     | None: these files get the error image, as an image that cannot be converted |
+
+`rsvg-convert` (librsvg) converts SVG, and `gs` (Ghostscript) converts PostScript and EPS:
+
+```shell
+dnf install -y bubblewrap librsvg2-tools ghostscript
+```
+
+With `apt`: packages `bubblewrap`, `librsvg2-bin` and `ghostscript`.
+On macOS, with Homebrew: `librsvg` and `ghostscript`.
+
+The programs, and `bash` for the check of the sandbox, must be in `PATH`, and installed in the folders of the system packages (`/usr/bin`, `/usr/local/bin`), of Homebrew or of MacPorts: a program in another folder is not used.
+
+At its first use, `ascli` checks that the sandbox works: a program in it can use its folder, but cannot read nor write another file, nor connect to the network.
+If it does not work, the log tells why, and these files get the error image: they are never converted without sandbox, and there is no option for that.
+`preview check` does this check too, and tells which programs are missing.
+
+> [!NOTE]
+> `bwrap` needs the user namespaces of Linux, that some systems do not allow to users other than `root` (e.g. `kernel.apparmor_restrict_unprivileged_userns` of Ubuntu, `user.max_user_namespaces`), nor do containers with their default settings.
+
+To skip these files, and all other images: `--skip.types=image`.
 
 #### Office: `unoconv` and LibreOffice
 
@@ -12841,11 +12873,19 @@ In this case the `preview` command will first analyze the file content using gem
 The files of the storage come from anybody who can upload, and their previews can be read by the users of the storage.
 So, at any security level, the tools do not choose by themselves how to read a file, and read no other local file:
 
-- **Image**: the format is found in the content of the file, not in its name (except for TGA and camera RAW), and given to ImageMagick.
-  The formats are the same as for the [images of the preview server](#images-of-the-preview-server): JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (with an ImageMagick built with LibRaw).
+- **Image**: the format is found in the content of the file, not in its name (except for [a few formats](#images-of-the-preview-server)), and given to ImageMagick.
+  The formats are the same as for the images of the preview server: see [this list](#images-of-the-preview-server).
   ImageMagick reads the file through a link with a fixed name: `*`, `?`, `[...]` and `%d` in a name are not expanded.
-  Other images, such as SVG, get the error image.
-  PostScript, EPS, fonts, and other formats that ImageMagick converted with external programs, are not previewed.
+  Other images get the error image. Fonts, and other formats that ImageMagick converts with external programs, are not previewed.
+- **SVG** (also compressed: `.svgz`), **PostScript** and **EPS** (first page): converted to PNG in a sandbox, else they get the error image, see [Sandbox: SVG, PostScript, EPS](#sandbox-svg-postscript-eps).
+  The program that reads the file:
+  - has no network, starts no other program, does not see the other processes, and has none of the environment variables of `ascli`
+  - reads only a copy of the file, in a temporary folder, and the libraries, fonts and data of the installed programs: not the storage, nor home folders, nor the configuration
+  - writes only in this temporary folder
+  - is stopped after 60 seconds, and cannot write a file of more than 256 MiB; on Linux, it has at most 2 GiB of memory
+
+  Images and other files that a SVG refers to are not displayed.
+  The file has at most 128 MiB, also once decompressed. The PNG is not trusted: it is checked (120 million pixels at most), then converted by ImageMagick as other images.
 - **Text**: the first 100 lines (at most 64 KiB) are written to a file that ImageMagick reads as text: they are rendered as they are (invalid UTF-8 is replaced with `?`).
 - **PDF**, and office documents converted to PDF: the file starts with `%PDF-`, and is converted with `pdftoppm` (see [PDF: `pdftoppm`](#pdf-pdftoppm)), else with ImageMagick and Ghostscript.
 - **ImageMagick** runs with a security policy given by `ascli`: only the formats of the conversion, no external program (except Ghostscript for PDF without `pdftoppm`), no network access, no file name read in a file.
@@ -12983,17 +13023,27 @@ curl -H 'Authorization: Bearer <API_KEY>' -H 'Content-Type: application/json' -d
 
 The image is reduced to fit in 2560 x 2560 pixels, never enlarged, and turned as its EXIF orientation tells.
 Colors are converted to sRGB, transparency is kept, and metadata (EXIF, GPS position) are removed.
-Of a file with several images, only the first one is converted; the layers of a PSD are merged.
+Of a file with several images, only the first one is converted; the layers of a PSD or XCF are merged.
 Headers `X-Image-Width`, `X-Image-Height` and `X-Image-Codec` describe the original.
 
 Not available on Windows: an error is returned, and the log of the server tells why.
 
-Supported formats: JPEG, PNG, GIF, BMP, WebP, TIFF, PSD, JPEG 2000, DPX, EXR, TGA, HEIC, and camera RAW (DNG, CR2, NEF, ARW), when the installed ImageMagick reads them: `magick convert -list format`.
-Other formats, such as SVG and PDF, are always refused.
+Supported formats, when the installed ImageMagick reads them (`magick convert -list format`):
+
+| Use                | Formats |
+|--------------------|---------|
+| Web, photo         | JPEG, PNG, GIF, BMP, WebP, HEIC, AVIF, JPEG 2000, TIFF, QOI |
+| Edition            | PSD, XCF |
+| Cinema, HDR        | DPX, Cineon, EXR, Radiance HDR |
+| Medical, astronomy | DICOM, FITS |
+| Other              | TGA, ICO, CUR, PCX, SGI, Sun Raster, DDS, PBM, PGM, PPM, PAM, PFM |
+| Camera RAW         | DNG, CR2, CR3, NEF, ARW, PEF, ORF, RAF, RW2 (ImageMagick built with LibRaw) |
+
+Other formats, such as SVG, PostScript and PDF, are always refused.
 
 The images can come from anybody, so ImageMagick (version 6 or 7) runs with restrictions:
 
-- The format is found in the content of the file, not chosen by ImageMagick. The extension is used only for TGA and camera RAW.
+- The format is found in the content of the file, not chosen by ImageMagick. The extension is also needed for TGA, ICO, CUR and PCX, whose content has no signature, and for DNG, CR2, NEF, ARW and PEF, whose content is TIFF.
 - A security policy, given by the server, allows only these formats, and no external program nor network access.
   The policy of the system (`policy.xml`) also applies, after this one: it can refuse more formats or lower the limits, but do not allow there the formats that this policy refuses.
 - An image has at most 512 MiB and 120 million pixels, and is converted in about 25 seconds, transfer included.
@@ -13018,6 +13068,7 @@ show my_mpg --base=test --video-png-conv=fixed
 show my_pdf --base=test
 show my_small_mp4 --base=test --video-png-conv=animated
 show my_small_mp4 --base=test --video-png-conv=fixed
+test art/mascot.svg --base=test
 test my_dcm --base=test
 test my_dcm --base=test --detect-mime=yes
 test my_jpg_unk --base=test --detect-mime=yes

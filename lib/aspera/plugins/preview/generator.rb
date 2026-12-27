@@ -10,6 +10,7 @@
 require_relative 'utils'
 require_relative 'file_types'
 require_relative 'image_formats'
+require_relative 'vector_converter'
 require_relative '../../schema/registry'
 require_relative '../../environment'
 require_relative '../../log'
@@ -341,17 +342,22 @@ module Aspera
 
         # Converts image to PNG thumbnail.
         # Applies auto-orientation, resizing, and optimization.
-        # Only the formats of `ImageFormats`, found from the content: others (SVG, PostScript...) read other files or run programs.
+        # Only the formats of `ImageFormats`, found from the content. Those of `VectorFormats` (SVG, PostScript) read other files,
+        # or are programs: converted to PNG in a sandbox, then this PNG is converted as if it came from the storage.
         def convert_image_to_png
-          format, = ImageFormats.find(File.binread(@source, ImageFormats::HEAD_SIZE).to_s, @source)
-          Aspera.assert(!format.nil?, type: Error) { "not an image of a supported format: #{File.basename(@source)}" }
+          source = @source
+          format, = ImageFormats.find(File.binread(source, ImageFormats::HEAD_SIZE).to_s, source)
+          if format.nil?
+            source = VectorConverter.new(this_tmpdir).convert(source, @options.thumb_img_size)
+            format = 'png'
+          end
           magick(
+            *ImageFormats.input(format, magick_input(source)),
             '-auto-orient',
             '-thumbnail', "#{@options.thumb_img_size}x#{@options.thumb_img_size}>",
             '-quality', 95,
             '+dither',
             '-posterize', 40,
-            "#{format}:#{magick_input(@source)}[0]",
             read: ImageFormats::CODERS
           )
           Utils.silent_execute(:optipng, @destination)

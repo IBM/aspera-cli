@@ -134,8 +134,8 @@ module Aspera
               config = write_magick_policy(File.join(folder, 'magick'), read: [])
               output = File.join(folder, 'test.png')
               _, stderr, status = execute(:magick, 'convert', 'xc:white', "png:#{output}", mode: :capture, exception: false, env: magick_environment(config, folder))
-              # IM7: `not authorized by the security policy`, IM6: `not authorized`
-              !status.success? && stderr.include?('not authorized') && !File.exist?(output)
+              # IM7: `not authorized by the security policy` (or `not allowed`, e.g. 7.1.1), IM6: `not authorized`
+              !status.success? && stderr.match?(/not (?:authorized|allowed)/) && !File.exist?(output)
             end
             Log.log.warn('ImageMagick does not apply the security policy of the plugin (on Windows, or a policy of the system allows all formats): images, text and PDF (without pdftoppm) get the error image') unless @magick_policy_applied
             @magick_policy_applied
