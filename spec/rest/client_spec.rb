@@ -512,14 +512,17 @@ RSpec.describe(Aspera::Rest) do
 
     describe 'pace' do
       it 'spaces the requests to a host, also of other clients' do
-        starts = []
+        now = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+        received = []
         url = start_server('/echo' => lambda do |req, res|
-          starts.push(Process.clock_gettime(Process::CLOCK_MONOTONIC))
+          received.push(now.call)
           echo.call(req, res)
         end)
-        Aspera::Rest::Client.new(base_url: url, pace: 0.3).read('echo')
-        Aspera::Rest::Client.new(base_url: url, pace: 0.3).read('echo')
-        expect(starts[1] - starts[0]).to(be >= 0.29)
+        # Not the time when the server gets the first request: a slow connection would shorten the interval
+        before = now.call
+        2.times { Aspera::Rest::Client.new(base_url: url, pace: 0.3).read('echo') }
+        expect(received.length).to(eq(2))
+        expect(received.last - before).to(be >= 0.3)
       end
 
       it 'keeps the pace in a copy' do

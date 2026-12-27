@@ -12,6 +12,8 @@ require 'rbconfig'
 RSpec.describe('Library in the process of an application') do
   # Methods that the library, or a gem that it uses, adds to shared classes on purpose: none replaces an existing one
   added = ['Object#Rainbow']
+  # FFI library of JRuby
+  added.push('NilClass#to_ptr') if RUBY_ENGINE.eql?('jruby')
 
   before(:all) do
     out, @error, status = Open3.capture3(RbConfig.ruby, File.expand_path('fixtures/embedding/host.rb', __dir__))

@@ -25,7 +25,12 @@ PASSWORD = SecureRandom.alphanumeric(20)
 def shared_state
   SHARED.each_with_object({}) do |mod, state|
     (mod.instance_methods(false) + mod.private_instance_methods(false)).each { |name| state["#{mod}##{name}"] = mod.instance_method(name).source_location }
-    mod.singleton_methods(false).each { |name| state["#{mod}.#{name}"] = mod.method(name).source_location }
+    mod.singleton_methods(false).each do |name|
+      state["#{mod}.#{name}"] = mod.method(name).source_location
+    rescue NameError
+      # JRuby also lists the methods that are undefined, e.g. `Integer.new`
+      state["#{mod}.#{name}"] = 'undefined'
+    end
     state["#{mod} ancestors"] = mod.ancestors.map(&:to_s)
   end
 end
