@@ -406,9 +406,16 @@ module Aspera
       # Write the presets to the configuration file. If it is a symbolic link, the file it points to is written, and the link is kept.
       # @return [void]
       def write_config_file
-        # The file is deleted, then created (see `write_file_restricted`): with the path of the link, the link would be replaced
-        path = File.symlink?(@config_file) ? File.realdirpath(@config_file) : @config_file
-        Environment.write_file_restricted(path, force: true) { @config_presets.to_yaml }
+        content = @config_presets.to_yaml
+        if File.symlink?(@config_file)
+          # Not `write_file_restricted`: it deletes the file first, i.e. the link. Here the system follows the link
+          # (`File.realdirpath` of JRuby does not, if the file does not exist yet).
+          # Access is restricted before the new content is written.
+          Environment.restrict_file_access(@config_file) if File.exist?(@config_file)
+          File.write(@config_file, content, perm: 0o600)
+        else
+          Environment.write_file_restricted(@config_file, force: true) { content }
+        end
       end
 
       # Structural validation and compatibility fixes on @config_presets, stamped with the current version.

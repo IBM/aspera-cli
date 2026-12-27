@@ -128,6 +128,18 @@ RSpec.describe(Aspera::Cli::PresetManager) do
         expect(pm.save_if_needed).to(be(true))
         expect(File.symlink?(config_file)).to(be(true))
         expect(Aspera::Yaml.safe_load(File.read(target_file))['p1']).to(eq({'key' => 'val'}))
+        expect(File.stat(target_file).mode & 0o777).to(eq(0o600))
+      end
+
+      it 'follows a link to a link, in a folder that is a link' do
+        folder = File.join(@dir, 'real', 'folder')
+        Dir.mkdir(folder)
+        File.symlink(folder, File.join(@dir, 'linked_folder'))
+        File.symlink(File.join('..', '..', 'config.yaml'), File.join(folder, 'config.yaml'))
+        other_path = File.join(@dir, 'linked_folder', 'config.yaml')
+        expect(described_class.new(config_file: other_path).save_if_needed).to(be(true))
+        expect([other_path, config_file].all? { |path| File.symlink?(path) }).to(be(true))
+        expect(File.file?(target_file)).to(be(true))
       end
 
       it 'keeps the link when deprecated vault options are migrated' do
