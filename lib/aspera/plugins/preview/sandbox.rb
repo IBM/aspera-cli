@@ -61,8 +61,9 @@ module Aspera
           # processes and threads, in addition to those of the system
           processes: 256
         }.freeze
-        # Folder of the file, as seen by the program on Linux
-        LINUX_FOLDER = '/work'
+        # Folder of the file, as seen by the program on Linux: it is not the `/tmp` of the system.
+        # The system can limit a program to some folders: on Ubuntu 26.04, the AppArmor profile of `gs` allows `/tmp`.
+        LINUX_FOLDER = '/tmp'
         DEVICES = %w[/dev/null /dev/random /dev/urandom].freeze
         MACOS_SANDBOX = '/usr/bin/sandbox-exec'
         # Size of the messages of the program that are kept

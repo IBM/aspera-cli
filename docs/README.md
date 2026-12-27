@@ -12660,7 +12660,16 @@ If it does not work, the log tells why, and these files get the error image: the
 `preview check` does this check too, and tells which programs are missing.
 
 > [!NOTE]
-> `bwrap` needs the user namespaces of Linux, that some systems do not allow to users other than `root` (e.g. `kernel.apparmor_restrict_unprivileged_userns` of Ubuntu, `user.max_user_namespaces`), nor do containers with their default settings.
+> `bwrap` needs the user namespaces of Linux, that some systems do not allow to users other than `root` (e.g. `user.max_user_namespaces`, or Ubuntu 24.04, see below), nor do containers with their default settings.
+
+It works with the default settings of Rocky Linux 9 (with SELinux) and Ubuntu 26.04.
+On Ubuntu 24.04, AppArmor refuses it (`bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`): enable the profile that Ubuntu provides for `bwrap`:
+
+```shell
+sudo apt-get install -y apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
 
 To skip these files, and all other images: `--skip.types=image`.
 
