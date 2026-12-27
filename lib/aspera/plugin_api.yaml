@@ -70,7 +70,17 @@ elements:
     kind: method
     parameters:
     - req path
+  Aspera::Cli::Plugins::Base#bulk_result:
+    kind: method
+    parameters:
+    - req items
+    - keyreq command
+    - key id_result
+    - key fields
+    - block block
   Aspera::Cli::Plugins::Base#context:
+    kind: method
+  Aspera::Cli::Plugins::Base#execute_action:
     kind: method
   Aspera::Cli::Plugins::Base#formatter:
     kind: method
@@ -78,8 +88,17 @@ elements:
     kind: method
   Aspera::Cli::Plugins::Base#persistency:
     kind: method
+  Aspera::Cli::Plugins::Base#query_read_delete:
+    kind: method
+    parameters:
+    - key default
+    - key schema
   Aspera::Cli::Plugins::Base#session_store:
     kind: method
+  Aspera::Cli::Plugins::Base.application_name:
+    kind: method
+    parameters:
+    - opt name
   Aspera::Cli::Plugins::Base.command:
     kind: method
     parameters:

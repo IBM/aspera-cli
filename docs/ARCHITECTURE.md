@@ -168,7 +168,9 @@ All plugins declare their command tree using a class-level DSL defined in `Base`
 
 - [`lib/aspera/cli/command.rb`](../lib/aspera/cli/command.rb), [`command/mount.rb`](../lib/aspera/cli/command/mount.rb), [`argument.rb`](../lib/aspera/cli/argument.rb), [`option.rb`](../lib/aspera/cli/option.rb) — declarations by kind: `Cli::Command` (with `Command::Mount`), `Cli::Argument`, `Cli::Option`
 - [`lib/aspera/cli/command/registry.rb`](../lib/aspera/cli/command/registry.rb) — `Command::Registry`: flat registry keyed by full path (`Array<Symbol>`), with `validate!`
-- [`lib/aspera/cli/plugins/base.rb`](../lib/aspera/cli/plugins/base.rb) — DSL class methods and dispatcher
+- [`lib/aspera/cli/plugins/base.rb`](../lib/aspera/cli/plugins/base.rb) — DSL class methods; it includes the next two modules
+- [`lib/aspera/cli/command/dispatcher.rb`](../lib/aspera/cli/command/dispatcher.rb) — `Command::Dispatcher`: walk of the tree of commands, resolution of arguments, execution of the action
+- [`lib/aspera/cli/command/entities.rb`](../lib/aspera/cli/command/entities.rb) — `Command::Entities`: `crud_commands` and the methods that execute them (`entity_list`...), `bulk_result`, `query_read_delete`
 
 **DSL class methods** (in `Base`):
 
@@ -471,9 +473,9 @@ Commands, dispatch and arguments are declarative: plugins declare them with the 
 | File | Location | Role |
 | --- | --- | --- |
 | [`parser.rb`](../lib/aspera/cli/parser.rb) | `get_next_command` | Infrastructure — defines `get_next_command` |
-| [`base.rb`](../lib/aspera/cli/plugins/base.rb) | `dispatch_child` | Infrastructure — the DSL dispatcher itself calls `get_next_command` |
+| [`dispatcher.rb`](../lib/aspera/cli/command/dispatcher.rb) | `dispatch_child` | Infrastructure — the DSL dispatcher itself calls `get_next_command` |
 | [`runner.rb`](../lib/aspera/cli/runner.rb) | `run_with_result` | Top-level plugin selector (`case command_sym`), not a per-plugin dispatch |
-| [`base.rb`](../lib/aspera/cli/plugins/base.rb) | `dispatch_from_registry`, `execute_leaf`, `resolve_argument` | Infrastructure — resolution of declared `arguments:` |
+| [`dispatcher.rb`](../lib/aspera/cli/command/dispatcher.rb) | `dispatch_from_registry`, `execute_leaf`, `resolve_argument` | Infrastructure — resolution of declared `arguments:` |
 | [`transfer_agent.rb`](../lib/aspera/plugins/xfer/transfer_agent.rb) | `ts_source_paths` | Infrastructure — source file list of `transfer_paths:` commands (depends on `--sources`) |
 | [`preset_actions.rb`](../lib/aspera/cli/preset_actions.rb) | `action_preset_ask` | `options.get_interactive(option_name)`: option names are only known at runtime, cannot be declared as interactive arguments |
 | [`preset_actions.rb`](../lib/aspera/cli/preset_actions.rb) | `action_preset_set` | `param_value`: read only after the forms with a `Hash`, which have no other argument |

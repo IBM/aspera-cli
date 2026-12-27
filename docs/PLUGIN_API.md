@@ -127,11 +127,15 @@ Kinds: `class` and `module` (all their public methods are part of the API), `met
 | Element | Kind | Parameters | Description |
 | --- | --- | --- | --- |
 | `#api_result` | method | `path` | Result of a command `api` (any path of the API, for development): `api <PATH>`, the path with its query, e.g. `v1/items?limit=10` |
+| `#bulk_result` | method | `items, command, id_result, fields, block` | Convenience wrapper: reads :bulk and :bfail from options, normalizes `items` to an Array, then delegates to Result.bulk. Use this in action methods instead of the three-line boilerplate: is_bulk = options.get_option(:bulk) items = x.is_a?(Array) ? x : [x] Result.bulk(items, is_bulk: is_bulk, ...) |
 | `#context` | method |  | Global objects |
+| `#execute_action` | method |  | Execute the command given on the command line, after the name of the plugin (see `Command::Dispatcher`). |
 | `#formatter` | method |  | Returns `Aspera::Cli::Formatter` |
 | `#options` | method |  | Returns `Aspera::Cli::Parser` |
 | `#persistency` | method |  | Returns `Aspera::PersistencyFolder` |
+| `#query_read_delete` | method | `default, schema` | Query parameters in URL suitable for REST: list/`GET` and delete/`DELETE` |
 | `#session_store` | method |  | Session of this plugin, saved by its command `login`: `load`, `save`, `delete` (see `SessionStore`) |
+| `.application_name` | method | `name` | DSL class method: declare the human-readable application name shown in wizards. When called with an argument, sets the name. When called with no argument, returns it. Falls back to the plugin name in CamelCase if never set. |
 | `.command` | method | `id, before, kwargs` | DSL class method: register a command in this plugin's registry. Inherits parent from the enclosing commands_under block when parent: is omitted. |
 | `.commands_under` | method | `parent, description` | DSL class method: scope block that sets a default parent for nested command() calls. Fully re-entrant: blocks may be nested for multi-level parent paths. If the terminal node of `parent` has not been declared yet, it is auto-declared as an intermediate command with description: "Manage <name>" (or the given description:). `parent` is always resolved relative to the current scope: Array(@current_parent) + Array(parent) |
 | `.describe_option` | method | `name, description` | Give this plugin its own description for an option declared by a shared source (`use_options`, module included like `BasicAuth`): only the description changes, the option name, type and behavior are those of the source. Inherited by subclasses; a subclass may give another description. The option shall be declared by a source of the plugin (checked by `declare_options`). |
