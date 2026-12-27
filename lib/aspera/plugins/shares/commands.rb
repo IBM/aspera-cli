@@ -528,6 +528,11 @@ module Aspera
         # share_id: (share_permissions show) and data: (modify) resolved via arguments: on the leaf
         def admin_entity_setting(entity_type, location, setting, op, entity_id:, share_id: nil, data: nil)
           entity_path = "#{admin_entity_path(entity_type, location)}/#{entity_id}/#{setting}"
+          # A single value, without identifier: `entity_delete` appends one to the path, and shows it
+          if op.eql?(:delete)
+            @api_shares_admin.delete(entity_path)
+            return Cli::Result::Status.new('deleted')
+          end
           send(:"entity_#{op}", api: @api_shares_admin, entity: entity_path, id: share_id, is_singleton: !setting.eql?(:share_permissions), data: data)
         end
 

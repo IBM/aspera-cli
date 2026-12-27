@@ -86,11 +86,6 @@ Highlights:
 
 ### Issues Fixed
 
-* `ats`:
-  * `api_key` without option `instance`, on an IBM Cloud account without ATS instance: it says so, a request without instance was sent.
-* `httpgw`:
-  * Upload: an error sent by the HTTP Gateway after the last data was ignored, the transfer was reported as successful.
-  * A URL that is not of an HTTP Gateway (e.g. a web page answers) is reported as such: it failed with `undefined method 'any?' for nil`.
 * `ascli`:
   * JRuby: local HTTPS servers (e.g. browser login with an `https` redirect URI, `mcp server`): a connection was sometimes closed without response after 30 seconds (TLS 1.3).
   * Windows: a local file given as an absolute path with a drive letter (e.g. `D:/folder/file.yml`) was refused with `scheme for [...]: unexpected value: "d"`: option `plugin_specs` of `orchestrator`, a local image shown with `--format=image`, and `@uri:`.
@@ -196,6 +191,8 @@ Highlights:
   * `--secret=PRESET`: the `password` of the preset was used as stored, so a reference (e.g. `@vault:`) was sent instead of the secret. It is now read as `@preset:<NAME>.password`.
   * `packages send` with a `metadata` that is neither a `Hash` nor an `Array`: the error gives the reason (it was a bug of `ascli`: `undefined local variable`).
   * `packages receive` with the metadata file of a package (key `inf` of option `package_folder`): the identifier of a package returned by the server must be a plain file name, else the file could be written outside of the destination folder.
+* `ats`:
+  * `api_key` without option `instance`, on an IBM Cloud account without ATS instance: it says so, a request without instance was sent.
 * `console`:
   * `transfer current list`: a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC (it was midnight in local time).
 * `faspex5`:
@@ -213,6 +210,9 @@ Highlights:
   * A short interruption of the server no longer stops a command that waits for a package or a job.
 * `faspex5`, `aoc`:
   * `gateway`: errors have the format of Faspex 4, so that Faspex 4 clients display them.
+* `httpgw`:
+  * Upload: an error sent by the HTTP Gateway after the last data was ignored, the transfer was reported as successful.
+  * A URL that is not of an HTTP Gateway (e.g. a web page answers) is reported as such: it failed with `undefined method 'any?' for nil`.
 * `httpgw` (agent):
   * The name of the package used as name of the zip file must be a plain file name.
 * `node`:
@@ -238,6 +238,8 @@ Highlights:
   * The detection of an SSH server (also `config detect`) has a timeout of 5 seconds, and closes its connection: a host that does not answer blocked it.
   * An empty or unreadable default public key file (e.g. `~/.ssh/id_ed25519-cert.pub`) is logged as a warning (was an error at each command, even when the authentication succeeded).
   * Windows SSH servers: messages with non-ASCII characters no longer cause encoding errors, and an invalid file name or path is reported as not found.
+* `shares`:
+  * `admin user|group all transfer_settings <ID> delete` shows `deleted`: it showed an identifier `null`.
 * `transferd`:
   * `install`: the hard links of the archive are skipped (they were written as empty files).
 
