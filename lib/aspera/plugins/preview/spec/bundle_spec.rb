@@ -6,6 +6,9 @@
 # Bundle `preview`: commands, generator, schema of the options.
 
 require 'spec_helper'
+require 'open3'
+require 'rbconfig'
+require 'tmpdir'
 require_relative '../../../bundle_registry'
 require_relative '../../../cli/plugins/factory'
 require_relative '../../../schema/registry'
@@ -29,6 +32,16 @@ module Aspera
             expect(Cli::Plugins::Factory.instance.describe(:preview)[:path]).to(eq(bundle_folder))
             expect(Cli::Plugins::Factory.instance.plugin_class(:preview)).to(be(Commands))
             expect(Commands.plugin_name).to(eq('preview'))
+          end
+
+          it 'are not available with marcel 1.x (installed with Rails), without effect on the help and on the other plugins' do
+            script = "require 'marcel'; Marcel.send(:remove_const, :VERSION); Marcel::VERSION = '1.2.1'; load(ARGV.shift)"
+            Dir.mktmpdir do |home|
+              stdout, stderr, status = Open3.capture3({'ASCLI_HOME' => home}, RbConfig.ruby, '-e', script, '--', File.expand_path('../../../../../bin/ascli', __dir__), '-h')
+              expect(status.exitstatus).to(eq(0), stderr)
+              expect(stdout).to(match(/^ +preview +Plugin preview requires gem marcel 2.1 or later, found 1.2.1$/))
+              expect(stdout).to(match(/^ +server +\S/))
+            end
           end
         end
 

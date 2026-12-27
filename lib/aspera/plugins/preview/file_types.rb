@@ -5,6 +5,7 @@
 
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../bundle_registry'
 require_relative 'image_formats'
 require_relative 'vector_formats'
 require 'pathname'
@@ -60,7 +61,8 @@ module Aspera
 
         private_constant :SUPPORTED_MIME_TYPES, :MARCEL_MINIMUM_VERSION
 
-        Aspera.assert(Gem::Version.new(Marcel::VERSION) >= Gem::Version.new(MARCEL_MINIMUM_VERSION), type: Error) do
+        # `Unavailable`, like a missing gem: the other plugins, and the help, are not affected
+        Aspera.assert(Gem::Version.new(Marcel::VERSION) >= Gem::Version.new(MARCEL_MINIMUM_VERSION), type: BundleRegistry::Unavailable) do
           "Plugin preview requires gem marcel #{MARCEL_MINIMUM_VERSION} or later, found #{Marcel::VERSION}"
         end
 

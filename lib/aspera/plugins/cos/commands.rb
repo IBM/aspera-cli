@@ -78,12 +78,12 @@ module Aspera
           recursive = query.delete('recursive') || options.get_option(:recursive)
           Aspera.assert(query.empty?, type: Cli::BadArgument) { "unknown query: #{query.keys.join(', ')} (use recursive, max)" }
           if !key.empty? && !key.end_with?('/')
-            # a folder is listed, else the object
+            # a folder is listed, also empty, else the object
             rows = list_rows("#{key}/", recursive, max_items)
-            return Cli::Result::ObjectList.new(rows, fields: LS_FIELDS) unless rows.empty?
+            return Cli::Result::ObjectList.new(rows, fields: LS_FIELDS) unless rows.nil?
             return Cli::Result::SingleObject.new(object_details(key))
           end
-          Cli::Result::ObjectList.new(list_rows(key, recursive, max_items), fields: LS_FIELDS)
+          Cli::Result::ObjectList.new(list_rows(key, recursive, max_items) || [], fields: LS_FIELDS)
         end
 
         def action_show(path:, **)
@@ -116,6 +116,8 @@ module Aspera
           Aspera.assert(!source.empty? && !destination.empty?, type: Cli::BadArgument) { 'source and destination must not be empty' }
           unless source.end_with?('/')
             Aspera.assert(!destination.end_with?('/'), type: Cli::BadArgument) { 'destination of an object must not end with /' }
+            # The copy onto itself would be deleted
+            Aspera.assert(!destination.eql?(source), type: Cli::BadArgument) { 'source and destination are the same' }
             s3.copy(bucket, source, destination)
             s3.delete(bucket, source)
             return Cli::Result::Status.new("renamed: #{source} to #{destination}")
@@ -180,10 +182,12 @@ module Aspera
           path.to_s.sub(%r{\A/+}, '')
         end
 
-        # @return [Array<Hash>] Rows of the objects and prefixes under a prefix
+        # @return [Array<Hash>, nil] Rows of the objects and prefixes under a prefix, `nil` if no key has this prefix
         def list_rows(prefix, recursive, max_items)
           rows = []
+          found = false
           s3.list_objects(bucket, prefix: prefix, delimiter: recursive ? nil : '/') do |page|
+            found ||= page['prefixes'].any? || page['objects'].any?
             page['prefixes'].each { |p| rows.push({'name' => p, 'type' => 'folder', 'size' => nil, 'modified_time' => nil}) }
             page['objects'].each do |object|
               # the empty object that represents the folder itself
@@ -197,6 +201,7 @@ module Aspera
             end
             break if !max_items.nil? && rows.length >= max_items
           end
+          return unless found
           max_items.nil? ? rows : rows.first(max_items)
         end
 

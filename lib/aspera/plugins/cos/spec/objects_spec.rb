@@ -96,6 +96,26 @@ RSpec.describe('Plugin cos, objects') do
       expect(rows.map { |r| r['name'] }).to(eq(%w[a b]))
       expect(object_requests.first.query).not_to(include('delimiter'))
     end
+
+    it 'gives an empty list for an empty folder, also without the final /' do
+      http_answers do |request|
+        if iam?(request) then iam_answer
+        elsif s3?(request, 'GET', '/bkt') then listing(contents: [['empty/', 0]])
+        end
+      end
+      expect(cos('ls', 'empty').data).to(eq([]))
+      expect(cos('ls', 'empty/').data).to(eq([]))
+    end
+
+    it 'shows the object when no key is under the path' do
+      http_answers do |request|
+        if iam?(request) then iam_answer
+        elsif s3?(request, 'GET', '/bkt') then listing
+        elsif s3?(request, 'HEAD', '/bkt/a.txt') then http_response(nil, headers: {'ETag' => '"abc"'})
+        end
+      end
+      expect(cos('ls', 'a.txt').data).to(include('name' => 'a.txt', 'etag' => '"abc"'))
+    end
   end
 
   describe 'objects' do
@@ -141,6 +161,12 @@ RSpec.describe('Plugin cos, objects') do
       copy, delete = object_requests
       expect([copy.operation, copy.path, copy.headers['x-amz-copy-source']]).to(eq(['PUT', '/bkt/c.txt', '/bkt/a%20b.txt']))
       expect([delete.operation, delete.path]).to(eq(['DELETE', '/bkt/a%20b.txt']))
+    end
+
+    it 'refuses to rename an object to itself: it would be deleted after the copy' do
+      http_answers { |request| iam?(request) ? iam_answer : http_response('') }
+      expect { cos('rename', 'a.txt', '/a.txt') }.to(raise_error(Aspera::Cli::BadArgument, /are the same/))
+      expect(object_requests).to(be_empty)
     end
 
     it 'deletes keys' do

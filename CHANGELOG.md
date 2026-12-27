@@ -211,7 +211,8 @@ Highlights:
   * `transfer current list`: a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC (it was midnight in local time).
 * `faspex5`:
   * `packages send`: field `recipient_types` applies to all lists of recipients. It applied only to the first one: e.g. with `recipients` and `private_recipients`, the second list was looked up in contacts of all types.
-  * `invitations list`, `admin nodes shared_folders list` and `user list`, and `list` of `members` and `saml_groups` of `admin shared_inboxes` and `admin workgroups`: all items are listed, with the total, and `max` and `pmax` of option `query` apply. Only the first page of the server was listed.
+  * `shared_folders list`, `invitations list`, `admin nodes shared_folders list` and `user list`, and `list` of `members` and `saml_groups` of `admin shared_inboxes` and `admin workgroups`: all items are listed, with the total, and `max` and `pmax` of option `query` apply. Only the first page of the server was listed.
+  * `shared_folders browse`: a shared folder after the first page of the server (20 items) was not found.
   * Browse with `recursive` and `paging` set to `false`: each folder is listed from its first item (the first items of the second folder and next ones were missing).
   * `packages receive` and `packages browse`: a package with several recipients was refused (`403 Forbidden`) to a user who is not the first recipient, unless admin.
   * `packages send` with option `shared_folder`:

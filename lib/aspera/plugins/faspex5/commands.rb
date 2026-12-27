@@ -532,7 +532,7 @@ module Aspera
         end
 
         commands_under :shared_folders do
-          command :list,   description: 'List shared folders', action: ->(**) { Cli::Result::ObjectList.new(api_v5.read('shared_folders')['shared_folders']) }
+          command :list,   description: 'List shared folders', action: ->(**) { entity_list(api: api_v5, entity: 'shared_folders', query_component: API_SCHEMA) }
           command :browse, description: 'Browse a shared folder',
             arguments: [{name: :shared_folder_id, description: 'Shared folder identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_shared_folder_id},
                         {name: :folder_path, description: 'Path of the folder to browse (default: /)', mandatory: false, default: '/'}]
@@ -911,7 +911,8 @@ module Aspera
         # @return [Hash] The shared folder, among those of the user
         # @raise [Cli::BadIdentifier] None, or several ones
         def find_shared_folder(field, value)
-          matches = api_v5.read('shared_folders')['shared_folders'].select { |i| i[field].to_s.eql?(value.to_s) }
+          # All pages: the server gives 20 items by default
+          matches = api_v5.read_list('shared_folders').first.select { |i| i[field].to_s.eql?(value.to_s) }
           return matches.first if matches.length.eql?(1)
           raise Cli::BadIdentifier.new('Shared folder', value, field: field.eql?('id') ? 'identifier' : field, count: matches.length)
         end
