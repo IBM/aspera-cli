@@ -12,8 +12,6 @@ require 'rbconfig'
 RSpec.describe('Library in the process of an application') do
   # Methods that the library, or a gem that it uses, adds to shared classes on purpose: none replaces an existing one
   added = ['Object#Rainbow']
-  # Reopened by `aspera/log`, until the trace levels are only on the loggers of the library
-  logger = /\ALogger(?:::Severity)?[#. ]/
 
   before(:all) do
     out, @error, status = Open3.capture3(RbConfig.ruby, File.expand_path('fixtures/embedding/host.rb', __dir__))
@@ -22,13 +20,11 @@ RSpec.describe('Library in the process of an application') do
   end
 
   it 'does not change the classes of Ruby and Rails' do
-    expect(@host['changed'].grep_v(logger) - added).to(eq([]))
+    expect(@host['changed'] - added).to(eq([]))
     expect(@host['deep_merge']).to(eq({'a' => 3}))
   end
 
   it 'does not change the other loggers' do
-    pending('aspera/log reopens ::Logger')
-    expect(@host['changed'].grep(logger)).to(eq([]))
     expect(@host['other_logger_same']).to(be(true))
   end
 

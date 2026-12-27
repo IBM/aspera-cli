@@ -45,6 +45,7 @@ Highlights:
     * `Rest::Client.new(session:)`, and the APIs of `aoc`, `faspex5` and `node`: TLS, proxy and timeouts of one client, not shared with the others.
     * OAuth tokens are kept in memory by default. A new token was requested for each HTTP request.
     * `Log.instance.logger=`: secrets are hidden in the lines sent to the logger of the application, whose level and format are not modified.
+    * Class `Logger` of Ruby is not modified: the other loggers of the process lost the program name and the block of `info('Program') { 'message' }`, and gave the severity to their formatter as a `Symbol`.
 * Transfer spec:
   * New parameter `filters`: include and exclude rules applied in the order of the list (`ascp` options `-N` and `-E`). `transferd` and `connect` apply the rules by kind: an order that they cannot respect is refused.
   * New parameters `read_block_size` and `write_block_size` (`-g`, `-G`), `use_ipv6` (`-6`), `wss_cert_auth_path` (agent `direct`: certificate authority for Web Socket, security level `low`) and `http_fallback_proxy` (`-x` and its credentials, agents `direct` and `transferd`).
@@ -247,6 +248,7 @@ Highlights:
   * Option `-N` (`--no-default`) skips also the global default preset, as the manual describes it. To skip only the one of the plugin: `-N -P@preset:default.config`.
   * Plugin folders (option `plugin.folder`, not on Windows): a folder or a plugin that the group or others can write, or that is owned by another user than the current one or `root`, is not used: another user could make `ascli` run code as the current user. The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
   * Plugins of a plugin folder: an option that `ascli` or a mounted plugin also declares must have the same definition (the description can differ), else the plugin cannot be loaded. The definition declared first was used, without message.
+  * Option `log.format`, custom formatter with `@ruby:`: the severity is a `String` (e.g. `'DEBUG'`), as in the documentation of Ruby, and `'ANY'` for level `unknown`. It was a `Symbol`: a comparison such as `s == :DEBUG` must be changed.
 * `config`:
   * `plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` or `market` for a plugin of a plugin folder (was the folder, which `path` gives).
 * `preview`:

@@ -182,7 +182,7 @@ RSpec.describe(Aspera::WebServerSimple) do
       log = Aspera::Log.instance
       saved_logger = log.logger
       output = StringIO.new
-      log.instance_variable_set(:@logger, Logger.new(output))
+      log.instance_variable_set(:@logger, Logger.new(output).extend(Aspera::Log::TraceLevels))
       log.formatter = ->(_s, _d, _p, m) { "#{m}\n" }
       log.level = :debug
       code = SecureRandom.alphanumeric(16)

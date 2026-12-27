@@ -120,7 +120,7 @@ RSpec.describe(Aspera::Plugins::Faspex5::Api) do
       sleep(0.01) until server.status.eql?(:Running)
       @base_url = "http://127.0.0.1:#{server.config[:Port]}"
       @url = "#{@base_url}/auth"
-      log.instance_variable_set(:@logger, Logger.new(output))
+      log.instance_variable_set(:@logger, Logger.new(output).extend(Aspera::Log::TraceLevels))
       log.formatter = ->(_s, _d, _p, m) { "#{m}\n" }
       # As `ascli` at level trace2 (Cli::Http#update_session): debug output of Net::HTTP
       parameters.session_cb = ->(http) { http.set_debug_output(Aspera::LineLogger.new(:trace2)) if log.logger.trace2? }

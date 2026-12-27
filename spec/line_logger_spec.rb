@@ -17,7 +17,7 @@ RSpec.describe(Aspera::LineLogger) do
 
   around do |example|
     saved_logger = log.logger
-    log.instance_variable_set(:@logger, Logger.new(output))
+    log.instance_variable_set(:@logger, Logger.new(output).extend(Aspera::Log::TraceLevels))
     log.formatter = ->(_s, _d, _p, m) { "#{m}\n" }
     log.level = :trace2
     example.run

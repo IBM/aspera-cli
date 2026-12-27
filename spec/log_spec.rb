@@ -28,7 +28,7 @@ RSpec.describe(Aspera::Log) do
   let(:output) { StringIO.new }
 
   before do
-    log.instance_variable_set(:@logger, Logger.new(output))
+    log.instance_variable_set(:@logger, Logger.new(output).extend(Aspera::Log::TraceLevels))
     log.formatter = ->(_s, _d, _p, m) { "#{m}\n" }
   end
 
@@ -172,6 +172,92 @@ RSpec.describe(Aspera::Log) do
     expect(log.logger_type).to(eq(:stdout))
     expect(log.level).to(eq(:warn))
     expect { log.logger_type = :bad }.to(raise_error(Aspera::InternalError))
+  end
+
+  describe 'labels and levels of the loggers of the library' do
+    let(:labels) { [] }
+
+    before { log.formatter = ->(severity, _time, _program, message) { labels.push(severity) && "#{message}\n" } }
+
+    it 'gives the severity as text to the formatter, as Ruby does, also for the trace levels' do
+      log.level = :trace2
+      %i[trace2 trace1 debug info warn error fatal unknown].each { |level| log.logger.public_send(level, 'message') }
+      expect(labels).to(eq(%w[TRACE2 TRACE1 DEBUG INFO WARN ERROR FATAL ANY]))
+    end
+
+    it 'accepts a program name and a block, as Ruby does' do
+      log.level = :trace1
+      log.logger.trace1('Program') { 'trace message' }
+      log.logger.info('Program') { 'message' }
+      expect(output.string).to(eq("trace message\nmessage\n"))
+    end
+
+    it 'enables the levels from the one that is set' do
+      log.logger.trace1!
+      expect(log.level).to(eq(:trace1))
+      expect([log.logger.trace2?, log.logger.trace1?, log.logger.debug?]).to(eq([false, true, true]))
+    end
+
+    it 'does not add the trace levels to the other loggers' do
+      expect(Logger.new(output)).not_to(respond_to(:trace1))
+      expect(Logger::Severity.constants.grep(/TRACE/)).to(be_empty)
+    end
+
+    it 'has the pre-defined formatters for all levels' do
+      Aspera::Log::LEVELS.each do |level|
+        output.truncate(0)
+        log.formatter = 'default'
+        log.level = :trace2
+        log.logger.public_send(level, 'message')
+        # With or without colors
+        expect(output.string.gsub(/\e\[[0-9;]*m/, '')).to(match(/#{described_class.short_levl(level.to_s.upcase)} message\n\z/))
+      end
+    end
+  end
+
+  describe 'syslog' do
+    # What `Syslog.open` returns
+    let(:syslog) { Struct.new(:lines, :facility) { def log(*args) = lines.push(args) }.new([], 0) }
+
+    around do |example|
+      begin
+        require 'syslog/logger'
+      rescue LoadError, NotImplementedError
+        skip('syslog is not available')
+      end
+      saved = Syslog::Logger.class_variable_defined?(:@@syslog) ? Syslog::Logger.syslog : nil
+      Syslog::Logger.syslog = syslog
+      example.run
+    ensure
+      Syslog::Logger.syslog = saved if defined?(Syslog::Logger)
+    end
+
+    it 'has the trace levels, sent as DEBUG, without a change of the class' do
+      map = Syslog::Logger::LEVEL_MAP.dup
+      log.level = :trace1
+      log.logger_type = :syslog
+      log.logger.trace2('hidden')
+      log.logger.trace1('one')
+      log.logger.trace1 { 'two' }
+      log.logger.debug('three')
+      log.logger.error('four')
+      expect(syslog.lines.map(&:last)).to(eq(%w[one two three four]))
+      debug = Syslog::LOG_DEBUG | Syslog::LOG_LOCAL2
+      expect(syslog.lines.map(&:first)).to(eq([debug, debug, debug, Syslog::LOG_WARNING | Syslog::LOG_LOCAL2]))
+      expect(Syslog::Logger::LEVEL_MAP).to(eq(map))
+      expect(Syslog::Logger.method_defined?(:trace1)).to(be(false))
+    end
+
+    it 'hides secrets, and accepts the parameters of Logger#add' do
+      secret = SecureRandom.alphanumeric(12)
+      log.logger_type = :syslog
+      log.logger.add(Logger::WARN, nil, 'as message')
+      log.logger.add(nil, 'unknown')
+      log.logger.add(Logger::WARN)
+      log.logger.warn("password=#{secret}")
+      expect(syslog.lines.map(&:last)).to(match(['as message', 'unknown', 'nil', a_string_starting_with('password=')]))
+      expect(syslog.lines.last.last).not_to(include(secret))
+    end
   end
 
   describe '#logger= (logger of a host application)' do

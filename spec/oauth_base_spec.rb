@@ -398,7 +398,7 @@ RSpec.describe(Aspera::OAuth::Base) do
       thread = Thread.new { server.start }
       sleep(0.01) until server.status.eql?(:Running)
       @url = "http://127.0.0.1:#{server.config[:Port]}/oauth2"
-      log.instance_variable_set(:@logger, Logger.new(output))
+      log.instance_variable_set(:@logger, Logger.new(output).extend(Aspera::Log::TraceLevels))
       log.formatter = ->(_s, _d, _p, m) { "#{m}\n" }
       log.level = :trace2
       # As `ascli` at level trace2 (Cli::Http#update_session): debug output of Net::HTTP, i.e. data sent and received
