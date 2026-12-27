@@ -970,7 +970,7 @@ The runner gives each category of error a label and an exit code (`Cli::ExitCode
   - `command/registry_spec.rb` — `Command::Registry` validation rules
   - `plugin_registry_spec.rb` — `validate!(plugin_class:)` consistency of every plugin registry (every leaf has an action or a matching `action_*` method, and every action accepts `**`)
   - `parser_spec.rb`, `sync_log_parser_spec.rb`, `option/declarator_spec.rb`, `preset_actions_spec.rb`, `vault_manager_spec.rb`, `runner_spec.rb`, `mcp/tool_spec.rb`, `formatter_spec.rb`, `http_spec.rb`
-  - `transfer_result_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`
+  - `transfer_result_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`, `transfer_credentials_spec.rb`
   - `secret/store_spec.rb`, `secret/store/factory_spec.rb`, `secret/reference_spec.rb`, `secret/reference_vault_spec.rb` (fake Vault server), `secret/reference_encrypted_file_spec.rb`, `secret/strength_spec.rb`
   - `rest/client_spec.rb`, `secret/hider_spec.rb`, `proxy_auto_config_spec.rb`, `schema_reader_spec.rb`, `string_ext_spec.rb`, `uri_reader_spec.rb`, `temp_file_manager_spec.rb`, `assert_spec.rb`, `environment_spec.rb`, `version_spec.rb`, …
 - Specs of a bundle are in `lib/aspera/plugins/<name>/spec/` (see [Plugin bundles](#plugin-bundles)), e.g. `agent_transfer_status_spec.rb` in `node/spec/` and `desktop/spec/`
@@ -1008,7 +1008,7 @@ The plugin factory discovers the plugin from the manifest or the file name, with
 4. Optionally:
    - `shutdown`, `last_job_id`, `async_params`, `in_process?`, `local_destination?`
    - class methods `transfer_status` and `transfer_cancel` (re-query or stop a transfer started asynchronously)
-   - class methods `required_security_level(options)` (`:medium` for an agent that runs on the local host, so that it is refused at level `high`) and `transfer_spec_url(options)` (server that receives the transfer spec, checked by `Cli::Security#check_agent_url`)
+   - class methods `required_security_level(options)` (`:medium` for an agent that runs on the local host, so that it is refused at level `high`) and `transfer_spec_url(options)` (server that receives the transfer spec, checked by `Plugins::Xfer::Commands::TransferCredentials.check_agent_url`)
 
 The constructor receives the base options of `Agent::Base#initialize` (`progress`, `config_dir`, `check_ignore_cb`, `trusted_certs`, `preset_lookup`, `url_provider`) plus the parameters of the schema.
 `Agent::Factory` finds the agent from the manifest, nothing is registered in code; the option `transfer` accepts the new agent, and the schema of its parameters is added to the schema of that option.
@@ -1289,6 +1289,7 @@ How it is enforced, in one place for each kind of feature:
 | Written file | `Security#writable_path` | `config download`, `TransferAgent#start` (receive) |
 | Secret of the configuration (levels `medium` and `high`) | Name of the option (`Secret::Hider#secret?`), and `sent_to:` of `option` / `Parser#declare` (`Option::Value#sent_to`): options with the URLs that receive it, default `url` | `Parser#check_credential_host` and `Security#check_credential_host`; secret keys of a `Hash` option with key `url`: `Security#check_credentials_in` |
 | Secret in a `Hash` option (levels `medium` and `high`) | Name of the key, at any depth; keys that receive it: `x-sent-to` of its object in the schema (e.g. `server` of `smtp`, `[]`: none), else `url`, with those of the enclosing objects; and `sent_to:` of the option (e.g. `cos` `service_credentials` to `identity`) | `Parser#check_credentials_in` and `Security#check_credentials_in`; a spec requires `x-sent-to` or `url` for each object of an option schema with a secret |
+| Secrets of a transfer spec (levels `medium` and `high`) | Parameters listed in `Plugins::Xfer::Commands::TransferCredentials` (bundle `xfer`) | `TransferAgent#start`: `check_transfer_host` (`remote_host` of option `ts`), `check_agent_url` (agent of option `transfer`) |
 | Preset | The same options and sub-options, and `Security#check_stored_value` | `PresetActions#check_preset_entry`: a preset is evaluated later, maybe at level `low` |
 
 The level is also the way to extend: a new option, sub-option or command that executes, downloads, or loads code, or writes a file chosen by the user, shall declare `security: :low` (or `x-security: low`).

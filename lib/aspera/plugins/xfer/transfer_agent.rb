@@ -21,6 +21,7 @@ require_relative '../../transfer/spec'
 require_relative '../../cli/info'
 require_relative '../../cli/mailer'
 require_relative 'async_transfer_store'
+require_relative 'commands/transfer_credentials'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../secret/hider'
@@ -433,9 +434,9 @@ module Aspera
           application_host = transfer_spec['remote_host']
           transfer_spec.deep_merge!(@user_transfer_spec)
           # The credentials of the transfer spec of the command are for its host
-          Cli::Security.instance.check_transfer_host(transfer_spec, @user_transfer_spec, application_host: application_host)
+          Commands::TransferCredentials.check_transfer_host(transfer_spec, @user_transfer_spec, application_host: application_host)
           # The agent receives the transfer spec with its secrets: the agent is created, the transfer spec is not sent yet (not created in a dry run: nothing is sent)
-          Cli::Security.instance.check_agent_url(transfer_spec, @user_transfer_spec, agent_url: agent_url) unless dry_run?
+          Commands::TransferCredentials.check_agent_url(transfer_spec, @user_transfer_spec, agent_url: agent_url) unless dry_run?
           # Local files sent are the ones the client may read, see Security: only for an agent that reads the local system (not created in a dry run: nothing is read)
           check_local_sources(transfer_spec) if paths.nil? && direction.eql?(Aspera::Transfer::Spec::DIRECTION_SEND) && !dry_run? && agent_instance.local_files?
           # Files are written where the client chooses, see Security: only for an agent that writes on the local system

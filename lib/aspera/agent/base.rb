@@ -48,7 +48,7 @@ module Aspera
         end
 
         # URL of the server that receives the transfer spec, with its secrets, given by the parameters of the agent (e.g. the Node API of agent `node`),
-        # see `Cli::Security#check_agent_url`.
+        # see `Plugins::Xfer::Commands::TransferCredentials.check_agent_url`.
         # @param options [Hash] parameters passed to the agent constructor (keys as symbols)
         # @return [String, nil] Parameter `url`, `nil` if not given (e.g. a local program, or a server given by the application)
         def transfer_spec_url(options)
