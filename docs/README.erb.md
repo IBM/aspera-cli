@@ -2145,7 +2145,7 @@ Some commands provide their own filters:
 - [Percent selector](#percent-selector) `%<field>:<value>`: selects a single resource by the value of one of its fields.
 - `find` of plugin `node` (gen4) and `aoc files find`: recursive search of files on the client side, with a glob or a Ruby lambda (see [Operation `find`](#operation-find-on-gen4access-key)).
 - `faspex5 packages list`: a Ruby lambda as last argument (see [Faspex 5: List packages](#faspex-5-list-packages)).
-- `console transfer`: query parameter `filter` (see [Transfer filter](#transfer-filter)).
+- `console transfer`: query parameter `filter` (see [Console: List and filter transfers](#console-list-and-filter-transfers)).
 - `preview`: options `--filter` and `--skip.folders` (see [Candidate detection](#candidate-detection-for-creation-or-update-or-deletion)).
 
 #### Option: `--out.format`
