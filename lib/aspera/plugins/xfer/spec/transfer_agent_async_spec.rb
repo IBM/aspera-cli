@@ -37,7 +37,7 @@ module Aspera
         ta.instance_variable_set(:@notification_cb, nil)
         ta.instance_variable_set(:@httpgw_url_lambda, nil)
 
-        options_double = double('Options')
+        options_double = double('Options', option_declared?: false)
         allow(options_double).to(receive(:get_option).and_return(nil))
         allow(options_double).to(receive(:get_option).with(:transfer_info).and_return({}))
         allow(options_double).to(receive(:get_option).with(:transfer).and_return({'agent' => agent_type}.merge(extra_transfer_options)))

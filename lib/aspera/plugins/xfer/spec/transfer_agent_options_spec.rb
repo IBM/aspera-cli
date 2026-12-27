@@ -254,6 +254,21 @@ module Aspera
           expect { node_transfer_agent('https://node.example.com').start(transfer_spec.except('token'), **start_args) }.not_to(raise_error)
         end
 
+        # Local application (connect, desktop), or HTTP Gateway
+        it 'declares the address found by the agent, unless it comes from a URL of the client' do
+          api_url = 'http://127.0.0.1:33024'
+          allow(agent).to(receive(:api_url).and_return(api_url))
+          secret = Security.instance.add_configured(SecureRandom.hex(16), key: 'password')
+          send = -> { Security.instance.check_egress(url: api_url, body: {'token' => secret}) }
+          node_transfer_agent('https://node.example.com').agent_instance
+          expect(&send).to(raise_error(BadArgument))
+          ta = build_transfer_agent(['--transfer=desktop'])
+          allow(ta).to(receive(:base_agent_options).and_return({}))
+          Security.instance.options = {'level' => 'medium'}
+          ta.agent_instance
+          expect(&send).not_to(raise_error)
+        end
+
         it 'does not check an agent set by the command (server given by the application), nor a dry run' do
           ta = node_transfer_agent('https://node.example.com')
           ta.agent_instance = agent

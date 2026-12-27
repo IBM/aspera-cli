@@ -6,6 +6,7 @@
 require_relative 'assert'
 require_relative 'log'
 require_relative 'environment'
+require_relative 'rest/parameters'
 require 'net/ssh'
 require 'delegate'
 
@@ -130,6 +131,7 @@ module Aspera
       # @type error [Array<String>]
       error = []
       exit_code = nil
+      check_egress(cmd, input)
       # @param session [Net::SSH::Connection::Session]
       Net::SSH.start(@host, @username, @ssh_options) do |session|
         # @param channel [Net::SSH::Connection::Channel]
@@ -152,6 +154,23 @@ module Aspera
         session.loop
       end
       [response.join, Environment.to_utf8(error.join), exit_code]
+    end
+
+    private
+
+    # Give what the server receives to the application, see `Rest::Parameters#egress_cb`: the keys are not sent, only signatures made with them
+    # @param cmd   [String]      shell command to execute remotely
+    # @param input [String, nil] data written to the command's stdin, or `nil`
+    def check_egress(cmd, input)
+      callback = Rest::Parameters.instance.egress_cb
+      return if callback.nil?
+      # A key file that cannot be read is not used by `Net::SSH`
+      key_files = Array(@ssh_options[:keys]).map { |path| File.expand_path(path) }.select { |path| File.file?(path) && File.readable?(path) }
+      callback.call(
+        host: @ssh_options[:host_name] || @host,
+        auth: {username: @username, password: @ssh_options[:password], private_key: [*key_files.map { |path| File.read(path).strip }, *@ssh_options[:key_data]]},
+        body: [cmd, input]
+      )
     end
   end
 end

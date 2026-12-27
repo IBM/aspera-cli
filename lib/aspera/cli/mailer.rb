@@ -8,6 +8,7 @@ require_relative '../log'
 require_relative '../assert'
 require_relative '../secret/hider'
 require_relative 'error'
+require_relative 'security'
 require 'erb'
 require 'openssl'
 
@@ -112,6 +113,7 @@ module Aspera
         end
         msg_with_headers = ERB.new(notify_template).result(template_binding)
         Log.dump(:msg_with_headers, msg_with_headers)
+        Security.instance.check_egress(host: mail_conf[:server], auth: mail_conf.slice(:username, :password), body: {to: values[:to], message: msg_with_headers})
         require 'net/smtp'
         token_renewed = false
         begin

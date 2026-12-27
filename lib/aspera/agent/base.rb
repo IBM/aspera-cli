@@ -14,6 +14,7 @@ module Aspera
     # - `start_transfer`                 : take a transfer spec and start a transfer asynchronously
     # - `wait_for_transfers_completion`  : waits for all transfer sessions to finish, returns the status of each: `:success`, or the exception (may also raise it)
     # - `notify_progress`                : called back by transfer agent to notify transfer progress
+    # - `api_url`                        : (optional) URL that receives the transfer spec, when it is not as is in the parameters, e.g. a local application found by the agent
     # - `self.transfer_status`           : (optional) re-query a previously started transfer by id
     # - `self.transfer_cancel`           : (optional) stop a previously started transfer by id
     # Every agent receives the same base options (see `initialize`): plain values and callable objects (Proc), never objects of the CLI.

@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # The name of the zip file of a download comes from the application (e.g. name of a package): a name, not a path.
+# The transfer spec sent on the WebSocket of an upload is given to the callback of `Rest::Parameters`.
 
 require 'spec_helper'
 require_relative '../api'
@@ -31,6 +32,19 @@ module Aspera
 
         it 'saves the zip file under the destination folder, with the name of the application' do
           expect(download_to('my package')).to(eq(File.join(destination, 'my package.zip')))
+        end
+
+        it 'gives the transfer spec of an upload to the callback before it connects' do
+          api.instance_variable_set(:@gw_root_url, 'https://gw.example.com/aspera/http-gwy')
+          api.instance_variable_set(:@upload_version, 'v2')
+          sent = nil
+          Rest::Parameters.instance.egress_cb = lambda do |**parts|
+            sent = parts
+            raise 'refused'
+          end
+          expect(Rest).not_to(receive(:start_http_session))
+          expect { api.upload({'token' => 'token1', 'paths' => [{'source' => __FILE__}]}) }.to(raise_error('refused'))
+          expect(sent).to(eq(url: 'https://gw.example.com/aspera/http-gwy/v2/upload', body: {'token' => 'token1', 'paths' => [{'source' => File.basename(__FILE__)}]}))
         end
 
         ['../../evil', '/etc/evil', 'a/../b', '..'].each do |name|

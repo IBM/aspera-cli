@@ -6,6 +6,7 @@
 require_relative '../../agent/base'
 require_relative '../../bundle_registry'
 require_relative '../../log'
+require_relative '../../rest/parameters'
 require_relative '../../transfer/error'
 require_relative '../../transfer/spec'
 begin
@@ -146,6 +147,7 @@ module Aspera
         )
           super(**base)
           @transfer_id = nil
+          @url = url
           @stop = stop
           # Parameters of the transfer spec set by options of the agent, checked before the daemon is started
           @spec_parameters = {}
@@ -203,6 +205,8 @@ module Aspera
         def start_transfer(transfer_spec, token_regenerator: nil)
           transfer_spec.merge!(@spec_parameters)
           Aspera::Transfer::Spec.for_agent(transfer_spec, :transferd)
+          # Not for the daemon started here: its address is not in the parameters
+          Rest::Parameters.instance.egress_cb&.call(url: @url, body: transfer_spec) if @daemon.nil?
           # create a transfer request
           transfer_request = ::Transferd::Api::TransferRequest.new(
             transferType: ::Transferd::Api::TransferType::FILE_REGULAR, # transfer type (file/stream)

@@ -436,6 +436,22 @@ module Aspera
           end
         end
 
+        it 'compares only the host when there is no URL, and an address without scheme as it is in the configuration' do
+          security.add_configured({'server' => 'smtp.example.com', 'daemon' => '192.0.2.1:55002'})
+          [{host: 'server.example.com'}, {host: 'SERVER.example.com'}, {host: 'smtp.example.com'}, {url: '192.0.2.1:55002'}].each do |destination|
+            expect { security.check_egress(**destination, auth: {password: secret}) }.not_to(raise_error)
+          end
+          [{host: 'example.com'}, {host: 'server.example.com.example.net'}, {host: ''}, {host: nil}, {url: '192.0.2.1:55003'}, {url: '192.0.2.2:55002'}].each do |destination|
+            expect { security.check_egress(**destination, auth: {password: secret}) }.to(raise_error(BadArgument, /auth.password/), destination.to_s)
+          end
+        end
+
+        it 'finds a secret in the address itself, and does not show it' do
+          [{host: "#{secret}.example.net"}, {url: "https://#{secret}.example.net"}].each do |destination|
+            expect { security.check_egress(**destination) }.to(raise_error(BadArgument, /cannot be sent to this address/) { |e| expect(e.message).not_to(include(secret)) })
+          end
+        end
+
         it 'finds a secret in any part, also inside a text' do
           {
             path:    "items/#{secret}/x",

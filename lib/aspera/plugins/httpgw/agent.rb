@@ -68,6 +68,9 @@ module Aspera
           @transfer_error  = nil
         end
 
+        # @return [String] URL of the gateway, with the scheme and path that parameter `url` may not have
+        def api_url = @gw_api.base_url
+
         # Start FASP transfer based on transfer spec (hash table).
         # Non-blocking: the actual upload/download runs in a dedicated thread.
         # HTTP download only supports file list.

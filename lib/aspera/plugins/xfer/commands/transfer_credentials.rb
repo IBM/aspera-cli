@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+require_relative '../../../assert'
 require_relative '../../../cli/error'
 require_relative '../../../cli/security'
 
@@ -19,22 +20,32 @@ module Aspera
           # Paths of the secrets of a transfer spec: the credentials for its `remote_host`, and the secrets used by the agent
           # (encryption of files, Windows user of the node, password of the HTTP fallback proxy)
           SECRET_PATHS = [*CREDENTIAL_PATHS, ['content_protection_password'], ['password'], %w[http_fallback_proxy password]].freeze
-          private_constant :CREDENTIAL_PATHS, :SECRET_PATHS
+          # Parameters with the hosts of the transfer: `remote_hosts` is set by a parameter of agent `connect`
+          REMOTE_HOSTS = %w[remote_host remote_hosts].freeze
+          # Parameters that describe a proxy: all the traffic of the transfer goes through it
+          PROXIES = %w[proxy fasp_proxy http_fallback_proxy].freeze
+          # Parameters used by the agent only, not sent to the remote host
+          AGENT_PARAMETERS = %w[content_protection_password password].freeze
+          # Keys of a proxy that are not its address
+          PROXY_CREDENTIALS = %w[username password user pass].freeze
+          private_constant :CREDENTIAL_PATHS, :SECRET_PATHS, :REMOTE_HOSTS, :AGENT_PARAMETERS, :PROXY_CREDENTIALS
 
           class << self
             # A transfer spec built by a command holds credentials for its `remote_host` (e.g. a token of the application, or the password of a preset):
-            # at levels `medium` and `high`, option `ts` cannot send them to another host, unless that host is in the configuration (see `Security#add_configured`).
+            # at levels `medium` and `high`, option `ts` cannot send them to another host, or through a proxy (it could intercept them),
+            # unless that host is in the configuration (see `Security#add_configured`).
             # Credentials given in option `ts` with the host are the ones of the client.
             # @param transfer_spec      [Hash]        Final transfer spec, option `ts` merged
             # @param user_transfer_spec [Hash]        Option `ts`
             # @param application_host   [String, nil] `remote_host` of the transfer spec of the command, before option `ts`
             # @raise [Cli::BadArgument] If, at level `medium` or `high`, option `ts` changes the host of credentials that it does not give
             def check_transfer_host(transfer_spec, user_transfer_spec, application_host:)
-              host = user_transfer_spec['remote_host']
-              return if security.level.eql?(:low) || host.nil? || host.eql?(application_host) || security.configured?(host)
+              return if security.level.eql?(:low)
+              name, = addresses(user_transfer_spec).find { |_, address| !address.eql?(application_host) && !security.configured?(address) }
+              return if name.nil?
               credentials = secrets_of_server(transfer_spec, user_transfer_spec, CREDENTIAL_PATHS)
               return if credentials.empty?
-              raise Cli::BadArgument, "option ts: remote_host: the credentials of the transfer (#{credentials.join(', ')}) cannot be sent to a host that is not in the configuration " \
+              raise Cli::BadArgument, "option ts: #{name}: the credentials of the transfer (#{credentials.join(', ')}) cannot be sent to a host that is not in the configuration " \
                 "at security level #{security.level}: use the host of the command, or give the credentials with the host (#{security.where_to_set})"
             end
 
@@ -54,7 +65,33 @@ module Aspera
                 "at security level #{security.level}: use an agent of the configuration (preset), or give the secrets in option ts (#{security.where_to_set})"
             end
 
+            # Last check, before the transfer is started: a secret of the configuration, in any parameter that goes to the remote host,
+            # is sent only to a host of the configuration, also through a proxy. The agent checks what it receives itself.
+            # @param transfer_spec    [Hash]        Final transfer spec
+            # @param application_host [String, nil] `remote_host` given by the application, if the application is not chosen by the client
+            # @raise [Cli::BadArgument] See `Cli::Security#check_egress`
+            def check_egress(transfer_spec, application_host:)
+              sent = transfer_spec.except(*AGENT_PARAMETERS, *PROXIES)
+              addresses(transfer_spec).each do |name, address|
+                case name
+                when *REMOTE_HOSTS then security.check_egress(host: address, ts: sent) unless address.eql?(application_host)
+                when *PROXIES then security.check_egress(url: address, ts: sent.merge(transfer_spec.slice(name)))
+                else Aspera.error_unexpected_value(name)
+                end
+              end
+            end
+
             private
+
+            # @param transfer_spec [Hash] Transfer spec
+            # @return [Array<Array(String, String)>] Name of the parameter, and address of a server that receives the transfer: remote host, proxies
+            def addresses(transfer_spec)
+              transfer_spec.slice(*REMOTE_HOSTS, *PROXIES).compact.flat_map do |name, value|
+                # The keys of `fasp_proxy` are not declared: any of its values can be the address
+                texts = value.is_a?(Hash) ? value.except(*PROXY_CREDENTIALS).values.compact.grep_v(Numeric).map(&:to_s) : Array(value)
+                texts.map { |text| [name, text] }
+              end
+            end
 
             # @return [Cli::Security] Security level, and values of the configuration
             def security = Cli::Security.instance

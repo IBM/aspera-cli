@@ -5,6 +5,7 @@
 
 require_relative 'special_values'
 require_relative 'bool_value'
+require_relative 'security'
 require_relative '../log'
 require_relative '../assert'
 require_relative '../line_logger'
@@ -352,6 +353,9 @@ module Aspera
         proxy = proxy_list.first
         return if proxy.nil?
         Log.log.debug { "Proxy for #{host}: #{proxy}" }
+        # A proxy found by the PAC script is as trusted as the script
+        Security.instance.service_url(proxy.to_s, from: @proxy['pac']) unless @proxy_pac.nil?
+        Security.instance.check_egress(url: proxy.to_s, auth: @proxy.slice('username', 'password'))
         http_session.proxy_address = proxy.hostname
         http_session.proxy_port = proxy.port
         http_session.proxy_user = @proxy['username']

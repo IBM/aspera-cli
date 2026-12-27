@@ -259,6 +259,29 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
     end
   end
 
+  describe '#start_transfer' do
+    let(:sent) { [] }
+
+    # @param daemon [Object, nil] Daemon started by the agent
+    def start(daemon)
+      allow(stub).to(receive(:start_transfer).and_return(api::StartTransferResponse.new(transferId: 'tid')))
+      Aspera::Rest::Parameters.instance.egress_cb = ->(**parts) { sent.push(parts) }
+      agent = described_class.allocate
+      {transfer_client: stub, spec_parameters: {}, url: ':55002', daemon: daemon}.each { |name, value| agent.instance_variable_set(:"@#{name}", value) }
+      agent.start_transfer({'token' => 'token1'})
+    end
+
+    it 'gives the transfer spec, and the URL of the parameters, to the callback before it is sent to a daemon' do
+      start(nil)
+      expect(sent).to(eq([{url: ':55002', body: {'token' => 'token1'}}]))
+    end
+
+    it 'does not for a daemon started by the agent' do
+      start(Object.new)
+      expect(sent).to(be_empty)
+    end
+  end
+
   it 'stops a transfer with Api' do
     allow(stub).to(receive(:stop_transfer).and_return(api::StopTransferResponse.new(stopResult: [api::StopInfo.new(transferId: 'tid', stopped: true)])))
     expect(described_class.transfer_cancel('tid', params)).to(be(true))

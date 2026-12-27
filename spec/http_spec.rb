@@ -228,6 +228,20 @@ module Aspera
           expect([session.proxy_address, session.proxy_port, session.proxy_user, session.proxy_pass]).to(eq(['proxy.example.com', 3128, 'user1', password]))
         end
 
+        it 'refuses to send a password of the configuration to a proxy that is not in the configuration, at level high' do
+          dns = instance_double(Resolv::DNS)
+          allow(dns).to(receive(:each_address).and_yield(Resolv::IPv4.create('192.0.2.1')))
+          allow(Resolv::DNS).to(receive(:open).and_yield(dns))
+          argv = ['--http.proxy.url=http://proxy.example.com:3128', '--http.proxy.username=user1', "--http.proxy.password=#{password}"]
+          by_url = build_http(argv)
+          by_pac = build_http(argv.drop(1).push('--http.proxy.pac=function FindProxyForURL(url, host){return "PROXY pac.example.com:3128"}'))
+          Security.instance.add_configured(password, key: 'password')
+          Security.instance.options = {'level' => 'high'}
+          [by_url, by_pac].each { |http| expect { session_of(http) }.to(raise_error(BadArgument, /auth.password: a secret of the configuration cannot be sent/)) }
+          Security.instance.add_configured({'url' => 'http://proxy.example.com:3128', 'pac' => by_pac.proxy['pac']})
+          [by_url, by_pac].each { |http| expect(session_of(http).proxy_pass).to(eq(password)) }
+        end
+
         it 'hides the password in logs' do
           build_http(['--http.proxy.url=http://proxy.example.com:3128', "--http.proxy.password=#{password}"])
           expect(Secret::Hider.instance.hide_secrets_in_string("x #{password} x")).not_to(include(password))

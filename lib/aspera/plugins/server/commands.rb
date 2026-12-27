@@ -229,7 +229,10 @@ module Aspera
           security = Cli::Security.instance
           return security.readable_path(path) unless security.operator_value?(path, source)
           security.check_credential_host(what: 'option ssh_keys', secret: path, secret_source: source, url: url_option.value, url_source: url_option.source)
-          File.expand_path(path)
+          path = File.expand_path(path)
+          # The key, not only its path, is known where it leaves, see `Security#check_egress`
+          security.add_configured(File.read(path).strip, key: 'private_key') if File.file?(path)
+          path
         end
 
         Sync::Operations::DIRECTIONS.each do |dir|

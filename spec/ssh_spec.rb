@@ -8,6 +8,7 @@
 # with a fake session of `Net::SSH`.
 
 require_relative '../lib/aspera/ssh'
+require 'securerandom'
 
 RSpec.describe(Aspera::Ssh) do
   # Exit status of the command, as read by the client from the request `exit-status`
@@ -40,6 +41,24 @@ RSpec.describe(Aspera::Ssh) do
   before do
     allow(session).to(receive(:open_channel)) { |&block| block.call(channel) }
     allow(Net::SSH).to(receive(:start).with('host.example.com', 'xfer', hash_including(use_agent: false))).and_yield(session)
+  end
+
+  describe 'callback before anything is sent' do
+    it 'gets the real host, the credentials, the key that signs, and what is sent' do
+      require 'tempfile'
+      key_file = Tempfile.new('key').tap { |file| file.write("key text\n") }.tap(&:close)
+      sent = nil
+      Aspera::Rest::Parameters.instance.egress_cb = ->(**parts) { sent = parts }
+      password = SecureRandom.hex(8)
+      described_class.new('host.example.com', 'xfer', {password: password, keys: [key_file.path, '/no/such/file'], key_data: ['other key'], host_name: 'real.example.com'}).capture('ls', input: 'text')
+      expect(sent).to(eq(host: 'real.example.com', auth: {username: 'xfer', password: password, private_key: ['key text', 'other key']}, body: %w[ls text]))
+    end
+
+    it 'prevents the connection if it raises an exception' do
+      Aspera::Rest::Parameters.instance.egress_cb = ->(**) { raise 'refused' }
+      expect { ssh.capture('ls') }.to(raise_error('refused'))
+      expect(Net::SSH).not_to(have_received(:start))
+    end
   end
 
   describe '#capture' do

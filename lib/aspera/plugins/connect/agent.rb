@@ -96,6 +96,9 @@ module Aspera
           end
         end
 
+        # @return [String] URL of the local application
+        def api_url = @connect_api.base_url
+
         # Returns the app_id so callers can persist it in agent_params.
         def app_id
           @connect_settings['app_id']

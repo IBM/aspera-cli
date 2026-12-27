@@ -163,6 +163,7 @@ module Aspera
           Log.dump(:files_to_send, files_to_send, level: :trace1)
           # TODO: check that this is available in endpoints: @api_info['endpoints']
           upload_url = File.join(@gw_root_url, @upload_version, 'upload')
+          Rest::Parameters.instance.egress_cb&.call(url: upload_url, body: transfer_spec)
           @notify_cb&.call(:sessions_init, info: 'connecting wss')
           # open web socket to end point (equivalent to Net::HTTP.start)
           http_session = Rest.start_http_session(upload_url)

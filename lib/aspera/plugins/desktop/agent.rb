@@ -64,7 +64,8 @@ module Aspera
           begin
             # curl 'http://127.0.0.1:33024/' -X POST -H 'content-type: application/json' --data-raw '{"jsonrpc":"2.0","params":[],"id":999999,"method":"rpc.discover"}'
             # https://playground.open-rpc.org/?schemaUrl=http://127.0.0.1:33024
-            @client_app_api = Aspera::JsonRpc::Client.new(Aspera::Rest::Client.new(base_url: aspera_client_api_url))
+            @api_url = self.class.desktop_api_url
+            @client_app_api = Aspera::JsonRpc::Client.new(Aspera::Rest::Client.new(base_url: @api_url))
             client_info = @client_app_api.get_info
             Log.dump(:client_version, client_info)
             Log.log.debug('Client was reached') if method_index > 0
@@ -78,6 +79,9 @@ module Aspera
             retry
           end
         end
+
+        # @return [String] URL of the local application
+        attr_reader :api_url
 
         # Returns the application_id so callers can persist it in agent_params.
         attr_reader :application_id
@@ -100,13 +104,6 @@ module Aspera
 
         def wait_for_transfers_completion
           poll_until_done { self.class.normalize_status(@client_app_api.get_transfer(app_id: @application_id, transfer_id: @transfer_id)) }
-        end
-
-        private
-
-        # Delegate to the class method (avoids duplication).
-        def aspera_client_api_url
-          self.class.desktop_api_url
         end
       end
     end

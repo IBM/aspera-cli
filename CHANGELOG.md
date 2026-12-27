@@ -124,6 +124,7 @@ Highlights:
   * `content_protection` is given for agents `connect`, `direct` and `node` only: the others encrypt and decrypt when `content_protection_password` is set.
   * `connect`: `exclude_newer_than` and `exclude_older_than` are no longer converted: Connect ignores them, and a negative value was refused.
   * `lock_target_rate`, `lock_min_rate` and `target_rate_percentage` have a description. `target_rate_percentage` is an integer, `compression` is a method name (was an integer).
+* `sync` commands without parameters of `async`: the second one of the same process (e.g. `mcp server`) failed: `Parameter local.path shall not be in sync_info`.
 * Security levels `medium` and `high` (`mcp server`):
   * A secret of the configuration could be sent to a host chosen by the client. These are now sent only to a URL of the configuration:
     * every option whose name denotes a secret, e.g. `apikey` of `orchestrator` and `cos`, `api_key` of `transferd` (only `password`, `client_secret`, `private_key` and `passphrase` were checked);
@@ -133,6 +134,9 @@ Highlights:
     * the token of the transfers of a node of Aspera on Cloud with Basic authentication (access key and secret): it was sent, unchecked, to the transfer endpoint of the node (`transfer_url`), and, by `files transfer push|pull`, to the other node, both given by Aspera on Cloud;
     * the secrets of a command argument of type `Hash` (or a list), e.g. a preset given whole as the body of a request (`node access_keys create @preset:<NAME>` with another `url`): they are checked against its key `url` and option `url`, as for an option.
   * A secret of the configuration was sent to a host chosen by the client when it was given as an identifier or another text argument, as a user name, or under a key whose name does not denote a secret (e.g. `name=@preset:<NAME>.password`). Each request (REST, OAuth token) is now checked just before it is sent, whatever the way the secret was given.
+  * The same check is made for the other connections: commands over SSH (`server`), email (`smtp`), proxy of option `http`, HTTP Gateway, `transferd` daemon, and transfers (any parameter of the transfer spec).
+  * The credentials of a transfer could be sent through a proxy chosen by the client in option `ts` (`proxy`, `fasp_proxy`, `http_fallback_proxy`), or to the `remote_hosts` of agent `connect`: refused, unless the proxy or host is in the configuration.
+  * `sync` commands at level `medium`: the credentials of the server could be sent to a remote host or proxy chosen by the client, in the parameters of `async` or in option `ts`: refused, unless it is in the configuration.
   * `node telemetry` was available at every level: it runs until stopped (default `interval`) and sends the local host name and the key that it is given to a URL chosen by the client. It is now available at level `low` only.
   * `preview scan`, `events`, `trevents` and `check` at level `medium`: the local storage and the folder of previews are checked with `allowed_paths` and `writable_paths`.
   * Transfers at level `medium`: the local files sent by an upload (arguments, option `sources`, `paths` of option `ts`) were not checked with `allowed_paths`: any local file could be sent. They must now be in `allowed_paths`, real path checked (except `faux://` sources, and agents that read the files of a remote host: `node`, remote `transferd`).

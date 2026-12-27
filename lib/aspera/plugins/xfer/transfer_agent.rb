@@ -263,6 +263,8 @@ module Aspera
             self.agent_instance = Aspera::Agent::Factory.instance.create(agent_type, agent_options)
             @agent_type = agent_type.to_s
             @agent_url = agent_class.transfer_spec_url(agent_options)
+            # Address found by the agent (local application, gateway of the web application): receives the secrets of the transfer spec, see `Cli::Security#check_egress`
+            Cli::Security.instance.service_url(@agent.api_url, from: @agent_url || application_url&.value) if @agent.respond_to?(:api_url)
           rescue BundleRegistry::Unavailable => e
             # Agent of a bundle that cannot be loaded (e.g. missing gem): same error as an unavailable plugin
             raise Cli::Error, e.message
@@ -434,7 +436,8 @@ module Aspera
           application_host = transfer_spec['remote_host']
           transfer_spec.deep_merge!(@user_transfer_spec)
           # The credentials of the transfer spec of the command are for its host
-          Commands::TransferCredentials.check_transfer_host(transfer_spec, @user_transfer_spec, application_host: application_host)
+          agent_hosts = transfer_options.slice('remote_hosts')
+          Commands::TransferCredentials.check_transfer_host(transfer_spec, @user_transfer_spec.merge(agent_hosts), application_host: application_host)
           # The agent receives the transfer spec with its secrets: the agent is created, the transfer spec is not sent yet (not created in a dry run: nothing is sent)
           Commands::TransferCredentials.check_agent_url(transfer_spec, @user_transfer_spec, agent_url: agent_url) unless dry_run?
           # Local files sent are the ones the client may read, see Security: only for an agent that reads the local system (not created in a dry run: nothing is read)
@@ -454,6 +457,7 @@ module Aspera
           Secret::Hider.instance.add_secrets_in(transfer_spec)
           # Option `dry_run`: no transfer, the final transfer spec is the result
           return Aspera::Transfer::Result.dry_run(transfer_spec) if dry_run?
+          Commands::TransferCredentials.check_egress(transfer_spec.merge(agent_hosts), application_host: trusted_application_host(application_host))
           # Renews the bearer token of the transfer: only possible with OAuth
           token_regenerator = -> { oauth_api.oauth.renewed_authorization } if oauth_api&.auth_params&.fetch(:type, nil).eql?(:oauth2)
           # create transfer agent
@@ -492,6 +496,21 @@ module Aspera
           return result
         end
 
+        # A sync does not use `start`: same checks of the secrets, before `async` is started.
+        # @param transfer_spec [Hash] Transfer spec of the command, not modified
+        # @param sync_info     [Hash] Parameters of `async` given by the user: they have priority over option `ts`
+        # @raise [Cli::BadArgument] If, at level `medium`, a secret of the server would be sent to a host chosen by the client
+        def check_sync_credentials(transfer_spec, sync_info)
+          remote = sync_info['remote'] || sync_info['sessions'].first
+          given = {'remote_host' => remote['host'], 'remote_password' => remote['pass'], 'token' => remote['token'], 'fasp_proxy' => remote['proxy']}.compact
+          # `async` gets no other proxy from option `ts`
+          user_spec = @user_transfer_spec.except(*Commands::TransferCredentials::PROXIES).merge(given)
+          final_spec = transfer_spec.deep_merge(user_spec)
+          application_host = transfer_spec['remote_host']
+          Commands::TransferCredentials.check_transfer_host(final_spec, user_spec, application_host: application_host)
+          Commands::TransferCredentials.check_egress(final_spec.merge('sync_info' => [sync_info.except('remote'), remote.except('proxy')]), application_host: trusted_application_host(application_host))
+        end
+
         # @return [Boolean] `true` if option `dry_run` is set: transfers are not started (see `start`)
         def dry_run?
           @context.options.get_option(:dry_run)
@@ -515,6 +534,17 @@ module Aspera
         end
 
         private
+
+        # @return [Cli::Option::Value, nil] Option with the URL of the application that gives the transfer spec, `nil` if the command has none
+        def application_url
+          @context.options.option_def(:url) if @context.options.option_declared?(:url)
+        end
+
+        # @param host [String, nil] `remote_host` of the transfer spec of the command
+        # @return [String, nil] The host, `nil` if it is given by an application whose URL is chosen by a client (levels `medium` and `high`)
+        def trusted_application_host(host)
+          host unless application_url && Cli::Security.instance.client_url?(application_url.value, application_url.source)
+        end
 
         # Base options given to every agent: plain values and callable objects (Proc), see `Aspera::Agent::Base#initialize`
         # @return [Hash] base options

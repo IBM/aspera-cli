@@ -111,6 +111,8 @@ module Aspera
         # @param direction [Symbol,NilClass] one of DIRECTIONS, or nil for admin commands
         # @return [Hash] sync info
         def async_info_from_args(path:, sync_info: {}, direction: nil)
+          # Completed here: not in the default value of the argument, shared by all the commands of the process
+          sync_info = sync_info.dup
           # is the positional path a remote path ?
           path_is_remote = direction.eql?(:pull)
           if sync_info.key?('sessions') || sync_info.key?('instance')
@@ -233,18 +235,17 @@ module Aspera
         # @param direction [Symbol]    one of Sync::Operations::DIRECTIONS (:push, :pull, :bidi)
         # @param path      [String]    local or remote path (depends on direction)
         # @param sync_info [Hash]      extra sync configuration (may be empty)
-        # @param block     [Proc, nil] block to generate transfer spec; receives (direction, local_dir, remote_dir)
-        def run_sync_transfer(direction, path:, sync_info: {}, &block)
+        # @yieldparam args [Array]     direction, local folder, remote folder
+        # @yieldreturn     [Hash]      transfer spec
+        def run_sync_transfer(direction, path:, sync_info: {})
           # Not a transfer of `TransferAgent`: the sync session runs the local `async` program on a local folder, so it is refused at level `high`,
           # as an agent that runs on the local host (see `Cli::Security` and `TransferAgent`).
           Cli::Security.instance.check_level(:medium, 'sync (local async)')
           transfer.assert_no_dry_run
-          Sync::Operations.start(
-            async_info_from_args(path: path, sync_info: sync_info, direction: direction),
-            transfer.user_transfer_spec,
-            agent_options: transfer.sync_agent_options,
-            &block
-          )
+          sync_info = async_info_from_args(path: path, sync_info: sync_info, direction: direction)
+          Sync::Operations.start(sync_info, transfer.user_transfer_spec, agent_options: transfer.sync_agent_options) do |*args|
+            yield(*args).tap { |transfer_spec| transfer.check_sync_credentials(transfer_spec, sync_info) }
+          end
           Cli::Result::Success.new
         end
       end

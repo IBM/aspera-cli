@@ -7,6 +7,7 @@
 # Full command line with a configuration file in a temporary home: no server, the REST call is stubbed.
 
 require_relative '../lib/aspera/cli/runner'
+require_relative '../lib/aspera/plugins/direct/agent'
 require_relative '../lib/aspera/plugins/node/commands'
 require_relative '../lib/aspera/plugins/server/commands'
 require_relative '../lib/aspera/plugins/orchestrator/commands'
@@ -105,6 +106,51 @@ module Aspera
 
       it 'accepts option ts with the host of the command' do
         expect { upload('--ts=@json:{"remote_host":"server.example.com"}', '--transfer=@preset:mynode', '--dry-run=yes') }.not_to(raise_error)
+      end
+
+      it 'refuses a proxy of option ts for the credentials of the command' do
+        expect { upload('--ts.proxy=dnats://elsewhere.example.com:9092', '--transfer=@preset:mynode', '--dry-run=yes') }
+          .to(raise_error(BadArgument, /option ts: proxy: the credentials of the transfer \(remote_password\) cannot be sent to a host that is not in the configuration/))
+      end
+
+      # The host of the transfer is the one of the URL of the client
+      it 'refuses a secret of the configuration in option ts for a server of the client' do
+        file = File.join(home, 'file.txt')
+        File.write(file, 'content')
+        expect do
+          run('server', 'upload', file, '--to-folder=/', "--url=ssh://#{URI.parse(client_url).host}", '--username=user1', "--password=#{SecureRandom.hex(16)}",
+            '--ts.cookie=@preset:srv.password', '--transfer=@preset:mynode')
+        end.to(raise_error(BadArgument, /ts.cookie: a secret of the configuration cannot be sent to elsewhere.example.com/))
+      end
+
+      # Local `async`, not started here: level medium at most
+      context 'with a sync' do
+        let(:started) { [] }
+
+        before { allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_, exec_spec:, **| started.push(exec_spec) } }
+
+        # @return [Result] Result of a sync with the server of a preset
+        def sync(*argv)
+          Runner.new(['server', 'sync', 'push', home, *argv, '--to-folder=/', '--preset=srv', '--security.level=medium', '--version-check-days=0']).run_with_result
+        end
+
+        it 'sends the password of a preset to its server' do
+          sync
+          expect(started.size).to(eq(1))
+          expect(started.first.env.values).to(include(secret))
+          # The parameters of a sync are not kept for the next one of the process
+          sync
+          expect(started.size).to(eq(2))
+        end
+
+        it 'refuses another host or a proxy, in the parameters of async or in option ts' do
+          credentials = /the credentials of the transfer \(remote_password\) cannot be sent to a host that is not in the configuration/
+          expect { sync('@json:{"remote":{"host":"elsewhere.example.com"}}') }.to(raise_error(BadArgument, credentials))
+          expect { sync('@json:{"sessions":[{"host":"elsewhere.example.com"}]}') }.to(raise_error(BadArgument, credentials))
+          expect { sync('@json:{"remote":{"proxy":{"host":"elsewhere.example.com","protocol":"dnats"}}}') }.to(raise_error(BadArgument, credentials))
+          expect { sync('--ts.remote_host=elsewhere.example.com') }.to(raise_error(BadArgument, credentials))
+          expect(started).to(be_empty)
+        end
       end
 
       it 'refuses the secret of agent node of a preset with another URL' do

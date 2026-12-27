@@ -163,6 +163,50 @@ module Aspera
         end
       end
 
+      # SSH and SMTP: only the host is compared
+      context 'with SSH and SMTP, without the checks of options and arguments' do
+        # Hosts of the connections
+        let(:connected) { [] }
+
+        before do
+          require 'net/smtp'
+          exit_only
+          allow(Net::SSH).to(receive(:start)) { |host, *| connected.push(host); raise Error, 'no connection in test' } # rubocop:disable Style/Semicolon
+          allow(Net::SMTP).to(receive(:new)) { |host, *| connected.push(host); raise Error, 'no connection in test' } # rubocop:disable Style/Semicolon
+          File.write(File.join(home, 'ssh_key'), key.to_pem)
+          server = {'url' => 'https://srv.example.com:33001', 'username' => 'user1'}
+          File.write(config_file, presets.merge(
+            'srv'     => server.merge('password' => secrets[:srv]),
+            'srv_key' => server.merge('ssh_keys' => [File.join(home, 'ssh_key')]),
+            'smtp'    => {'smtp' => {'server' => 'smtp.example.com', 'username' => 'a@example.com', 'password' => secrets[:smtp]}, 'notify' => {'to' => 'b@example.com'}}
+          ).to_yaml)
+        end
+
+        {
+          # the scheme of the URL is not the one of the connection
+          %w[server -Psrv ls /]        => 'srv.example.com',
+          %w[server -Psrv_key ls /]    => 'srv.example.com',
+          %w[config email_test -Psmtp] => 'smtp.example.com'
+        }.each do |argv, host|
+          it "accepts #{argv.join(' ')}" do
+            expect(message_of(argv)).not_to(match(refused))
+            expect(connected).to(eq([host]))
+          end
+        end
+
+        {
+          'SSH password'       => %w[server -Psrv --url=ssh://elsewhere.example.net ls /],
+          'SSH key that signs' => %w[server -Psrv_key --url=ssh://elsewhere.example.net ls /],
+          'argument over SSH'  => %w[server --url=ssh://elsewhere.example.net --username=user1 --password=own ls @preset:srv.password],
+          'SMTP password'      => %w[config email_test -Psmtp --smtp.server=elsewhere.example.net]
+        }.each do |name, argv|
+          it "refuses a host of the client: #{name}" do
+            expect(message_of(argv)).to(match(refused))
+            expect(connected).to(be_empty)
+          end
+        end
+      end
+
       # `cos --endpoint=<URL>` is not in the list: the endpoint receives a token, obtained with the secret (checked only for the option)
       context 'without the checks of options and arguments' do
         before { exit_only }

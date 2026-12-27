@@ -42,6 +42,62 @@ module Aspera
             security.add_configured('elsewhere.example.com')
             expect { check({'remote_host' => 'elsewhere.example.com'}) }.not_to(raise_error)
           end
+
+          # A proxy of the client could intercept the credentials
+          {
+            'proxy'               => ['dnats://elsewhere.example.com:9092', 'dnats://elsewhere.example.com:9092'],
+            'fasp_proxy'          => [{'address' => 'elsewhere.example.com', 'port' => 9092, 'username' => 'user1'}, 'elsewhere.example.com'],
+            'http_fallback_proxy' => [{'url' => 'elsewhere.example.com:3128', 'username' => 'user1'}, 'elsewhere.example.com:3128'],
+            'remote_hosts'        => [%w[server.example.com elsewhere.example.com], 'elsewhere.example.com']
+          }.each do |name, (value, address)|
+            it "refuses #{name} of the client for the credentials of the command, unless it is in the configuration" do
+              expect { check({name => value}) }.to(raise_error(Cli::BadArgument, /option ts: #{name}: the credentials of the transfer \(remote_password\) cannot be sent/))
+              expect { check({name => value}, level: 'low') }.not_to(raise_error)
+              expect { check({name => value, 'remote_password' => SecureRandom.hex(16)}) }.not_to(raise_error)
+              expect { check({name => nil}) }.not_to(raise_error)
+              security.add_configured(address)
+              expect { check({name => value}) }.not_to(raise_error)
+            end
+          end
+        end
+
+        # Last check: the values of the configuration, under any name
+        describe '.check_egress' do
+          let(:secret) { security.add_configured(SecureRandom.hex(16), key: 'password') }
+          let(:levels) { %w[medium high] }
+
+          def check(transfer_spec, level: 'high', application_host: nil)
+            security.options = {'level' => level}
+            described_class.check_egress({'remote_host' => 'elsewhere.example.com', **transfer_spec}, application_host: application_host)
+          end
+
+          it 'refuses a secret of the configuration in any parameter, for a host that is not in the configuration' do
+            {'remote_password' => secret, 'token' => "Basic #{["user:#{secret}"].pack('m0')}", 'cookie' => secret, 'tags' => {'a' => [secret]}, 'paths' => [{'source' => "/#{secret}"}]}.each do |name, value|
+              levels.each { |level| expect { check({name => value}, level: level) }.to(raise_error(Cli::BadArgument, /ts\.#{name}.*cannot be sent to elsewhere.example.com/)) }
+              expect { check({name => value}, level: 'low') }.not_to(raise_error)
+            end
+          end
+
+          it 'accepts the host of the application, a host of the configuration, and the secrets of the client' do
+            expect { check({'token' => secret}, application_host: 'elsewhere.example.com') }.not_to(raise_error)
+            expect { check({'token' => SecureRandom.hex(16)}) }.not_to(raise_error)
+            security.add_configured('ssh://elsewhere.example.com:33001')
+            expect { check({'token' => secret}) }.not_to(raise_error)
+          end
+
+          it 'accepts a secret used by the agent only' do
+            expect { check({'content_protection_password' => secret, 'password' => secret}) }.not_to(raise_error)
+          end
+
+          it 'refuses a proxy that is not in the configuration, for the secrets of the transfer and of the proxy' do
+            app = {application_host: 'elsewhere.example.com'}
+            expect { check({'token' => secret, 'proxy' => 'dnats://proxy.example.com:9092'}, **app) }.to(raise_error(Cli::BadArgument, %r{ts\.token.*cannot be sent to dnats://proxy.example.com:9092}))
+            expect { check({'http_fallback_proxy' => {'url' => 'proxy.example.com:3128', 'password' => secret}}, **app) }.to(raise_error(Cli::BadArgument, /ts\.http_fallback_proxy\.password/))
+            expect { check({'fasp_proxy' => {'host' => 'proxy.example.com', 'pass' => secret}}, **app) }.to(raise_error(Cli::BadArgument, /ts\.fasp_proxy\.pass/))
+            security.add_configured({'proxy' => 'dnats://proxy.example.com:9092', 'http_fallback_proxy' => {'url' => 'proxy.example.com:3128'}, 'fasp_proxy' => {'host' => 'proxy.example.com'}})
+            expect { check({'token' => secret, 'proxy' => 'dnats://proxy.example.com:9092', 'http_fallback_proxy' => {'url' => 'proxy.example.com:3128', 'password' => secret}}, **app) }.not_to(raise_error)
+            expect { check({'fasp_proxy' => {'host' => 'proxy.example.com', 'pass' => secret}}, **app) }.not_to(raise_error)
+          end
         end
 
         describe '.check_agent_url' do

@@ -197,19 +197,23 @@ module Aspera
 
       # Last check of a secret of the configuration, where it leaves: at levels `medium` and `high`, a request with such a secret, in any part,
       # is refused unless it goes to the origin (scheme, host, port) of a URL of the configuration, or of a service (#service_url).
+      # For another protocol (SSH, SMTP, transfer), only the host is compared: the configuration may give it alone, or in a URL with another scheme or port.
       # In addition to the checks where the secret comes in (#check_credential_host, #check_credentials_in): those know only the names of options and keys, and are made
       # before anything is sent; this one knows the values, whatever the way that they were given.
       # Not found: a token obtained with a secret, a secret in a stream.
-      # @param url   [String] URL of the request (with its path)
+      # @param url   [String, nil] URL of the request (with its path), or address as given to an option
+      # @param host  [String, nil] Host, when there is no URL
       # @param parts [Hash{Symbol => Object}] Parts of the request before serialization, e.g. `headers`, `query`, `body`, and what signs it (`auth`: `private_key`)
       # @return [nil]
       # @raise [BadArgument] If, at level `medium` or `high`, a secret of the configuration would be sent to another host
-      def check_egress(url:, **parts)
-        return if level.eql?(:low) || trusted_origins.include?(origin = Egress.origin(url))
+      def check_egress(url: nil, host: nil, **parts)
+        return if level.eql?(:low) || (url.nil? ? trusted_host?(host) : trusted_url?(url))
         secrets = configured_secrets
-        path, = {url: url, **parts}.flat_map { |name, value| Egress.texts(value, name.to_s) }.find { |_, key, text| secret_in?(text, key, secrets) }
+        path, = {url: url, host: host, **parts}.flat_map { |name, value| Egress.texts(value, name.to_s) }.find { |_, key, text| secret_in?(text, key, secrets) }
         return if path.nil?
-        raise BadArgument, "#{path}: a secret of the configuration cannot be sent to #{origin || 'this URL'}, which is not in the configuration, at security level #{level}: " \
+        # Not shown if the secret is in the address itself
+        destination = (host || Egress.origin(url) unless %w[url host].include?(path)) || 'this address'
+        raise BadArgument, "#{path}: a secret of the configuration cannot be sent to #{destination}, which is not in the configuration, at security level #{level}: " \
           "use the URL of the configuration, or give the secret itself (#{where_to_set})"
       end
 
@@ -349,6 +353,14 @@ module Aspera
       end
 
       private
+
+      # @param url [String] URL, or address of the configuration without scheme, e.g. `127.0.0.1:55002`
+      # @return [Boolean] `true` if it is in the configuration, or has the origin of a URL of the configuration or of a service
+      def trusted_url?(url) = configured?(url) || trusted_origins.include?(Egress.origin(url))
+
+      # @param host [String, nil] Host name or address
+      # @return [Boolean] `true` if it is in the configuration, alone or in a URL
+      def trusted_host?(host) = configured?(host) || trusted_origins.any? { |origin| URI.parse(origin).hostname.casecmp?(host.to_s) }
 
       # @return [Set<String>] Scheme, host and port of the URLs of the configuration and of the services
       def trusted_origins

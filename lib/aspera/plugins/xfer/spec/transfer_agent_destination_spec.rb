@@ -49,7 +49,7 @@ module Aspera
         ta.instance_variable_set(:@transfer_paths, sources)
         ta.instance_variable_set(:@notification_cb, nil)
         ta.instance_variable_set(:@httpgw_url_lambda, nil)
-        options = double('Options')
+        options = double('Options', option_declared?: false)
         allow(options).to(receive(:get_option).and_return(nil))
         allow(options).to(receive(:get_option).with(:to_folder).and_return(to_folder))
         allow(options).to(receive(:get_option).with(:transfer_info).and_return({}))
