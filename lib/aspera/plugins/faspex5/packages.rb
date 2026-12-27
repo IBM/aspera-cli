@@ -109,6 +109,7 @@ module Aspera
         # @param shared_folder_id [String]        Identifier of the shared folder
         # @param paths            [Array<String>] Files in the shared folder
         # @param passphrase       [String, nil]   Password of the encryption at rest: mandatory if `ear_enabled` is `true` in the package
+        # @yieldparam package [Hash{String => Object}] Package created, before its transfer is requested: it exists also if this request fails
         # @return [Hash{String => Object}] First status of the transfer, with the `id` of the package
         # @raise [ParameterError] Encryption requested without password, or refused with a password
         def send_from_shared_folder(parameters, shared_folder_id:, paths:, passphrase: nil)
@@ -120,9 +121,29 @@ module Aspera
             end
           end
           package = create(parameters)
+          yield package if block_given?
           request = {shared_folder_id: shared_folder_id, paths: paths}
           request[:content_protection_passphrase] = passphrase if passphrase
           @api.create("packages/#{package['id']}/remote_transfer", request).merge('id' => package['id'])
+        end
+
+        # Faspex accepts files of a shared folder that do not exist: the package is then `completed`, without them.
+        # To be used before `send_from_shared_folder`, with one request per path.
+        # @param shared_folder [Hash]          Shared folder, as in the list `shared_folders` of the API
+        # @param paths         [Array<String>] Paths in the shared folder
+        # @return [Array<String>] Those that do not exist; a path that the user may not browse is not one of them
+        def missing_files(shared_folder, paths)
+          paths.select do |path|
+            @api.create("nodes/#{shared_folder['node_id']}/shared_folders/#{shared_folder['id']}/browse", {path: path})
+            false
+          rescue Rest::CallError => e
+            # The error is that of the node of the folder: Faspex gives it with HTTP code 200
+            case e.error_code.to_s
+            when '404' then true
+            when '403' then false
+            else e.response&.code.to_s.eql?('403') ? false : raise
+            end
+          end
         end
 
         # Read once the situation of a package for an event, e.g. for a program that has its own scheduler

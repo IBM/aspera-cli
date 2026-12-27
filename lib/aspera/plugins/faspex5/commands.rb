@@ -291,13 +291,16 @@ module Aspera
         # @param parameters    [Hash]   Package creation parameters
         # @param shared_folder [String] Identifier or percent selector of the shared folder
         def package_send_shared(parameters, shared_folder)
-          if (m = Cli::Parser.percent_selector(shared_folder))
-            shared_folder = api_v5.lookup_entity_by_field(entity: 'shared_folders', field: m[:field], value: m[:value])['id']
-          end
+          selector = Cli::Parser.percent_selector(shared_folder)
+          folder = selector ? find_shared_folder(selector[:field], selector[:value]) : find_shared_folder('id', shared_folder)
+          paths = transfer.source_list
+          # Faspex would create a package without them
+          missing = packages.missing_files(folder, paths)
+          raise Cli::BadArgument, "Not found in shared folder #{folder['name']}: #{missing.join(', ')}" unless missing.empty?
           result = packages.send_from_shared_folder(
             parameters,
-            shared_folder_id: shared_folder,
-            paths:            transfer.source_list,
+            shared_folder_id: folder['id'],
+            paths:            paths,
             passphrase:       transfer.user_transfer_spec['content_protection_password']
           )
           unless result['status'].eql?('completed')
@@ -890,18 +893,21 @@ module Aspera
 
         # Lookup a shared folder id by field/value.
         # Called via lookup: :lookup_shared_folder_id on the shared_folders > browse command.
-        def lookup_shared_folder_id(field, value, **)
-          all = api_v5.read('shared_folders')['shared_folders']
-          matches = all.select { |i| i[field].eql?(value) }
-          raise Cli::BadIdentifier.new('Shared folder', value, field: field, count: matches.length) unless matches.length.eql?(1)
-          matches.first['id']
+        def lookup_shared_folder_id(field, value, **) = find_shared_folder(field, value)['id']
+
+        # @param field [String] Field of the shared folder, e.g. `id`, `name`
+        # @param value [String] Its value
+        # @return [Hash] The shared folder, among those of the user
+        # @raise [Cli::BadIdentifier] None, or several ones
+        def find_shared_folder(field, value)
+          matches = api_v5.read('shared_folders')['shared_folders'].select { |i| i[field].to_s.eql?(value.to_s) }
+          return matches.first if matches.length.eql?(1)
+          raise Cli::BadIdentifier.new('Shared folder', value, field: field.eql?('id') ? 'identifier' : field, count: matches.length)
         end
 
         def action_shared_folders_browse(folder_path:, shared_folder_id:, **)
-          all_shared_folders = api_v5.read('shared_folders')['shared_folders']
-          node = all_shared_folders.find { |i| i['id'].eql?(shared_folder_id) }
-          raise Cli::BadIdentifier.new('Shared folder', shared_folder_id) if node.nil?
-          browse_folder("nodes/#{node['node_id']}/shared_folders/#{shared_folder_id}/browse", {}, folder_path: folder_path)
+          node_id = find_shared_folder('id', shared_folder_id)['node_id']
+          browse_folder("nodes/#{node_id}/shared_folders/#{shared_folder_id}/browse", {}, folder_path: folder_path)
         end
 
         # invitations sub-handlers

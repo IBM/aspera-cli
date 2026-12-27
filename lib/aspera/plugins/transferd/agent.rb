@@ -215,7 +215,8 @@ module Aspera
           ) # transfer definition
           # send start transfer request to the transfer manager daemon
           start_response = @transfer_client.start_transfer(transfer_request)
-          Aspera.assert(!start_response.status.eql?(:FAILED), type: Aspera::Transfer::Error) { start_response.error.description }
+          # The daemon repeats the transfer spec before the reason (`'<JSON>': <reason>`): not in the message, it has the token or the password
+          Aspera.assert(!start_response.status.eql?(:FAILED), type: Aspera::Transfer::Error) { start_response.error.description.sub(/\A'\{.*\}': /m, '') }
           Log.log.debug { "start transfer response #{start_response}" }
           @transfer_id = start_response.transferId
           Log.log.debug { "transfer started with id #{@transfer_id}" }

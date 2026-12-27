@@ -282,6 +282,15 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
     end
   end
 
+  it 'does not give the transfer spec, with its secrets, in the error when the daemon refuses it' do
+    allow(stub).to(receive(:start_transfer)) do |request|
+      api::StartTransferResponse.new(status: :FAILED, error: api::Error.new(description: %Q('#{request.transferSpec}': version: (1), error: (["should have paths field"]))))
+    end
+    agent = described_class.allocate
+    {transfer_client: stub, spec_parameters: {}, url: ':55002', daemon: Object.new}.each { |name, value| agent.instance_variable_set(:"@#{name}", value) }
+    expect { agent.start_transfer({'token' => %Q(a"b'}': c)}) }.to(raise_error(Aspera::Transfer::Error, 'version: (1), error: (["should have paths field"])'))
+  end
+
   it 'stops a transfer with Api' do
     allow(stub).to(receive(:stop_transfer).and_return(api::StopTransferResponse.new(stopResult: [api::StopInfo.new(transferId: 'tid', stopped: true)])))
     expect(described_class.transfer_cancel('tid', params)).to(be(true))

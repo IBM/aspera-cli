@@ -5,6 +5,7 @@
 
 require_relative '../../assert'
 require_relative '../../rest'
+require_relative '../../rest/aspera_errors'
 require_relative '../../oauth/client/base'
 require_relative '../../oauth/client/jwt'
 require_relative '../../oauth/client/web'

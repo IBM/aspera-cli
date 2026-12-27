@@ -75,10 +75,33 @@ RSpec.describe(Aspera::Plugins::Faspex5::Packages) do
       expect(api).to(have_received(:create).with('packages/p1/remote_transfer', {shared_folder_id: 'sf1', paths: ['/a'], content_protection_passphrase: passphrase}).ordered)
     end
 
+    it 'gives the package created, also when its transfer is refused' do
+      allow(api).to(receive(:create).with('packages/p1/remote_transfer', anything).and_raise(Aspera::Rest::CallError, 'no such folder'))
+      created = nil
+      expect { packages.send_from_shared_folder({'title' => 'T'}, shared_folder_id: 'sf1', paths: ['/a']) { |package| created = package } }.to(raise_error(Aspera::Rest::CallError))
+      expect(created).to(eq({'id' => 'p1'}))
+    end
+
     it 'creates no package whose files would be stored in clear' do
       expect { packages.send_from_shared_folder({'ear_enabled' => true}, shared_folder_id: 'sf1', paths: ['/a']) }.to(raise_error(Aspera::ParameterError))
       expect { packages.send_from_shared_folder({'ear_enabled' => false}, shared_folder_id: 'sf1', paths: ['/a'], passphrase: passphrase) }.to(raise_error(Aspera::ParameterError))
       expect(api).not_to(have_received(:create))
+    end
+  end
+
+  describe '#missing_files' do
+    it 'gives the paths that do not exist, not those that cannot be browsed' do
+      # HTTP code, and code of the error
+      answers = {'/a' => nil, '/missing' => ['200', 404], '/private' => ['200', 403], '/refused' => %w[403 9], '/down' => ['500', nil], '/route' => %w[404 1002]}
+      allow(api).to(receive(:create)) do |_, body|
+        http, code = answers.fetch(body[:path])
+        raise Aspera::Rest::CallError, {messages: ['error'], code: code, response: Struct.new(:code).new(http)} unless http.nil?
+        {'items' => []}
+      end
+      folder = {'id' => '2', 'node_id' => '3'}
+      expect(packages.missing_files(folder, %w[/a /missing /private /refused])).to(eq(%w[/missing]))
+      expect(api).to(have_received(:create).with('nodes/3/shared_folders/2/browse', {path: '/a'}))
+      %w[/down /route].each { |path| expect { packages.missing_files(folder, [path]) }.to(raise_error(Aspera::Rest::CallError)) }
     end
   end
 

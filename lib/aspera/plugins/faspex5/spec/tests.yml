@@ -334,6 +334,22 @@ f5_pack_send_shared_ear_no_password:
     - recipients.0=@preset:f5_user.username
     - END
     - "@preset:f5_misc.shared_folder_file"
+f5_pack_send_shared_missing_file:
+  description: Faspex would create a package without the file, the package is not created
+  tags:
+    - must_fail
+    - no_doc
+  expect: Not found in shared folder
+  args:
+    - faspex5
+    - packages
+    - send
+    - --shared-folder=@extend:%name:@preset:f5_misc.shared_folder_name@
+    - "@:"
+    - title=test missing file
+    - recipients.0=@preset:f5_user.username
+    - END
+    - /no/such/file
 f5_pack_browse:
   depends_on:
     - f5_pack_id

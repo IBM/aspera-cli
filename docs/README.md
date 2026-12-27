@@ -11563,7 +11563,9 @@ ascli faspex5 packages send @json:'{"title":"hello","recipients":[{"name":"<RECI
 > [!TIP]
 > The shared folder can be identified by its numerical `id` or by name using the [percent selector](#percent-selector): `%<FIELD>:<VALUE>`. For example: `--shared-folder=3` or `--shared-folder=%name:partages`.
 
-The transfer is executed by the server: ``ascli`` waits for its end, and ends with an error if the transfer fails.
+`ascli` first checks that the files and folders exist in the shared folder: if one is not found, the package is not created.
+
+The transfer is executed by the server: `ascli` waits for its end, and ends with an error if the transfer fails.
 
 The files are encrypted at rest when a password is given: Faspex encrypts the files with it, and parameter `ear_enabled` of the package is set.
 
@@ -11572,7 +11574,7 @@ ascli faspex5 packages send @json:'{"title":"hello","recipients":[{"name":"<RECI
 ```
 
 > [!IMPORTANT]
-> With `ear_enabled` and no password, Faspex would store the files of the shared folder in clear: ``ascli`` refuses to send such a package.
+> With `ear_enabled` and no password, Faspex would store the files of the shared folder in clear: `ascli` refuses to send such a package.
 
 ### Faspex 5: Wait for an event of a package
 

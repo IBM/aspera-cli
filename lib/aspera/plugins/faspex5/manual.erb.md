@@ -500,7 +500,9 @@ Other payload parameters are possible for `invite_external_collaborator` in this
 > [!TIP]
 > The shared folder can be identified by its numerical `id` or by name using the [percent selector](#percent-selector): `%<%=ph :field%>:<%=ph :value%>`. For example: `--shared-folder=3` or `--shared-folder=%name:partages`.
 
-The transfer is executed by the server: `<%=tool%>` waits for its end, and ends with an error if the transfer fails.
+<%=tool%> first checks that the files and folders exist in the shared folder: if one is not found, the package is not created.
+
+The transfer is executed by the server: <%=tool%> waits for its end, and ends with an error if the transfer fails.
 
 The files are encrypted at rest when a password is given: Faspex encrypts the files with it, and parameter `ear_enabled` of the package is set.
 
@@ -509,7 +511,7 @@ The files are encrypted at rest when a password is given: Faspex encrypts the fi
 ```
 
 > [!IMPORTANT]
-> With `ear_enabled` and no password, Faspex would store the files of the shared folder in clear: `<%=tool%>` refuses to send such a package.
+> With `ear_enabled` and no password, Faspex would store the files of the shared folder in clear: <%=tool%> refuses to send such a package.
 
 ### Faspex 5: Wait for an event of a package
 

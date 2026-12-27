@@ -242,23 +242,34 @@ module Aspera
           before do
             transfer = double('transfer', source_list: ['/file'], assert_no_dry_run: nil, user_transfer_spec: user_transfer_spec)
             allow_any_instance_of(described_class).to(receive(:transfer).and_return(transfer))
+            responses[[:read, 'shared_folders']] = {'shared_folders' => [{'id' => 'sf1', 'name' => 'folder', 'node_id' => 'n1'}, {'id' => 'sf2', 'name' => 'other', 'node_id' => 'n1'}]}
             responses[[:create, 'packages']] = {'id' => 'p1'}
             responses[[:create, 'packages/p1/remote_transfer']] = {'status' => 'submitted'}
             responses[[:read, 'packages/p1/upload_details']] = {'upload_status' => 'completed'}
           end
 
-          def send_package(package) = execute('packages', 'send', "@json:#{JSON.generate(package)}", '--shared-folder=%name:folder')
+          def send_package(package, folder: '%name:folder') = execute('packages', 'send', "@json:#{JSON.generate(package)}", "--shared-folder=#{folder}")
+
+          # @return [Array, nil] Call that creates the package
+          def creation = calls.find { |call| call.first(2).eql?([:create, 'packages']) }
 
           it 'waits for the end of the transfer' do
             expect(send_package(package).data).to(eq({'upload_status' => 'completed', 'id' => 'p1'}))
-            expect(calls.assoc(:create)).to(eq([:create, 'packages', package]))
-            expect(calls).to(include([:create, 'packages/p1/remote_transfer', {shared_folder_id: 'id_of_folder', paths: ['/file']}]))
+            expect(creation).to(eq([:create, 'packages', package]))
+            expect(calls).to(include([:create, 'packages/p1/remote_transfer', {shared_folder_id: 'sf1', paths: ['/file']}]))
+          end
+
+          it 'creates no package when a file, or the folder, is not found' do
+            responses[[:create, 'nodes/n1/shared_folders/sf2/browse']] = -> { raise Rest::CallError, {messages: ['No such file or directory'], code: 404} }
+            expect { send_package(package, folder: 'sf2') }.to(raise_error(BadArgument, 'Not found in shared folder other: /file'))
+            expect { send_package(package, folder: 'sf9') }.to(raise_error(BadIdentifier, 'Shared folder with identifier=sf9: not found'))
+            expect(creation).to(be_nil)
           end
 
           it 'gives the password of encryption at rest' do
             user_transfer_spec['content_protection_password'] = 'the pass phrase'
             send_package(package)
-            expect(calls.assoc(:create)).to(eq([:create, 'packages', package.merge('ear_enabled' => true)]))
+            expect(creation).to(eq([:create, 'packages', package.merge('ear_enabled' => true)]))
             expect(calls.map(&:last)).to(include(hash_including(content_protection_passphrase: 'the pass phrase')))
           end
 
@@ -268,7 +279,7 @@ module Aspera
             expect { send_package(package) }.to(raise_error(Aspera::ParameterError, /transfer spec parameter content_protection_password/))
             user_transfer_spec['content_protection_password'] = 'the pass phrase'
             expect { send_package(package.merge('ear_enabled' => false)) }.to(raise_error(Aspera::ParameterError, /ear_enabled must be true/))
-            expect(calls.assoc(:create)).to(be_nil)
+            expect(creation).to(be_nil)
           end
         end
 
