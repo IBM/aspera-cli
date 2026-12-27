@@ -54,7 +54,7 @@ module Aspera
                 )
                 command(
                   :modify, description: operation_description(:modify, 'short link'),
-                  arguments: [{name: :short_link_id, type: :identifier}, short_link_argument('short_links/{id}.put')],
+                  arguments: [{name: :short_link_id, description: 'Short link identifier', type: :identifier}, short_link_argument('short_links/{id}.put')],
                   action: ->(short_link: {}, **ctx) { short_link_modify(short_link, **short_link_fetch_list(**ctx), **ctx) }
                 )
                 command(
@@ -63,12 +63,12 @@ module Aspera
                 )
                 command(
                   :show, description: operation_description(:show, 'short link'),
-                  arguments: [{name: :short_link_id, type: :identifier}],
+                  arguments: [{name: :short_link_id, description: 'Short link identifier', type: :identifier}],
                   action: ->(**ctx) { short_link_show(**short_link_fetch_list(**ctx), **ctx) }
                 )
                 command(
                   :delete, description: operation_description(:delete, 'short link'),
-                  arguments: [{name: :short_link_id, type: :identifier}],
+                  arguments: [{name: :short_link_id, description: 'Short link identifier', type: :identifier}],
                   action: ->(**ctx) { short_link_delete(**short_link_fetch_list(**ctx), **ctx) }
                 )
               end

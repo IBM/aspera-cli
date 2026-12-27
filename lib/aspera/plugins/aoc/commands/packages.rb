@@ -38,7 +38,7 @@ module Aspera
           PACKAGE_LIST_DEFAULT_FIELDS = %w[id name created_at files_completed bytes_transferred].freeze
 
           # Package identifier argument, `%name:` selector (lookup method shared with `admin package`)
-          PACKAGE_ID_ARG = {name: :package_id, type: :identifier, lookup: :lookup_aoc_package_id}.freeze
+          PACKAGE_ID_ARG = {name: :package_id, description: 'Package identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_aoc_package_id}.freeze
           private_constant :PACKAGE_RECEIVED_BASE_QUERY, :PACKAGE_LIST_DEFAULT_FIELDS, :PACKAGE_ID_ARG
 
           class << self
@@ -86,9 +86,9 @@ module Aspera
               commands_under :packages do
                 command :shared_inboxes, description: 'Manage shared inboxes'
                 command :send, description: 'Send a package', transfer_paths: :send,
-                  arguments: [{name: :package, type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, 'packages.post')}]
+                  arguments: [{name: :package, description: 'Fields of the new package, with its recipients', type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, 'packages.post')}]
                 command :receive, description: 'Receive packages', aliases: [:recv], transfer_paths: :receive,
-                  arguments: [PACKAGE_ID_ARG]
+                  arguments: [PACKAGE_ID_ARG.merge(description: 'Package identifier, ALL, or INIT to skip existing packages')]
                 command :list, description: 'List packages'
                 command :show, description: 'Show a package',
                   arguments: [PACKAGE_ID_ARG],
@@ -99,7 +99,7 @@ module Aspera
                   arguments: [PACKAGE_ID_ARG.merge(bulk: true)]
                 command(
                   :modify, description: 'Modify a package',
-                  arguments: [PACKAGE_ID_ARG, {name: :package, type: Hash}],
+                  arguments: [PACKAGE_ID_ARG, {name: :package, description: 'Fields of the package to change', type: Hash}],
                   action: lambda do |package:, package_id:, **|
                     aoc_api.update("packages/#{package_id}", package)
                     Cli::Result::Status.new('modified')
@@ -110,10 +110,10 @@ module Aspera
               commands_under %i[packages shared_inboxes] do
                 command :list,       description: 'List shared inboxes'
                 command :show,       description: 'Show a shared inbox',
-                  arguments: [{name: :dropbox_id, type: :identifier, lookup: :lookup_aoc_dropbox_id}],
+                  arguments: [{name: :dropbox_id, description: 'Shared inbox identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_aoc_dropbox_id}],
                   action: ->(dropbox_id:, **) { Cli::Result::SingleObject.new(aoc_api.read("dropboxes/#{dropbox_id}")) }
                 command :short_link, description: 'Manage shared inbox short links',
-                  arguments: [{name: :link_type, allowed: %i[public]}, {name: :dropbox_id, type: :identifier, lookup: :lookup_aoc_dropbox_id}],
+                  arguments: [{name: :link_type, description: 'Kind of link: only public for a shared inbox', allowed: %i[public]}, {name: :dropbox_id, description: 'Shared inbox identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_aoc_dropbox_id}],
                   setup: :setup_packages_short_link
                 short_link_commands :short_link
               end

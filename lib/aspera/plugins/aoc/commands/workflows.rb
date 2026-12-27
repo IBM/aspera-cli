@@ -41,39 +41,39 @@ module Aspera
 
                 commands_under :guide do
                   command :toc, description: 'List sections of the AoC Automation Development Guide: level, title, anchor',
-                    arguments: [{name: :level, type: Integer, mandatory: false, default: 3}],
+                    arguments: [{name: :level, description: 'Deepest heading level listed (default: 3)', type: Integer, mandatory: false, default: 3}],
                     action: ->(level: 3, **) { automation_guide_toc(level) }
                   command :full, description: 'Display the whole AoC Automation Development Guide',
                     action: ->(**) { Cli::Result::Text.new(Automation.guide) }
                   command :section, description: 'Display one section of the guide (anchor given by `toc`)',
-                    arguments: [{name: :anchor, type: String}],
+                    arguments: [{name: :anchor, description: 'Anchor of the section, listed by `guide toc`', type: String}],
                     action: ->(anchor:, **) { automation_guide_section(anchor) }
                 end
                 commands_under :workflows do
                   crud_commands(**AUTOMATION_CRUD, entity: 'workflows', items_key: 'workflows', query_component: AUTOMATION_SCHEMA)
                   command :details, description: 'Get full workflow structure with all steps and actions',
-                    arguments: [{name: :workflow_id, type: :identifier}],
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
                     action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(automation.details(workflow_id)) }
                   command :export, description: 'Export workflow definition to a portable structure',
-                    arguments: [{name: :workflow_id, type: :identifier}],
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
                     action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(automation.export(workflow_id)) }
                   command :import, description: 'Import workflow definition and create steps and actions',
                     arguments: [{name: :workflow, type: Hash, description: 'Workflow structure with steps and actions'}],
                     action: ->(workflow:, **) { Cli::Result::SingleObject.new(automation.import(workflow)) }
                   command :duplicate, description: 'Duplicate workflow and all its steps and actions',
-                    arguments: [{name: :workflow_id, type: :identifier},
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier},
                                 {name: :name, type: String, mandatory: false, default: nil, description: 'New workflow name'}],
                     action: ->(workflow_id:, name:, **) { Cli::Result::SingleObject.new(automation.duplicate(workflow_id, new_name: name)) }
                   command :launch, description: 'Launch a workflow',
-                    arguments: [{name: :workflow_id, type: :identifier}],
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
                     action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(@automation_api.create("workflows/#{workflow_id}/launch", {})) }
                   command :update_state, description: 'Update state of workflow',
-                    arguments: [{name: :workflow_id, type: :identifier},
-                                {name: :state, type: Hash, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'workflows/{id}/update_state.put')}],
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier},
+                                {name: :state, description: 'State change of the workflow', type: Hash, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'workflows/{id}/update_state.put')}],
                     action: ->(workflow_id:, state:, **) { Cli::Result::SingleObject.new(@automation_api.update("workflows/#{workflow_id}/update_state", state)) }
                   command(
                     :cancel_instances, description: 'Cancel all jobs of workflow',
-                    arguments: [{name: :workflow_id, type: :identifier}],
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
                     action: lambda do |workflow_id:, **|
                       @automation_api.update("workflows/#{workflow_id}/cancel_instances", {})
                       Cli::Result::Status.new('canceled')
@@ -81,22 +81,22 @@ module Aspera
                   )
                   command(
                     :delete_instances, description: 'Delete all jobs of workflow',
-                    arguments: [{name: :workflow_id, type: :identifier}],
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
                     action: lambda do |workflow_id:, **|
                       @automation_api.delete("workflows/#{workflow_id}/delete_instances")
                       Cli::Result::Status.new('deleted')
                     end
                   )
                   command :action, description: 'Manage actions of workflow',
-                    arguments: [{name: :workflow_id, type: :identifier}]
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}]
                   command :permissions, description: 'Manage permissions of workflow',
-                    arguments: [{name: :workflow_id, type: :identifier}]
+                    arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}]
                 end
                 # workflow_id is resolved by the parent command
                 commands_under %i[workflows action] do
                   command :list,   description: 'List actions of all steps of workflow'
                   command :create, description: 'Add a step with one action at the end of workflow',
-                    arguments: [{name: :action, type: Hash, mandatory: false, default: {}, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'actions.post')}]
+                    arguments: [{name: :action, description: 'Fields of the action of the new step', type: Hash, mandatory: false, default: {}, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'actions.post')}]
                 end
                 commands_under %i[workflows permissions] do
                   # API requires query parameter workflow_id
@@ -111,7 +111,7 @@ module Aspera
                   )
                   command(
                     :create, description: 'Create a permission on workflow',
-                    arguments: [{name: :workflow_permission, type: Hash, bulk: true, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'workflow_permissions.post')}],
+                    arguments: [{name: :workflow_permission, description: 'Fields of the new workflow permission', type: Hash, bulk: true, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'workflow_permissions.post')}],
                     action: lambda do |workflow_id:, workflow_permission:, **|
                       bulk_result(workflow_permission, command: :create) do |params|
                         @automation_api.create('workflow_permissions', params.merge('workflow_id' => workflow_id))
@@ -126,10 +126,10 @@ module Aspera
                     items_key: 'workflow_instances', query_component: AUTOMATION_SCHEMA
                   )
                   command :show, description: 'Show a workflow instance (job), by identifier or by UUID',
-                    arguments: [{name: :workflow_instance_id, type: :identifier}],
+                    arguments: [{name: :workflow_instance_id, description: 'Workflow instance identifier, or its UUID', type: :identifier}],
                     action: ->(workflow_instance_id:, **) { action_automation_instance_show(workflow_instance_id) }
                   command :cancel, description: 'Cancel workflow instance',
-                    arguments: [{name: :workflow_instance_id, type: :identifier}],
+                    arguments: [{name: :workflow_instance_id, description: 'Workflow instance identifier', type: :identifier}],
                     action: ->(workflow_instance_id:, **) { Cli::Result::SingleObject.new(@automation_api.update("workflow_instances/#{workflow_instance_id}", {'status' => 'canceled'})) }
                 end
                 commands_under :steps do

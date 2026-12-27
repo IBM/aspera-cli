@@ -82,6 +82,14 @@ module Aspera
           # @return [String] path in the OpenAPI description, e.g. `client_access_keys`
           def aoc_schema_path(path) = path.delete_prefix('admin/')
 
+          # @return [String, nil] Percent selector of an admin resource, for the description of its identifier, `nil` if it cannot be selected by a field
+          def admin_selector(res)
+            # Without `q`, the whole list is searched by the given field
+            return '%<FIELD>:<VALUE>' if ADMIN_OBJECT_CONFIG.dig(res, :q).eql?(false)
+            fields = aoc_res_cfg(res)[:list_fields]
+            '%name:<NAME>' if ADMIN_OBJECT_CONFIG.dig(res, :named) != false && (fields.nil? || fields.include?('name'))
+          end
+
           # @return [Hash] {path:, create_path:, schema_path:, ops:, id_result:, require_ws_id:, list_fields:, schema:, modify_schema:, query_component:}
           def aoc_res_cfg(res)
             cfg         = ADMIN_OBJECT_CONFIG.fetch(res, {})
@@ -301,12 +309,15 @@ module Aspera
           result
         end
 
+        # Names of admin resources in descriptions, when not the one of the command
+        ADMIN_NOUNS = {dropbox: 'shared inbox', dropbox_membership: 'shared inbox membership'}.freeze
+        private_constant :ADMIN_NOUNS
         # Arguments of the node-to-node `transfer` command (files, admin node do, shared folder node)
-        TRANSFER_ARGS = [{name: :direction, allowed: %i[push pull]}, {name: :source_folder}].freeze
+        TRANSFER_ARGS = [{name: :direction, description: 'Node that starts the transfer: push source, pull destination', allowed: %i[push pull]}, {name: :source_folder, description: 'Folder the files are transferred from'}].freeze
         # Mount of the Node plugin Gen4 commands (`node access_keys do <id> ...`), instance: set per mount point
         NODE_GEN4_MOUNT = AdminResources::NODE_GEN4_MOUNT
         # Resource of analytics events (`admin analytics transfers|files`)
-        EVENT_RESOURCE_TYPE_ARG = {name: :event_resource_type, allowed: %i[organizations users nodes]}.freeze
+        EVENT_RESOURCE_TYPE_ARG = {name: :event_resource_type, description: 'Kind of resource whose events are listed', allowed: %i[organizations users nodes]}.freeze
         EVENT_RESOURCE_ID_ARG = {name: :event_resource_id, description: 'Resource identifier, empty for the one of the current user'}.freeze
         private_constant :TRANSFER_ARGS, :NODE_GEN4_MOUNT, :EVENT_RESOURCE_TYPE_ARG, :EVENT_RESOURCE_ID_ARG
 
@@ -438,7 +449,9 @@ module Aspera
             op_mount       = cfg[:op_mount] || {}
             extra_op_args  = cfg[:extra_op_args] || {}
             is_singleton   = cfg[:singleton]
-            id_arg_spec    = is_singleton ? [] : [{name: :"#{res}_id", type: :identifier, lookup: :"lookup_aoc_#{res}_id"}]
+            noun           = ADMIN_NOUNS.fetch(res) { entity_noun(res, singular: false) }
+            selector       = admin_selector(res)
+            id_arg_spec    = is_singleton ? [] : [{name: :"#{res}_id", description: identifier_description(noun, selector), type: :identifier, lookup: :"lookup_aoc_#{res}_id"}]
             ops            = aoc_res_cfg(res)[:ops]
             command res, description: "Manage #{entity_noun(res, singular: false)}"
             commands_under res do
@@ -449,10 +462,10 @@ module Aspera
                 extra_arg_list =
                   if !is_singleton && op.eql?(:create)
                     c = aoc_res_cfg(res)
-                    [{name: res, type: Hash, bulk: true, schema: c[:schema]}]
+                    [{name: res, description: body_description(:create, noun), type: Hash, bulk: true, schema: c[:schema]}]
                   elsif op.eql?(:modify)
                     c = aoc_res_cfg(res)
-                    [{name: res, type: Hash, schema: c[:modify_schema]}]
+                    [{name: res, description: body_description(:modify, noun), type: Hash, schema: c[:modify_schema]}]
                   elsif extra_op_args.key?(op)
                     extra_op_args[op]
                   else
@@ -478,11 +491,11 @@ module Aspera
           command :list,   description: 'List shared folders',
             action: ->(shared_folders:, **) { Cli::Result::ObjectList.new(shared_folders, fields: %w[id node_name node_id file_id file.path tags.aspera.files.workspace.share_as]) }
           command :node,   description: 'Execute node command on shared folder',
-            arguments: [{name: :shared_folder_id, type: :identifier}],
+            arguments: [{name: :shared_folder_id, description: 'Shared folder identifier, as shown by `shared_folder list`', type: :identifier}],
             setup: :setup_admin_workspace_shared_folder_node,
             mount: NODE_GEN4_MOUNT.merge(instance: :admin_workspace_shared_folder_node_plugin)
           command :member, description: 'Show folder members',
-            arguments: [{name: :shared_folder_id, type: :identifier}],
+            arguments: [{name: :shared_folder_id, description: 'Shared folder identifier, as shown by `shared_folder list`', type: :identifier}],
             setup: :setup_admin_workspace_shared_folder_member
         end
         # admin > workspace > shared_folder > node: Gen4 commands are mounted, plus node-to-node transfer
@@ -511,12 +524,12 @@ module Aspera
           commands_under [:admin, :user, pref] do
             command :show,   description: "Show user #{pref}"
             command :modify, description: "Modify user #{pref}",
-              arguments: [{name: pref, type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, "users/{id}/#{pref_path}.put")}]
+              arguments: [{name: pref, description: body_description(:modify, "user #{pref}"), type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, "users/{id}/#{pref_path}.put")}]
           end
         end
         # admin > dropbox > join_request (dropbox_id: argument of the join_request node)
         commands_under %i[admin dropbox join_request] do
-          join_request_id = {name: :join_request_id, type: :identifier}
+          join_request_id = {name: :join_request_id, description: 'Join request identifier', type: :identifier}
           jr_path = ->(dropbox_id) { "admin/dropboxes/#{dropbox_id}/dropbox_join_requests" }
           command :list, description: 'List the join requests', query_schema: Schema::Registry.query_params(AOC_SCHEMA, 'dropboxes/{id}/dropbox_join_requests'),
             action: ->(dropbox_id:, **) { result_list(jr_path.call(dropbox_id), fields: %w[id name email], query_component: AOC_SCHEMA, schema_path: 'dropboxes/{id}/dropbox_join_requests') }
@@ -528,10 +541,10 @@ module Aspera
             action: ->(dropbox_id:, join_request_id:, **) { aoc_api.delete("#{jr_path.call(dropbox_id)}/#{join_request_id}").then { Cli::Result::Status.new('deleted') } }
         end
         # admin > network_policy > initiation_rule|access_control_rule (network_policy_id: argument of the rule node)
-        target_node_arg = {name: :target_node_id, type: :identifier, lookup: :lookup_aoc_node_id}
+        target_node_arg = {name: :target_node_id, description: 'Node identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_aoc_node_id}
         {
           initiation_rule:     ['initiation_policies', [target_node_arg]],
-          access_control_rule: ['access_control_policies', [target_node_arg, {name: :policy_setting, allowed: %i[allow disallow], mandatory: false}]]
+          access_control_rule: ['access_control_policies', [target_node_arg, {name: :policy_setting, description: 'Default: from the access control type of the policy', allowed: %i[allow disallow], mandatory: false}]]
         }.each do |rule, (rule_path, create_args)|
           commands_under [:admin, :network_policy, rule] do
             command :list, description: 'List the rules of the policy',
@@ -543,14 +556,14 @@ module Aspera
                 rule_body['policy_setting'] = (policy_setting || access_control_setting(network_policy_id)).to_s if rule.eql?(:access_control_rule)
                 Cli::Result::SingleObject.new(aoc_api.create("admin/network_policies/#{network_policy_id}/#{rule_path}", rule_body))
               }
-            command :delete, description: 'Delete a rule of the policy', arguments: [{name: :rule_id}],
+            command :delete, description: 'Delete a rule of the policy', arguments: [{name: :rule_id, description: 'Rule identifier'}],
               action: ->(network_policy_id:, rule_id:, **) { aoc_api.delete("admin/network_policies/#{network_policy_id}/#{rule_path}/#{rule_id}").then { Cli::Result::Status.new('deleted') } }
           end
         end
         commands_under %i[admin integrations] do
           command :list, description: 'List the integrations available, with their options',
             action: ->(**) { Cli::Result::ObjectList.new(aoc_api.read('admin/integrations')) }
-          command :watermark_identity, description: 'Find the user of a watermark identity', arguments: [{name: :identity_id}],
+          command :watermark_identity, description: 'Find the user of a watermark identity', arguments: [{name: :identity_id, description: 'Watermark identity (integer) read in a video'}],
             action: ->(identity_id:, **) { Cli::Result::ObjectList.new(aoc_api.read('admin/integrations/watermark/identities', {'identity_id' => identity_id}).fetch('identities')) }
         end
         # Without `source_type`, the global templates (one page)
@@ -562,13 +575,13 @@ module Aspera
             }
         end
         commands_under %i[admin auth_providers] do
-          auth_provider_id = {name: :auth_provider_id, type: :identifier}
+          auth_provider_id = {name: :auth_provider_id, description: 'Authentication provider identifier', type: :identifier}
           command :list, description: operation_description(:list, 'auth provider'), query_schema: Schema::Registry.query_params(AOC_SCHEMA, 'auth_providers'),
             action: ->(**) { result_list('admin/auth_providers', query_component: AOC_SCHEMA) }
           command :show, description: operation_description(:show, 'auth provider'), arguments: [auth_provider_id],
             action: ->(auth_provider_id:, **) { Cli::Result::SingleObject.new(aoc_api.read("admin/auth_providers/#{auth_provider_id}")) }
           command :modify, description: operation_description(:modify, 'auth provider'),
-            arguments: [auth_provider_id, {name: :auth_provider, type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, 'auth_providers/{id}.put')}],
+            arguments: [auth_provider_id, {name: :auth_provider, description: 'Fields of the authentication provider to change', type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, 'auth_providers/{id}.put')}],
             action: ->(auth_provider_id:, auth_provider:, **) { aoc_api.update("admin/auth_providers/#{auth_provider_id}", auth_provider).then { Cli::Result::Status.new('modified') } }
         end
         commands_under %i[admin subscription] do
@@ -582,9 +595,9 @@ module Aspera
           )
           command :usage, description: 'Show subscription usage',
             arguments: [
-              {name: :aggregate,   mandatory: false, default: :ALL, allowed: %i[ALL MONTHLY]},
-              {name: :start_date,  mandatory: false, default: nil},
-              {name: :end_date,    mandatory: false, default: nil}
+              {name: :aggregate, description: 'Usage total over the period, or per month',   mandatory: false, default: :ALL, allowed: %i[ALL MONTHLY]},
+              {name: :start_date, description: 'First day, YYYY-MM-DD (default: one year ago)',  mandatory: false, default: nil},
+              {name: :end_date, description: 'Last day, YYYY-MM-DD (default: today)',    mandatory: false, default: nil}
             ]
         end
         commands_under %i[admin analytics] do
@@ -604,7 +617,7 @@ module Aspera
             arguments: [
               EVENT_RESOURCE_TYPE_ARG,
               EVENT_RESOURCE_ID_ARG,
-              {name: :event_uuid, type: :identifier}
+              {name: :event_uuid, description: 'Transfer event identifier', type: :identifier}
             ]
         end
         # application sub-commands
@@ -626,7 +639,7 @@ module Aspera
                 action: ->(**) { Cli::Result::SingleObject.new(aoc_api.read("/apps/#{app_type}/settings")) }
               command(
                 :modify, description: "Modify #{app_type} settings",
-                arguments: [{name: :settings, type: Hash}],
+                arguments: [{name: :settings, description: 'Fields of the application settings to change', type: Hash}],
                 action: lambda do |settings:, **|
                   aoc_api.update("/apps/#{app_type}/settings", settings)
                   Cli::Result::Status.new('modified')
@@ -641,28 +654,28 @@ module Aspera
             command app_type, description: "Manage #{app_type} app instance"
             commands_under app_type do
               command :show,   description: "Show #{app_type} instance",
-                arguments: [{name: :instance_id, type: :identifier}]
+                arguments: [{name: :instance_id, description: 'Application instance identifier', type: :identifier}]
               command :modify, description: "Modify #{app_type} instance",
-                arguments: [{name: :instance_id, type: :identifier}, {name: :instance, type: Hash}]
+                arguments: [{name: :instance_id, description: 'Application instance identifier', type: :identifier}, {name: :instance, description: 'Fields of the application instance to change', type: Hash}]
             end
           end
         end
         commands_under %i[admin application membership] do
           command :list, description: 'List app memberships', action: ->(**) { result_list('apps/app_memberships') }
-          command :show, description: 'Show an app membership', arguments: [{name: :membership_id, type: :identifier}],
+          command :show, description: 'Show an app membership', arguments: [{name: :membership_id, description: 'Application membership identifier', type: :identifier}],
             action: ->(membership_id:, **) { Cli::Result::SingleObject.new(aoc_api.read("apps/app_memberships/#{membership_id}", query_read_delete)) }
           command(
-            :delete, description: 'Delete an app membership', arguments: [{name: :membership_id, type: :identifier}],
+            :delete, description: 'Delete an app membership', arguments: [{name: :membership_id, description: 'Application membership identifier', type: :identifier}],
             action: lambda do |membership_id:, **|
               aoc_api.delete("apps/app_memberships/#{membership_id}")
               Cli::Result::Status.new('deleted')
             end
           )
-          command :create, description: 'Create an app membership', arguments: [{name: :membership, type: Hash}]
+          command :create, description: 'Create an app membership', arguments: [{name: :membership, description: 'Fields of the new membership, with app_type (e.g. packages)', type: Hash}]
         end
         command :automation,        description: 'Manage automation'
         command :gateway,           description: 'Start AoC Faspex4 gateway', security: :low,
-          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: Faspex4::GatewayOptions::SCHEMA}]
+          arguments: [{name: :parameters, description: 'Settings of the gateway web server', type: Hash, mandatory: false, default: {}, schema: Faspex4::GatewayOptions::SCHEMA}]
 
         # user sub-commands
         commands_under :user do
@@ -674,7 +687,7 @@ module Aspera
             command :show, description: 'Show user profile', action: ->(**) { Cli::Result::SingleObject.new(aoc_api.current_user_info(exception: true)) }
             command(
               :modify, description: 'Modify user profile',
-              arguments: [{name: :profile, type: Hash}],
+              arguments: [{name: :profile, description: 'Fields of the user profile to change', type: Hash}],
               action: lambda do |profile:, **|
                 aoc_api.update("users/#{aoc_api.current_user_info(exception: true)['id']}", profile)
                 Cli::Result::Status.new('modified')
@@ -692,7 +705,7 @@ module Aspera
           # user > contacts sub-commands (same as admin > contact)
           commands_under %i[contacts] do
             command :list,   description: operation_description(:list, 'contact')
-            command :create, description: operation_description(:create, 'contact'), arguments: [{name: :contact, type: Hash, bulk: true, schema: aoc_res_cfg(:contact)[:schema]}]
+            command :create, description: operation_description(:create, 'contact'), arguments: [{name: :contact, description: 'Fields of the new contact', type: Hash, bulk: true, schema: aoc_res_cfg(:contact)[:schema]}]
           end
           command :settings, description: 'Manage client settings'
           commands_under %i[settings] do
@@ -707,7 +720,7 @@ module Aspera
             command :show, description: "Show #{label}",
               action: ->(**) { Cli::Result::SingleObject.new(aoc_api.read("users/#{aoc_api.current_user_info(exception: true)['id']}/#{pref_path}")) }
             command :modify, description: "Modify #{label}",
-              arguments: [{name: pref, type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, "users/{id}/#{pref_path}.put")}],
+              arguments: [{name: pref, description: body_description(:modify, label), type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, "users/{id}/#{pref_path}.put")}],
               action: lambda { |**kwargs|
                 aoc_api.update("users/#{aoc_api.current_user_info(exception: true)['id']}/#{pref_path}", kwargs.fetch(pref))
                 Cli::Result::Status.new('modified')
@@ -720,7 +733,7 @@ module Aspera
         # files sub-commands: Gen4 commands are mounted, plus AoC-specific commands
         commands_under :files do
           command :short_link, description: 'Manage file short link',
-            arguments: [{name: :folder}, {name: :link_type, allowed: %i[public private]}],
+            arguments: [{name: :folder, description: 'Path of the folder to share with the link'}, {name: :link_type, description: 'public: no login, private: login required', allowed: %i[public private]}],
             setup: :setup_files_short_link
           short_link_commands :short_link
           command :transfer, description: 'Transfer files (node-to-node)', arguments: TRANSFER_ARGS,

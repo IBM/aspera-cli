@@ -66,6 +66,28 @@ module Aspera
             "List #{plural}"
           end
 
+          # Description of an identifier argument, same wording in all plugins.
+          # e.g. ('access key') -> 'Access key identifier', ('user', '%name:<NAME>') -> 'User identifier, or %name:<NAME>'
+          # @param noun     [String]      Singular noun of entity
+          # @param selector [String, nil] Accepted percent selector, `nil` if none
+          # @return [String]
+          def identifier_description(noun, selector = nil)
+            ["#{noun[0].upcase}#{noun[1..]} identifier", ("or #{selector}" if selector)].compact.join(', ')
+          end
+
+          # Description of the body argument of `create` and `modify`, same wording in all plugins.
+          # The fields themselves are documented by the schema of the argument.
+          # @param verb [Symbol] `:create` or `:modify`
+          # @param noun [String] Singular noun of entity
+          # @return [String]
+          def body_description(verb, noun)
+            case verb
+            when :create then "Fields of the new #{noun}"
+            when :modify then "Fields of the #{noun} to change"
+            else Aspera.error_unexpected_value(verb) { 'operation with a body' }
+            end
+          end
+
           # DSL class method: declare CRUD commands for a REST entity.
           #
           # For each verb in operations:, registers one Command with:
@@ -85,6 +107,8 @@ module Aspera
           # @param name       [String, nil]    Singular display name; defaults to last segment of entity (static only)
           # @param lookup     [Symbol, Proc, Array<String>, nil] Percent-selector resolution: instance method, lambda,
           #                   or fields with unique values, looked up in the list of entities (plain Array of Hash)
+          # @param selector   [String, nil]    Percent selector shown in the description of the identifier, with a `Symbol` or `Proc` lookup
+          #                   (with an Array of fields: its first field)
           # @param id_name    [Symbol, nil]    Name of identifier argument; defaults to <name>_id, or id_as_arg field, or :id
           # @param schema_entity [String, nil] REST sub-path in the API schema (body_component), when entity is a ctx key Symbol
           # @param display_fields  [Array, nil]      Fields displayed by :list, :show and :create
@@ -97,7 +121,8 @@ module Aspera
           # @param delete_style    [String, nil]     :delete sends the identifiers in the body, with this key
           def crud_commands(
             api:, entity:, operations: nil, name: nil, lookup: nil, id_name: nil, schema_entity: nil,
-            display_fields: nil, items_key: nil, list_query: nil, query_component: nil, body_component: nil, is_singleton: false, id_as_arg: false, delete_style: nil
+            display_fields: nil, items_key: nil, list_query: nil, query_component: nil, body_component: nil, is_singleton: false, id_as_arg: false, delete_style: nil,
+            selector: nil
           )
             name ||= entity_noun(entity, singular: !is_singleton) unless entity.is_a?(Symbol)
             # Given to each `entity_<verb>`, which uses those it needs
@@ -114,6 +139,7 @@ module Aspera
             schema_entity ||= entity if entity.is_a?(String)
             if lookup.is_a?(Array)
               unique_fields = lookup
+              selector ||= "%#{unique_fields.first}:<#{unique_fields.first.upcase}>"
               # `%id:<id>` is the id itself (no lookup), other fields are looked up in the list of entities
               lookup = lambda do |field, value, **ctx|
                 return value if field.eql?('id')
@@ -131,8 +157,10 @@ module Aspera
               elsif name then :"#{data_name}_id"
               else :id
               end
+            noun = name || 'entry'
+            id_description = identifier_description(noun, selector)
             operations.each do |verb|
-              id_arg = ({name: id_name, type: :identifier, lookup: lookup} if Operations::INSTANCE.include?(verb) && !is_singleton)
+              id_arg = ({name: id_name, description: id_description, type: :identifier, lookup: lookup} if Operations::INSTANCE.include?(verb) && !is_singleton)
               schema_val =
                 if body_component && schema_entity
                   case verb
@@ -143,9 +171,9 @@ module Aspera
               args =
                 case verb
                 when :create
-                  [{name: data_name, type: Hash, bulk: true, schema: schema_val}]
+                  [{name: data_name, description: body_description(verb, noun), type: Hash, bulk: true, schema: schema_val}]
                 when :modify
-                  [id_arg, {name: data_name, type: Hash, schema: schema_val}].compact
+                  [id_arg, {name: data_name, description: body_description(verb, noun), type: Hash, schema: schema_val}].compact
                 when :delete
                   id_arg ? [id_arg.merge(bulk: true)] : nil
                 else

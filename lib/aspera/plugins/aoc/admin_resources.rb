@@ -48,10 +48,11 @@ module Aspera
         ].freeze
 
         # Per-resource configuration for admin CRUD resources.
-        # Keys: path, create_path, list_fields, id_result, require_ws_id, schema, q, ops, extra_ops, singleton, op_setup, op_mount, op_descriptions
+        # Keys: path, create_path, list_fields, id_result, require_ws_id, schema, q, named, ops, extra_ops, singleton, op_setup, op_mount, op_descriptions
         # create_path: path of `create`, when it is not `path`.
         # schema: false when the resource is not in the OpenAPI description (no help on fields and query).
         # q: false when `list` does not accept `q` (AoC fails with 500): the percent selector reads the whole list.
+        # named: false when the resource has no field `name`, although listed by default.
         # Ops other than `create` and `list` read the identifier `<res>_id` (argument of the op node).
         # op_setup: Hash of op => setup method name, for ops that need context derived from the identifier.
         # op_mount: Hash of op => mount: of that op's node.
@@ -64,7 +65,7 @@ module Aspera
           },
           client:                        {
             extra_ops:       %i[set_pub_key],
-            extra_op_args:   {set_pub_key: [{name: :private_key_pem}]},
+            extra_op_args:   {set_pub_key: [{name: :private_key_pem, description: 'PEM private key, its public key is set on the client'}]},
             op_descriptions: {set_pub_key: 'Set public key of client from a private key'}
           },
           client_access_key:             {path: 'admin/client_access_keys'},
@@ -93,7 +94,7 @@ module Aspera
           email_template:                {list_fields: %w[id email_type source_type source_id subject], ops: %i[list show modify], q: false},
           # Query: `node_id`, or `host` and `bucket_name`
           file_deletion_policy:          {singleton: true, op_descriptions: {show: 'Show the nodes of a storage, for a file deletion policy'}},
-          dropbox_membership:            {},
+          dropbox_membership:            {named: false},
           group:                         {extra_ops: %i[shared_folders], op_descriptions: {shared_folders: 'List the shared folders that the group can access'}},
           # A membership cannot be modified (no `PUT` in the API): delete it and create another one
           group_membership:              {list_fields: %w[id group_id member_type member_id], ops: %i[create list show delete]},
@@ -108,7 +109,7 @@ module Aspera
           node:                          {
             list_fields:     %w[id name host access_key],
             extra_ops:       %i[do bearer_token update_status],
-            extra_op_args:   {bearer_token: [{name: :scope, mandatory: false, default: nil}]},
+            extra_op_args:   {bearer_token: [{name: :scope, description: 'Node scope: user:all, or admin:all (default)', mandatory: false, default: nil}]},
             op_mount:        {do: NODE_GEN4_MOUNT.merge(instance: :admin_node_do_plugin)},
             op_descriptions: {do: 'Execute command on node', bearer_token: 'Generate bearer token for node', update_status: 'Ask AoC to scan node and update its status'}
           },
