@@ -17,6 +17,8 @@ module TestEnv
   # Environment variable name that contains the URL to fetch test configuration
   # The configuration typically includes server URLs, credentials, and other test parameters
   ENV_VAR_REF_CONF = 'ASPERA_CLI_TEST_CONF_URL'
+  # Strings of the configuration that mean `true`
+  TRUE_STRINGS = %w[yes true].freeze
   # Allowed keys in test definitions (regular tests and template members, without `template`): See tests/README.md for detailed documentation
   ALLOWED_KEYS = %i{command args harness tags depends_on priority description pre post env $comment stdin expect vars}.freeze
   # Allowed keys in template instance definitions (entries with `instantiate`)
@@ -141,7 +143,7 @@ module TestEnv
     # Boolean keys of `ui` are booleans in a configuration file: `'no'` (a String) is refused by the schema of the option
     ui = @configuration.dig('cli_default', 'ui')
     %w[interactive ask_optional hidden_silent].each do |key|
-      ui[key] = %w[yes true].include?(ui[key]) if ui.is_a?(Hash) && ui[key].is_a?(String)
+      ui[key] = TRUE_STRINGS.include?(ui[key]) if ui.is_a?(Hash) && ui[key].is_a?(String)
     end
     @configuration.freeze
   end

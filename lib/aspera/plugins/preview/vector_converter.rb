@@ -35,7 +35,9 @@ module Aspera
         OUTPUT_FIRST_PAGE = 'output1.png'
         PNG_HEAD = /\A\x89PNG\r\n\x1A\n\0\0\0\x0DIHDR/n
         CHUNK_SIZE = 1024 * 1024
-        private_constant :TOOLS, :MAX_PIXELS, :MAX_SIDE, :RESOLUTION, :INPUT, :OUTPUT, :OUTPUT_PAGES, :OUTPUT_FIRST_PAGE, :PNG_HEAD, :CHUNK_SIZE
+        # A link is not followed. Not defined on Windows, that has no sandbox.
+        NOFOLLOW = File.const_defined?(:NOFOLLOW) ? File::NOFOLLOW : 0
+        private_constant :TOOLS, :MAX_PIXELS, :MAX_SIDE, :RESOLUTION, :INPUT, :OUTPUT, :OUTPUT_PAGES, :OUTPUT_FIRST_PAGE, :PNG_HEAD, :CHUNK_SIZE, :NOFOLLOW
 
         class << self
           # Log what is missing for these formats: they get the error image
@@ -122,7 +124,7 @@ module Aspera
           stat = File.lstat(path)
           Aspera.assert(stat.file? && stat.nlink.eql?(1), type: Error) { "#{name}: not a file" }
           png = File.join(@folder, 'sandbox.png')
-          File.open(path, File::RDONLY | File::NOFOLLOW | File::BINARY) do |file|
+          File.open(path, File::RDONLY | NOFOLLOW | File::BINARY) do |file|
             head = file.read(24).to_s
             Aspera.assert(head.bytesize.eql?(24) && PNG_HEAD.match?(head), type: Error) { "#{name}: not a PNG" }
             width, height = head.unpack('x16N2')

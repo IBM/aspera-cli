@@ -34,6 +34,7 @@ module Aspera
         before do
           allow(Node::Api).to(receive(:new).and_return(node))
           allow(Utils).to(receive(:check_tools))
+          allow(VectorConverter).to(receive(:check))
           allow(Generator).to(receive(:new).and_return(generator))
           allow(generator).to(receive(:generate).and_raise('conversion failed'))
           allow(TempFileManager.instance).to(receive(:global_temp).and_return(tmp))

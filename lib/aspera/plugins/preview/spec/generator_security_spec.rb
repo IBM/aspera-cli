@@ -62,6 +62,7 @@ module Aspera
           @tmp = Dir.mktmpdir
           FileUtils.mkdir_p([File.join(@tmp, 'out'), File.join(@tmp, 'work')])
           @magick = run('magick', 'convert', '-version')
+          @optipng = run('optipng', '-version')
           @ffmpeg = run('ffmpeg', '-version')
           if @magick
             fonts = Utils.parse_magick_fonts(IO.popen(%w[magick identify -list font], err: File::NULL, &:read))[:fonts].map { |font| font[:name] }
@@ -119,6 +120,8 @@ module Aspera
           end
 
           describe 'images' do
+            before { skip('requires optipng') unless @optipng }
+
             it 'converts the formats found in the content, also with another extension' do
               expect(File.size(generate('photo.png'))).to(be_positive)
               expect(File.size(generate('photo.jpg'))).to(be_positive)
