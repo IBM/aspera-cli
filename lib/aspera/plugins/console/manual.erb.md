@@ -66,8 +66,9 @@ Query parameter `filter` selects transfers, with this syntax:
 
 - Fields: `started_at`, `stopped_at`, `status`, `transfer_name`, `contact`, `filename`.
 - Operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `contain`, `start_with`, `match_re`, `in`, `is_null`, `is_not_null`.
+  Dates do not accept `contain`, `start_with` and `match_re`; `filename` does not accept `contain` and `match_re`.
+- Value: a list separated by commas for `in`; for `is_null` and `is_not_null` it is not used, but an expression without value is refused: give any text.
 
-An expression always has three parts, separated by one space.
 For example, the transfers in error whose name contains `daily`, with the reason of the error:
 
 ```shell
@@ -98,7 +99,7 @@ The other commands take the `id` displayed by the list:
 |---------|--------|
 | `pause`, `resume`, `cancel` | Same as the buttons of the page **Activity** of Console |
 | `start` | Starts now a transfer scheduled for later |
-| `rerun` | Submits the same transfer again, and displays the `id` of the new one |
+| `rerun` | Submits the same transfer again, and displays the `id` of the new one. Only for a transfer started by Console |
 | `change_rate` | Changes the target and minimum rates, in kbps |
 | `change_policy` | Changes the policy: `Fair`, `Fixed` or `Trickle` |
 
@@ -150,7 +151,7 @@ A template with several steps creates several transfers: one `id` per transfer i
 
 - The Console API does not cover users, groups, nodes, reports, and the creation of endpoints and smart transfers: use the web interface of Console.
 - Transfers are selected only by `id`: the syntax `%name:value` is not supported.
-- `transfer smart pause`, `admin email_server_update` and `admin nodeapi_credentials_update` call endpoints that exist in Console but are not in its API documentation. The content of the argument of the last two is not documented: do not use them without the help of IBM support.
+- `transfer smart pause` (stops the repetition of a recurring smart transfer), `admin email_server_update` and `admin nodeapi_credentials_update` (administrators only) call endpoints that exist in Console but are not in its API documentation. The content of the argument of the last two is not documented: do not use them without the help of IBM support.
 
 <%=include_commands_for_plugin(:console)%>
 
