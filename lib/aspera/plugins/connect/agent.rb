@@ -39,27 +39,14 @@ module Aspera
               headers:  {'Origin' => Rest::Parameters.instance.user_agent}
             )
             tr_info = connect_api.create("transfers/info/#{transfer_id}", {'aspera_connect_settings' => {'app_id' => agent_params['app_id']}})
-            transfer = tr_info['transfer_info']
-            return {'status' => 'running', 'bytes_transferred' => 0} unless transfer.is_a?(Hash)
-            normalize_status(transfer)
+            normalize_status(tr_info['transfer_info']).to_async
           end
 
-          # Normalize a Connect transfer_info hash into the standard async-transfer fields.
+          # @param transfer [Hash, nil] Field `transfer_info` given by Connect
+          # @return [Aspera::Agent::Status]
           def normalize_status(transfer)
-            result = {'bytes_transferred' => transfer['bytes_written'].to_i}
-            case transfer['status']
-            when 'completed'
-              result['status'] = 'completed'
-              result['ended_at'] = Time.now.utc.iso8601
-            when 'failed'
-              result.merge!('status' => 'failed', 'ended_at' => Time.now.utc.iso8601, 'error' => transfer['error_desc'].to_s)
-            when 'cancelled'
-              result['status'] = 'cancelled'
-              result['ended_at'] = Time.now.utc.iso8601
-            else
-              result['status'] = 'running'
-            end
-            result
+            return Aspera::Agent::Status.new(:waiting, message: 'no information') unless transfer.is_a?(Hash)
+            Aspera::Agent::Status.from_client_app(transfer)
           end
 
           # Auto-discover the Connect API base URL from its local URI file.
@@ -153,50 +140,11 @@ module Aspera
         end
 
         def wait_for_transfers_completion
-          connect_activity_args = {'aspera_connect_settings' => @connect_settings}
-          started = false
-          pre_calc = false
-          begin
-            loop do
-              tr_info = @connect_api.create("transfers/info/#{@transfer_id}", connect_activity_args)
-              Log.dump(:tr_info, tr_info, level: :trace1)
-              if tr_info['transfer_info'].is_a?(Hash)
-                transfer = tr_info['transfer_info']
-                # TODO: get session id
-                case transfer['status']
-                when 'initiating', 'queued'
-                  notify_progress(:sessions_init, info: transfer['status'])
-                when 'running'
-                  if !started
-                    notify_progress(:session_start, session_id: @transfer_id)
-                    started = true
-                  end
-                  if !pre_calc && (transfer['bytes_expected'] != 0)
-                    notify_progress(:session_size, session_id: @transfer_id, info: transfer['bytes_expected'])
-                    pre_calc = true
-                  else
-                    notify_progress(:transfer, session_id: @transfer_id, info: transfer['bytes_written'])
-                  end
-                when 'completed'
-                  notify_progress(:session_end, session_id: @transfer_id)
-                  break
-                when 'failed'
-                  notify_progress(:session_end, session_id: @transfer_id)
-                  raise Aspera::Transfer::Error, transfer['error_desc']
-                when 'cancelled'
-                  notify_progress(:session_end, session_id: @transfer_id)
-                  raise Aspera::Transfer::Error, 'Transfer cancelled by user'
-                else
-                  notify_progress(:session_end, session_id: @transfer_id)
-                  raise Aspera::Transfer::Error, "unknown status: #{transfer['status']}: #{transfer['error_desc']}"
-                end
-              end
-              sleep(1)
-            end
-          rescue StandardError => e
-            return [e]
+          poll_until_done do
+            info = @connect_api.create("transfers/info/#{@transfer_id}", {'aspera_connect_settings' => @connect_settings})
+            Log.dump(:tr_info, info, level: :trace1)
+            self.class.normalize_status(info['transfer_info'])
           end
-          return [:success]
         end
       end
     end

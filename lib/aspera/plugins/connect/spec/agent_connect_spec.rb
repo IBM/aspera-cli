@@ -139,7 +139,9 @@ RSpec.describe(Aspera::Plugins::Connect::Agent) do
           [:session_start, nil],
           [:transfer, 0],
           [:session_size, 100],
+          [:transfer, 10],
           [:transfer, 50],
+          [:transfer, 100],
           [:session_end, nil]
         ]))
       end

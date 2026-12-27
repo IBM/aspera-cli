@@ -4,6 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../assert'
+require_relative '../transfer/error'
+require_relative 'status'
 require_relative '../transfer/result'
 module Aspera
   module Agent
@@ -17,6 +19,9 @@ module Aspera
     # Every agent receives the same base options (see `initialize`): plain values and callable objects (Proc), never objects of the CLI.
     # Each agent uses those it needs.
     class Base
+      # Interval between two requests of status, in seconds
+      POLL_INTERVAL_SEC = 1
+
       class << self
         # Re-query the status of a transfer that was started asynchronously.
         # Override in agents that support live status queries (desktop, node, connect, transferd).
@@ -151,6 +156,46 @@ module Aspera
 
       def notify_progress(*pos_args, **kw_args)
         @progress&.event(*pos_args, **kw_args)
+      end
+
+      # Request the status of the transfer until it is terminated, and notify the progress
+      # @yieldreturn [Status] Current status
+      # @return [Array(Symbol), Array(StandardError)] As `wait_for_transfers_completion`
+      def poll_until_done
+        sleep(POLL_INTERVAL_SEC) until track(yield)
+        [:success]
+      rescue StandardError => e
+        [e]
+      end
+
+      # Convert the successive statuses of the transfer (`transfer_id`) to progress events
+      # @param status [Status] Current status
+      # @return [Boolean] `true` if the transfer is completed
+      # @raise [Transfer::Error] The transfer failed, was cancelled, or its status is unknown
+      def track(status)
+        @tracked = {id: @transfer_id} if @tracked.nil? || !@tracked[:id].eql?(@transfer_id)
+        case status.state
+        when :waiting
+          notify_progress(:sessions_init, info: status.message)
+        when :running
+          notify_progress(:session_start, session_id: @transfer_id) unless @tracked[:started]
+          @tracked[:started] = true
+          notify_progress(:sessions_init, info: status.message) if status.message
+          if @tracked[:expected].nil? && status.expected
+            @tracked[:expected] = status.expected
+            notify_progress(:session_size, session_id: @transfer_id, info: status.expected)
+          end
+          notify_progress(:transfer, session_id: @transfer_id, info: status.transferred)
+        when :completed
+          # The last status received while it was running may be before the end
+          notify_progress(:transfer, session_id: @transfer_id, info: @tracked[:expected]) if @tracked[:expected]
+          notify_progress(:session_end, session_id: @transfer_id)
+        when :failed, :cancelled, :unknown
+          notify_progress(:session_end, session_id: @transfer_id)
+          raise Transfer::Error, status.message.to_s
+        else Aspera.error_unexpected_value(status.state)
+        end
+        status.state.eql?(:completed)
       end
 
       # The agent displays its own progress: no notification to `progress` if it is a default choice

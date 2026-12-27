@@ -16,6 +16,11 @@ module Aspera
       # this singleton class is used by the CLI to provide a common interface to start a transfer
       # before using it, the use must set the `node_api` member.
       class Agent < Aspera::Agent::Base
+        # Time during which the status of the transfer may be unavailable, in seconds: the transfer goes on on the node, e.g. while the network is down
+        MAX_UNAVAILABLE_SEC = 600
+        # Same, when the node refuses the request (HTTP 4xx, but not 408 and 429, e.g. token expired, or transfer unknown): it is not expected to accept it later
+        MAX_REFUSED_SEC = 30
+
         class << self
           # Re-query a previously started transfer via the Node REST API.
           # agent_params must contain 'url', 'username', 'password' (and optionally 'root_id').
@@ -29,25 +34,30 @@ module Aspera
             end
             node_api = Rest::Client.new(**rest_params, errors: Api::ERROR_HANDLERS)
             data = node_api.read("ops/transfers/#{transfer_id}") || {'status' => 'unknown'}
-            normalize_status(data)
+            normalize_status(data).to_async
           end
 
-          # Normalize a node API transfer hash into the standard async-transfer fields.
+          # @param data [Hash] Transfer given by the Node API
+          # @return [Aspera::Agent::Status]
           def normalize_status(data)
-            result = {'bytes_transferred' => data['bytes_transferred'].to_i}
-            case data['status']
-            when 'completed'
-              result['status'] = 'completed'
-              result['ended_at'] = Time.now.utc.iso8601
-            when 'failed'
-              result.merge!('status' => 'failed', 'ended_at' => Time.now.utc.iso8601, 'error' => data['error_desc'].to_s)
-            when 'canceled'
-              result['status'] = 'cancelled'
-              result['ended_at'] = Time.now.utc.iso8601
-            else
-              result['status'] = 'running'
-            end
-            result
+            status, error = data.values_at('status', 'error_desc')
+            error = error.to_s
+            precalc = data['precalc'] if data['precalc'].is_a?(Hash) && data['precalc']['status'].eql?('ready')
+            state, message =
+              case status
+              when 'waiting', 'partially_completed', 'paused', 'unknown', 'waiting(read error)' then [:waiting, status]
+              when 'running' then [:running, error.empty? ? status : "#{status} (#{error})"]
+              when 'completed' then [:completed, nil]
+              when 'failed', 'canceled'
+                # Bug in HSTS ? transfer is marked failed, but there is no reason
+                if status.eql?('failed') && data['error_code'].eql?(0) && error.empty?
+                  [:completed, nil]
+                else
+                  [status.eql?('failed') ? :failed : :cancelled, "status: #{status}. code: #{data['error_code']}. description: #{error}"]
+                end
+              else [:unknown, "unknown status: #{status}: #{error}"]
+              end
+            Aspera::Agent::Status.new(state, transferred: data['bytes_transferred'], expected: precalc&.fetch('bytes_expected', nil), message: message, error: error)
           end
         end
 
@@ -106,50 +116,28 @@ module Aspera
           return @transfer_id
         end
 
-        # generic method
         def wait_for_transfers_completion
-          # set to true when we know the total size of the transfer
-          session_started = false
-          bytes_expected = nil
-          # lets emulate management events to display progress bar
-          loop do
-            # status is empty sometimes with status 200...
-            transfer_data = node_api_.read("ops/transfers/#{@transfer_id}") || {'status' => 'unknown'} rescue {'status' => 'waiting(api error)'}
-            case transfer_data['status']
-            when 'waiting', 'partially_completed', 'paused', 'unknown', 'waiting(read error)', 'waiting(api error)'
-              notify_progress(:sessions_init, info: transfer_data['status'])
-            when 'running'
-              if !session_started
-                notify_progress(:session_start, session_id: @transfer_id)
-                session_started = true
-              end
-              message = transfer_data['status']
-              message = "#{message} (#{transfer_data['error_desc']})" if !transfer_data['error_desc']&.empty?
-              notify_progress(:sessions_init, info: message)
-              if bytes_expected.nil? &&
-                  transfer_data['precalc'].is_a?(Hash) &&
-                  transfer_data['precalc']['status'].eql?('ready')
-                bytes_expected = transfer_data['precalc']['bytes_expected']
-                notify_progress(:session_size, session_id: @transfer_id, info: bytes_expected)
-              end
-              notify_progress(:transfer, session_id: @transfer_id, info: transfer_data['bytes_transferred'])
-            when 'completed'
-              notify_progress(:transfer, session_id: @transfer_id, info: bytes_expected) if bytes_expected
-              notify_progress(:session_end, session_id: @transfer_id)
-              break
-            when 'failed', 'canceled'
-              notify_progress(:session_end, session_id: @transfer_id)
-              # Bug in HSTS ? transfer is marked failed, but there is no reason
-              break if transfer_data['status'].eql?('failed') && transfer_data['error_code'].eql?(0) && transfer_data['error_desc'].empty?
-              raise Aspera::Transfer::Error, "status: #{transfer_data['status']}. code: #{transfer_data['error_code']}. description: #{transfer_data['error_desc']}"
-            else Aspera.error_unexpected_value(transfer_data['status']) { "transfer_data -> #{transfer_data}" }
-            end
-            sleep(1.0)
-          end
-          return [:success]
+          @unavailable_since = nil
+          poll_until_done { current_status }
         end
 
         private
+
+        # @return [Aspera::Agent::Status] Status read from the node, or `waiting` if it is not available for a short time
+        # @raise [StandardError] The status is not available for too long
+        def current_status
+          # status is empty sometimes with status 200...
+          data = node_api_.read("ops/transfers/#{@transfer_id}") || {'status' => 'unknown'}
+          @unavailable_since = nil
+          self.class.normalize_status(data)
+        rescue StandardError => e
+          now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+          @unavailable_since ||= now
+          refused = e.is_a?(Rest::CallError) && e.response&.code.to_s.match?(/\A4(?!08|29)/)
+          raise if now - @unavailable_since >= (refused ? MAX_REFUSED_SEC : MAX_UNAVAILABLE_SEC)
+          Log.log.warn { "Status of transfer #{@transfer_id} not available: #{e.message}" }
+          Aspera::Agent::Status.new(:waiting, message: 'waiting(api error)')
+        end
 
         # Keywords are checked here: missing or unknown ones raise `ArgumentError`
         # @param url      [String] the base url of the node api

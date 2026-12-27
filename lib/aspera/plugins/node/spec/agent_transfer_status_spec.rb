@@ -81,7 +81,7 @@ RSpec.describe('Aspera::Plugins::Node::Agent#wait_for_transfers_completion') do
   def agent_reading(*statuses)
     rest_double = instance_double('Aspera::Rest::Client')
     allow(Aspera::Rest::Client).to(receive(:new).and_return(rest_double))
-    allow(rest_double).to(receive(:read).and_return(*statuses))
+    allow(rest_double).to(receive(:read).and_return(*statuses)) unless statuses.empty?
     Aspera::Plugins::Node::Agent.new(url: 'https://node.example.com', username: 'u', password: SecureRandom.alphanumeric(12), progress: progress).tap { |agent| allow(agent).to(receive(:sleep)) }
   end
 
@@ -100,5 +100,50 @@ RSpec.describe('Aspera::Plugins::Node::Agent#wait_for_transfers_completion') do
     agent = agent_reading({'status' => 'paused', 'bytes_transferred' => 0, 'error_desc' => ''}, {'status' => 'completed', 'bytes_transferred' => 1024})
     expect(agent.wait_for_completion).to(be_a(Aspera::Transfer::Result::Success))
     expect(events).to(eq([:sessions_init, :session_end, [:end, true]]))
+  end
+
+  describe 'when the status cannot be read' do
+    let(:clock) { [0] }
+
+    # @param code [String, nil] HTTP code of the answer, `nil`: no answer
+    # @param step [Integer] Seconds between two requests
+    # @param failures [Integer, nil] Number of failures before completion, `nil`: always
+    def result_for(code, step:, failures: nil)
+      agent = agent_reading
+      error = code.nil? ? Errno::ECONNREFUSED.new : Aspera::Rest::CallError.new(messages: ['refused'], response: instance_double(Net::HTTPResponse, code: code))
+      count = 0
+      allow(agent.send(:node_api_)).to(receive(:read)) do
+        count += 1
+        raise error if failures.nil? || count <= failures
+        {'status' => 'completed'}
+      end
+      allow(agent).to(receive(:sleep)) { clock[0] += step }
+      allow(::Process).to(receive(:clock_gettime).and_call_original)
+      allow(::Process).to(receive(:clock_gettime).with(::Process::CLOCK_MONOTONIC)) { clock.first }
+      allow(Aspera::Log.log).to(receive(:warn))
+      agent.wait_for_completion
+    end
+
+    it 'goes on after a short interruption' do
+      expect(result_for(nil, step: 100, failures: 3)).to(be_a(Aspera::Transfer::Result::Success))
+    end
+
+    it 'ends with the error if the node does not answer for too long' do
+      expect(result_for(nil, step: 100).exception).to(be_a(Errno::ECONNREFUSED))
+      expect(clock.first).to(eq(described_class_limit(:MAX_UNAVAILABLE_SEC)))
+    end
+
+    it 'ends sooner if the node refuses the request' do
+      expect(result_for('401', step: 10).exception).to(be_a(Aspera::Rest::CallError))
+      expect(clock.first).to(eq(described_class_limit(:MAX_REFUSED_SEC)))
+    end
+
+    it 'does not take too many requests, or an error of the server, as a refusal' do
+      %w[429 503].each do |code|
+        expect(result_for(code, step: 50, failures: 5)).to(be_a(Aspera::Transfer::Result::Success))
+      end
+    end
+
+    def described_class_limit(name) = Aspera::Plugins::Node::Agent.const_get(name)
   end
 end

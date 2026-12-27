@@ -34,26 +34,12 @@ module Aspera
             app_id = agent_params['application_id']
             client = Aspera::JsonRpc::Client.new(Aspera::Rest::Client.new(base_url: desktop_api_url))
             raw = client.get_transfer(app_id: app_id, transfer_id: transfer_id)
-            normalize_status(raw['status'], bytes: raw['bytes_written'].to_i, error: raw['error_desc'])
+            normalize_status(raw).to_async
           end
 
-          # Normalize a raw status string into the standard async-transfer hash fields.
-          def normalize_status(raw_status, bytes: 0, error: nil)
-            result = {'bytes_transferred' => bytes}
-            case raw_status
-            when 'completed'
-              result['status'] = 'completed'
-              result['ended_at'] = Time.now.utc.iso8601
-            when 'failed'
-              result.merge!('status' => 'failed', 'ended_at' => Time.now.utc.iso8601, 'error' => error.to_s)
-            when 'cancelled'
-              result['status'] = 'cancelled'
-              result['ended_at'] = Time.now.utc.iso8601
-            else
-              result['status'] = 'running'
-            end
-            result
-          end
+          # @param transfer [Hash] Transfer given by the application
+          # @return [Aspera::Agent::Status]
+          def normalize_status(transfer) = Aspera::Agent::Status.from_client_app(transfer)
 
           # Auto-discover the JSON-RPC URL from the Desktop log file (same logic as instance method).
           def desktop_api_url
@@ -113,44 +99,7 @@ module Aspera
         end
 
         def wait_for_transfers_completion
-          started = false
-          pre_calc = false
-          begin
-            loop do
-              transfer = @client_app_api.get_transfer(app_id: @application_id, transfer_id: @transfer_id)
-              case transfer['status']
-              when 'initiating', 'queued'
-                notify_progress(:sessions_init, info: transfer['status'])
-              when 'running'
-                if !started
-                  notify_progress(:session_start, session_id: @transfer_id)
-                  started = true
-                end
-                if !pre_calc && (transfer['bytes_expected'] != 0)
-                  notify_progress(:session_size, session_id: @transfer_id, info: transfer['bytes_expected'])
-                  pre_calc = true
-                else
-                  notify_progress(:transfer, session_id: @transfer_id, info: transfer['bytes_written'])
-                end
-              when 'completed'
-                notify_progress(:session_end, session_id: @transfer_id)
-                break
-              when 'failed'
-                notify_progress(:session_end, session_id: @transfer_id)
-                raise Aspera::Transfer::Error, transfer['error_desc']
-              when 'cancelled'
-                notify_progress(:session_end, session_id: @transfer_id)
-                raise Aspera::Transfer::Error, 'Transfer cancelled by user'
-              else
-                notify_progress(:session_end, session_id: @transfer_id)
-                raise Aspera::Transfer::Error, "unknown status: #{transfer['status']}: #{transfer['error_desc']}"
-              end
-              sleep(1)
-            end
-          rescue StandardError => e
-            return [e]
-          end
-          return [:success]
+          poll_until_done { self.class.normalize_status(@client_app_api.get_transfer(app_id: @application_id, transfer_id: @transfer_id)) }
         end
 
         private

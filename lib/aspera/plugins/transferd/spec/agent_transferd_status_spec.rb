@@ -253,6 +253,10 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       expect(result).to(be_a(Aspera::Transfer::Result::Error))
       expect(result.exception).to(be_a(Aspera::Transfer::Error).and(have_attributes(message: 'No such file')))
     end
+
+    it 'gives an error result when the daemon ends the stream before the end of the transfer' do
+      expect(result_for(status: :RUNNING, transferInfo: {bytesTransferred: 1}).exception.message).to(include('stopped sending'))
+    end
   end
 
   it 'stops a transfer with Api' do

@@ -1004,9 +1004,10 @@ The plugin factory discovers the plugin from the manifest or the file name, with
 2. Declare the agent in the manifest, under `extensions: agent:`: `name` (value of `--transfer`), `short` (one letter, unique), `file`, `class`, `options_schema` (schema of the agent parameters, e.g. `schemas/agent_options.yaml`); see [Extension points, mounts and services](#extension-points-mounts-and-services)
 3. Inherit the class from `Aspera::Agent::Base` (`lib/aspera/agent/base.rb`) and implement the required methods (`Aspera.require_method!`):
    - `start_transfer`
-   - `wait_for_transfers_completion`: returns the status of each session, `:success` or an exception (which may also be raised); `wait_for_completion` gives a failure as `Transfer::Result::Error`, it does not raise it
+   - `wait_for_transfers_completion`: returns the status of each session, `:success` or an exception (which may also be raised); `wait_for_completion` gives a failure as `Transfer::Result::Error`, it does not raise it.
+     An agent that requests the status of the transfer calls `poll_until_done` with a block that gives an `Agent::Status` (or `track` with each status received): progress events and errors are the same for all agents. `Agent::Status#to_async` is the result of `transfer_status`
 4. Optionally:
-   - `shutdown`, `last_job_id`, `async_params`, `in_process?`, `local_destination?`
+   - `shutdown`, `last_job_id`, `async_params`, `in_process?`, `local_files?`
    - class methods `transfer_status` and `transfer_cancel` (re-query or stop a transfer started asynchronously)
    - class methods `required_security_level(options)` (`:medium` for an agent that runs on the local host, so that it is refused at level `high`) and `transfer_spec_url(options)` (server that receives the transfer spec, checked by `Plugins::Xfer::Commands::TransferCredentials.check_agent_url`)
 

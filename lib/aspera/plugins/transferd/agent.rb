@@ -218,39 +218,11 @@ module Aspera
         end
 
         def wait_for_transfers_completion
-          # set to true when we know the total size of the transfer
-          session_started = false
-          bytes_expected = nil
-          # monitor transfer status
           @transfer_client.monitor_transfers(::Transferd::Api::RegistrationRequest.new(transferId: [@transfer_id])) do |response|
             Log.dump(:response, response.to_h)
-            # Log.log.debug{"#{response.sessionInfo.preTransferBytes} #{response.transferInfo.bytesTransferred}"}
-            case response.status
-            when :RUNNING
-              if !session_started
-                notify_progress(:session_start, session_id: @transfer_id)
-                session_started = true
-              end
-              if bytes_expected.nil? &&
-                  !response.sessionInfo.preTransferBytes.eql?(0)
-                bytes_expected = response.sessionInfo.preTransferBytes
-                notify_progress(:session_size, session_id: @transfer_id, info: bytes_expected)
-              end
-              notify_progress(:transfer, session_id: @transfer_id, info: response.transferInfo.bytesTransferred)
-            when :COMPLETED
-              notify_progress(:transfer, session_id: @transfer_id, info: bytes_expected) if bytes_expected
-              notify_progress(:session_end, session_id: @transfer_id)
-              break
-            when :FAILED, :CANCELED
-              notify_progress(:session_end, session_id: @transfer_id)
-              raise Aspera::Transfer::Error, JSON.parse(response.message)['Description']
-            when :QUEUED, :UNKNOWN_STATUS, :PAUSED, :ORPHANED
-              notify_progress(:sessions_init, info: response.status.to_s.downcase)
-            else
-              Log.log.error { "unknown status#{response.status}" }
-            end
+            return [:success] if track(progress_status(response))
           end
-          return [:success]
+          raise Aspera::Transfer::Error, 'The transfer daemon stopped sending the status of the transfer before its end'
         end
 
         def shutdown
@@ -258,6 +230,19 @@ module Aspera
         end
 
         private
+
+        # @param response [Transferd::Api::TransferResponse] Message of the daemon
+        # @return [Aspera::Agent::Status]
+        def progress_status(response)
+          state, message =
+            case response.status
+            when :RUNNING           then [:running, nil]
+            when :COMPLETED         then [:completed, nil]
+            when :FAILED, :CANCELED then [response.status.eql?(:FAILED) ? :failed : :cancelled, JSON.parse(response.message)['Description']]
+            else                         [:waiting, response.status.to_s.downcase]
+            end
+          Aspera::Agent::Status.new(state, transferred: response.transferInfo&.bytesTransferred, expected: response.sessionInfo&.preTransferBytes, message: message)
+        end
 
         # Create the client of the daemon of `@daemon_endpoint`, and get its information: the actual connection
         # @param api_key  [String, nil] API key of the daemon
