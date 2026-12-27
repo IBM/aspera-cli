@@ -51,6 +51,28 @@ module Aspera
         end
       end
 
+      describe '.normalize' do
+        it 'resolves pseudo-parameters, renames deprecated parameters, and removes nil values, also nested ones' do
+          allow(Log.log).to(receive(:warn))
+          ts = {
+            'target_rate' => '10M', 'target_rate_kbps' => 5, 'exclude_newer_than' => -30, 'remove_empty_source_dir' => true,
+            'sshfp' => nil, 'create_dir' => false, 'tags' => {'a' => nil, 'b' => {'c' => nil, 'd' => 1}}
+          }
+          described_class.normalize(ts)
+          expect(ts).to(eq({
+            'target_rate_kbps' => 10_000, 'exclude_newer_than' => '-30', 'remove_empty_source_directory' => true,
+            'create_dir' => false, 'tags' => {'b' => {'d' => 1}}
+          }))
+        end
+
+        it 'removes a deprecated parameter without value' do
+          allow(Log.log).to(receive(:warn))
+          ts = {'remove_empty_source_dir' => nil, 'target_rate' => nil}
+          described_class.normalize(ts)
+          expect(ts).to(be_empty)
+        end
+      end
+
       describe '.for_agent' do
         it 'renames the parameters that the agent reads under another name' do
           ts = {'overwrite' => 'always', 'resume_policy' => 'none', 'content_protection_password' => 'x', 'sshfp' => 'fp'}

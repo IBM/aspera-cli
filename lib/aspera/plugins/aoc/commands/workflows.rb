@@ -147,7 +147,7 @@ module Aspera
           # Build automation API and store in @automation_api ivar.
           def setup_automation_api(**)
             change_api_scope(Api::Scope::ADMIN_USER)
-            @automation_api = Rest::Client.new(**aoc_api.params, base_url: aoc_api.base_url.gsub('/api/', '/automation/'))
+            @automation_api = Rest::Client.new(**aoc_api.params, base_url: aoc_api.base_url.gsub('/api/', '/automation/'), paging: Rest::Paging::Offset.new(size: 1000))
             {}
           end
 

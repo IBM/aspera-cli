@@ -493,13 +493,8 @@ module Aspera
         end
         # admin > workspace > dropbox sub-tree
         commands_under %i[admin workspace dropbox] do
-          command(
-            :list, description: 'List dropboxes in workspace',
-            action: lambda do |ws_res_id:, **|
-              query = query_read_delete(default: {}, schema: Schema::Registry.query_params(AOC_SCHEMA, 'dropboxes'))
-              Cli::Result::ObjectList.new(aoc_api.read('dropboxes', query.merge({'workspace_id' => ws_res_id})), fields: %w[id name description])
-            end
-          )
+          command :list, description: 'List dropboxes in workspace',
+            action: ->(ws_res_id:, **) { result_list('dropboxes', base_query: {'workspace_id' => ws_res_id}, fields: %w[id name description], query_component: AOC_SCHEMA) }
         end
         # admin > node > do: Gen4 commands are mounted (op_mount), plus node-to-node transfer
         commands_under %i[admin node do] do

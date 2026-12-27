@@ -6,6 +6,7 @@
 require 'spec_helper'
 require_relative '../lib/aspera/sync/operations'
 require_relative '../lib/aspera/plugins/direct/agent'
+require 'tmpdir'
 
 RSpec.describe(Aspera::Sync::Operations) do
   # `conf` format: `local` at top level, `args` format: `sessions` list
@@ -73,10 +74,19 @@ RSpec.describe(Aspera::Sync::Operations) do
   describe '.start' do
     let(:server_ts) { {'remote_host' => 'h', 'target_rate_kbps' => 5} }
 
+    # `async` is not started
+    # @yieldparam exec_spec [Aspera::ExecSpec] Arguments and environment given to `async`
+    def stub_process
+      allow(Aspera::Ascp::ManagedProcess).to(receive(:new)) do |exec_spec, **|
+        yield(exec_spec) if block_given?
+        instance_double(Aspera::Ascp::ManagedProcess, run: nil)
+      end
+    end
+
     # @return [Hash] `conf` given to async
     def start_conf(sync_info, opt_ts)
       exec_spec = nil
-      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_agent, **kwargs| exec_spec = kwargs[:exec_spec] }
+      stub_process { |given| exec_spec = given }
       described_class.start(sync_info, opt_ts) { server_ts.dup }
       JSON.parse(Base64.strict_decode64(exec_spec.args.first.delete_prefix('--conf64=')))
     end
@@ -98,14 +108,23 @@ RSpec.describe(Aspera::Sync::Operations) do
       {'sessions' => [{'name' => 's2', 'local_dir' => '/l', 'remote_dir' => '/r'}.merge(session)]}
     end
 
-    it 'fails with a clear message if the agent direct cannot run async' do
-      allow(Aspera::Agent::Factory.instance).to(receive(:create).with(:direct, {}).and_return(Object.new))
-      expect { described_class.start(conf_info, {}) { server_ts.dup } }.to(raise_error(Aspera::AssertError, /agent direct \(Object\) cannot run async.*start_and_monitor_process/))
+    it 'runs async without a transfer agent (conf)' do
+      expect(Aspera::Agent::Factory).not_to(receive(:instance))
+      expect(start_conf(conf_info, {}).dig('remote', 'host')).to(eq('h'))
+    end
+
+    it 'connects with SSH without transfer spec nor connect_mode (conf)' do
+      exec_spec = nil
+      stub_process { |given| exec_spec = given }
+      described_class.start(conf_info)
+      conf = JSON.parse(Base64.strict_decode64(exec_spec.args.first.delete_prefix('--conf64=')))
+      expect(conf['remote']).to(eq('path' => '/r', 'connect_mode' => 'ssh'))
+      expect(exec_spec.env).to(be_empty)
     end
 
     it 'gives the remote password and token in environment variables, not in the command line (conf)' do
       exec_spec = nil
-      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_agent, **kwargs| exec_spec = kwargs[:exec_spec] }
+      stub_process { |given| exec_spec = given }
       described_class.start(conf_info, {}) { server_ts.merge('remote_password' => '<PASSWORD>', 'token' => '<TOKEN>') }
       expect(exec_spec.env).to(include('ASPERA_SCP_PASS' => '<PASSWORD>', 'ASPERA_SCP_TOKEN' => '<TOKEN>'))
       command_line = exec_spec.args.join(' ')
@@ -118,7 +137,7 @@ RSpec.describe(Aspera::Sync::Operations) do
 
     it 'gives the private key of the client in an environment variable, instead of the key shared by clients (conf)' do
       exec_spec = nil
-      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_agent, **kwargs| exec_spec = kwargs[:exec_spec] }
+      stub_process { |given| exec_spec = given }
       described_class.start(conf_info, {}) { server_ts.merge('token' => '<TOKEN>', 'ssh_private_key' => '<PRIVATE_KEY>') }
       expect(exec_spec.env).to(include('ASPERA_SCP_KEY' => '<PRIVATE_KEY>'))
       expect(JSON.parse(Base64.strict_decode64(exec_spec.args.first.delete_prefix('--conf64=')))['remote']).not_to(include('private_key_paths'))
@@ -126,7 +145,7 @@ RSpec.describe(Aspera::Sync::Operations) do
 
     it 'does not use the private key of the client with Web Socket (conf)' do
       exec_spec = nil
-      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_agent, **kwargs| exec_spec = kwargs[:exec_spec] }
+      stub_process { |given| exec_spec = given }
       described_class.start(conf_info, {}) { server_ts.merge('token' => '<TOKEN>', 'ssh_private_key' => '<PRIVATE_KEY>', 'wss_enabled' => true) }
       expect(exec_spec.env).not_to(include('ASPERA_SCP_KEY'))
     end
@@ -142,7 +161,7 @@ RSpec.describe(Aspera::Sync::Operations) do
     end
 
     it 'uses the actual remote folder given with the transfer spec (conf and args)' do
-      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process))
+      stub_process
       conf = conf_info
       described_class.start(conf, {}) { [server_ts.dup, '/actual'] }
       expect(conf['remote']['path']).to(eq('/actual'))
@@ -175,6 +194,98 @@ RSpec.describe(Aspera::Sync::Operations) do
 
     it 'fails on invalid target_rate' do
       expect { start_args(args_info('target_rate' => 'fast'), {}) }.to(raise_error(Aspera::ParameterError, /Invalid rate/))
+    end
+  end
+
+  # Options of the execution of `async`: those of the agent `direct`
+  describe 'agent_options of .start' do
+    let(:events) { [] }
+    let(:progress) { double('progress').tap { |recorder| allow(recorder).to(receive(:event)) { |type, info: nil, **| events.push([type, info]) } } }
+    let(:process) { instance_double(Aspera::Ascp::ManagedProcess) }
+    let(:mgt_events) do
+      [
+        {'Type' => 'INIT'},
+        {'Type' => 'STATS', 'TransferBytes' => '10', 'FileBytes' => '10'},
+        {'Type' => 'DONE', 'TransferBytes' => '20', 'FileBytes' => '20'}
+      ]
+    end
+
+    before do
+      allow(Aspera::Ascp::ManagedProcess).to(receive(:new).and_return(process))
+      allow(process).to(receive(:run)) do |state_cb:, &block|
+        %i[started connected].each { |state| state_cb.call(state) }
+        mgt_events.each(&block)
+        state_cb.call(:disconnected)
+        nil
+      end
+    end
+
+    def start(**agent_options)
+      described_class.start({'name' => 's1', 'local' => {'path' => '/l'}, 'remote' => {'path' => '/r'}}, agent_options: agent_options)
+    end
+
+    it 'gives the management port and its timeout to the process' do
+      start
+      expect(Aspera::Ascp::ManagedProcess).to(have_received(:new).with(anything, monitor: true, spawn_timeout_sec: 2))
+      start(monitor: false, spawn_timeout_sec: 5)
+      expect(Aspera::Ascp::ManagedProcess).to(have_received(:new).with(anything, monitor: false, spawn_timeout_sec: 5))
+    end
+
+    it 'notifies the progress' do
+      start(progress: progress, progress_default: true)
+      expect(events).to(eq([
+        [:sessions_init, 'starting'],
+        [:sessions_init, 'waiting for async to start'],
+        [:session_start, nil],
+        [:skip, 0],
+        [:transfer, 10],
+        [:transfer, 20],
+        [:session_size, 20],
+        [:session_end, nil]
+      ]))
+    end
+
+    it 'does not notify a progress that is a default choice if not quiet' do
+      start(progress: progress, progress_default: true, quiet: false)
+      expect(events).to(be_empty)
+      start(progress: progress, progress_default: false, quiet: false)
+      expect(events).not_to(be_empty)
+    end
+
+    it 'gives the events to management_cb' do
+      received = []
+      start(management_cb: ->(event) { received.push(event) })
+      expect(received).to(eq(mgt_events))
+    end
+
+    it 'deletes the command file, with a warning: async receives no command' do
+      Dir.mktmpdir do |folder|
+        file = File.join(folder, "send_#{::Process.pid}")
+        File.write(file, '{"type":"RATE","rate":300000}', perm: 0o600)
+        expect(Aspera::Log.log).to(receive(:warn).with('No transfer session').once)
+        start(config_dir: folder)
+        expect(File.exist?(file)).to(be(false))
+      end
+    end
+
+    it 'refuses the options that the agent direct refuses' do
+      [{unknown: 1}, {unknown: 1, other: 2}, {resume: {unknown: 1}}].each do |options|
+        message = nil
+        expect { Aspera::Plugins::Direct::Agent.new(**options) }.to(raise_error(ArgumentError) { |error| message = error.message })
+        expect { start(**options) }.to(raise_error(ArgumentError, message))
+      end
+      [{resume: 1}, {resume: {iter_max: 'a'}}].each do |options|
+        message = nil
+        expect { Aspera::Plugins::Direct::Agent.new(**options) }.to(raise_error(Aspera::AssertError) { |error| message = error.message })
+        expect { start(**options) }.to(raise_error(Aspera::AssertError, message))
+      end
+      expect(process).not_to(have_received(:run))
+    end
+
+    it 'accepts each option of the agent direct, and no other' do
+      names = ->(method) { method.parameters.filter_map { |type, name| name if type.eql?(:key) } }
+      agent = [Aspera::Plugins::Direct::Agent, Aspera::Agent::Base].flat_map { |klass| names.call(klass.instance_method(:initialize)) }
+      expect(names.call(described_class.method(:run_async)) + described_class.const_get(:IGNORED_AGENT_OPTIONS)).to(match_array(agent))
     end
   end
 

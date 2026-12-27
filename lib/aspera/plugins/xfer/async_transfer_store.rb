@@ -7,6 +7,7 @@ require_relative '../../log'
 require_relative '../../secret/hider'
 require 'json'
 require 'securerandom'
+require 'time'
 
 module Aspera
   module Plugins
@@ -56,8 +57,31 @@ module Aspera
           @persistency = persistency
         end
 
-        # Register an in-process agent reference for a job.
-        # Called by TransferAgent after start_transfer (async mode), when the entry of the job is written.
+        # Save the job of a transfer that an agent has just started.
+        # An in-process agent is also registered, so that the status of the job can be queried while the process is alive (e.g. MCP server).
+        # @param agent        [Object] Agent that started the transfer, see `Agent::Base`
+        # @param agent_type   [String] Name of the agent
+        # @param agent_params [Hash]   Parameters of the agent, completed with the ones that the agent found (`async_params`)
+        # @return [String] Id of the job: the one of the agent, else (remote daemon) a new UUID
+        def add(agent, agent_type:, agent_params:)
+          job_id = agent.last_job_id || SecureRandom.uuid
+          write(job_id, {
+            'job_id'            => job_id,
+            'agent_type'        => agent_type,
+            'transfer_id'       => agent.transfer_id.to_s,
+            'agent_params'      => agent_params.merge(agent.async_params),
+            'status'            => 'running',
+            'bytes_transferred' => 0,
+            'started_at'        => Time.now.utc.iso8601,
+            'ended_at'          => nil,
+            'error'             => nil
+          })
+          # After the entry is written: a reference without entry is released
+          register_agent_ref(job_id, agent) if agent.in_process?
+          job_id
+        end
+
+        # Register an in-process agent reference for a job, when the entry of the job is written.
         # The references of the previous jobs that ended are released, also if nobody asked their status.
         # The reference is only available while the same Ruby process is alive.
         # @param job_id    [String] the ascli-generated UUID

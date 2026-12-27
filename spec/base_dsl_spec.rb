@@ -830,7 +830,7 @@ module Aspera
         # ------------------------------------------------------------------
 
         describe 'crud_commands' do
-          let(:api_obj) { instance_double(Rest::Client, 'api') }
+          let(:api_obj) { instance_double(Rest::Client, 'api', paging: nil) }
 
           def build_klass(extra_kwargs = {})
             ao = api_obj
@@ -842,6 +842,10 @@ module Aspera
               define_method(:lookup_thing_id) { |_f, _v, **| 'thing-42' }
             end
             k
+          end
+
+          it 'refuses an unknown key, e.g. mistyped' do
+            expect { build_klass(display_field: %w[id]) }.to(raise_error(ArgumentError, /display_field/))
           end
 
           it 'registers one command per operation with auto description' do
@@ -914,7 +918,7 @@ module Aspera
         end
 
         describe 'per-verb entity methods' do
-          let(:api_obj) { instance_double(Rest::Client, 'api') }
+          let(:api_obj) { instance_double(Rest::Client, 'api', paging: nil) }
 
           before do
             allow(options).to(receive(:get_option).with(:query, schema: nil).and_return(nil))
@@ -931,6 +935,14 @@ module Aspera
 
           it 'entity_list reads all pages if the API client declares its paging' do
             paged_api = Class.new(Rest::Client) { include Rest::List::LimitOffset }.new(base_url: 'https://localhost')
+            allow(paged_api).to(receive(:call)) { |query:, **| [{'things' => [{'id' => query['offset']}], 'total_count' => 2}, nil] }
+            result = Base.new(context: context).entity_list(api: paged_api, entity: 'a/things')
+            expect(result.data).to(eq([{'id' => 0}, {'id' => 1}]))
+            expect(result.total).to(eq(2))
+          end
+
+          it 'entity_list reads all pages of a client created with a paging protocol' do
+            paged_api = Rest::Client.new(base_url: 'https://localhost', paging: Rest::Paging::Offset.new(size: 1))
             allow(paged_api).to(receive(:call)) { |query:, **| [{'things' => [{'id' => query['offset']}], 'total_count' => 2}, nil] }
             result = Base.new(context: context).entity_list(api: paged_api, entity: 'a/things')
             expect(result.data).to(eq([{'id' => 0}, {'id' => 1}]))

@@ -332,7 +332,7 @@ Kinds: `class` and `module` (all their public methods are part of the API), `met
 | `#create` | method | `subpath, params, kwargs` | `POST` JSON body |
 | `#oauth` | method |  | OAuth object used for authorization, when auth type is `:oauth2` |
 | `#read` | method | `subpath, query, kwargs` | `GET` |
-| `.new` | method | `base_url, auth, not_auth_codes, redirect_max, headers, errors, pace` | Create a REST object for API calls HTTP sessions parameters can be modified using global parameters in Parameters For example, TLS verification can be skipped. |
+| `.new` | method | `base_url, auth, not_auth_codes, redirect_max, headers, errors, pace, paging` | Create a REST object for API calls HTTP sessions parameters can be modified using global parameters in Parameters For example, TLS verification can be skipped. |
 
 ### `Aspera::Secret::Hider`
 

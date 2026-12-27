@@ -4,8 +4,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../../agent/base'
-require_relative '../../ascp/installation'
-require_relative '../../ascp/management'
+require_relative '../../ascp/command_file'
+require_relative '../../ascp/managed_process'
+require_relative '../../ascp/progress_events'
+require_relative '../../environment'
 require_relative '../../exec_spec'
 require_relative '../../temp_file_manager'
 require_relative '../../transfer/parameters'
@@ -15,10 +17,7 @@ require_relative '../../transfer/resumer'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../rainbow'
-require 'socket'
 require 'securerandom'
-require 'shellwords'
-require 'English'
 require 'time'
 using Rainbow
 
@@ -56,12 +55,6 @@ module Aspera
           end
         end
 
-        # `ascp` started locally, so listen local
-        LISTEN_LOCAL_ADDRESS = '127.0.0.1'
-        # 0 means: use any available port
-        SELECT_AVAILABLE_PORT = 0
-        private_constant :LISTEN_LOCAL_ADDRESS, :SELECT_AVAILABLE_PORT
-
         # Options: same as values in option `transfer`
         # (Args) : Options that influence `ascp` arguments.
         #
@@ -87,7 +80,7 @@ module Aspera
           quiet:             true,
           file_list:         true,
           client_ssh_key:    nil,
-          spawn_timeout_sec: 2,
+          spawn_timeout_sec: Aspera::Ascp::ManagedProcess::SPAWN_TIMEOUT_SEC,
           spawn_delay_sec:   2,
           multi_incr_udp:    nil,
           resume:            {},
@@ -122,9 +115,8 @@ module Aspera
           @mutex = Mutex.new
           # Check on all management messages if that file exists, and if so, read commands from it.
           # Only in the folder given by the application: in the current folder, another user may be able to create it.
-          @command_file = config_dir.nil? ? nil : File.join(config_dir, "send_#{$PROCESS_ID}")
-          # The file is read by the thread of one session only
-          @command_mutex = Mutex.new
+          @command_file = config_dir.nil? ? nil : Aspera::Ascp::CommandFile.new(config_dir)
+          @progress_events = Aspera::Ascp::ProgressEvents.new { |type, **info| notify_progress(type, **info) }
         end
 
         # Start `ascp` transfer(s) (non blocking), single or multi-session
@@ -176,13 +168,13 @@ module Aspera
             ts:                transfer_spec,     # global transfer spec
             thread:            nil,               # Thread object monitoring management port, not nil when pushed to :sessions
             error:             nil,               # exception if failed
-            io:                nil,               # management port server socket
+            io:                nil,               # `ManagedProcess`, while its management port is connected
             token_regenerator: token_regenerator, # regenerate bearer token with oauth
-            progress_id:       nil,               # session identifier for progress, one per `ascp` process, same on resume
-            size_sent:         false,             # `true` when total size was notified (PreTransferBytes)
-            last_size:         nil,               # last notified transferred size
-            skipped:           0,                 # size of whole files already at destination
-            last_skipped:      nil,               # last notified size not transferred (already at destination)
+            progress_id:       nil,               # this one and the next ones: see `ProgressEvents`
+            size_sent:         false,
+            last_size:         nil,
+            skipped:           0,
+            last_skipped:      nil,
             # env vars and args for ascp (from transfer spec)
             exec_spec:         Aspera::Transfer::Parameters.new(transfer_spec, **@tr_opts).ascp_args
           }
@@ -273,9 +265,10 @@ module Aspera
             Log.log.warn('No transfer session')
             return
           end
-          message = Aspera::Ascp::Management.command_to_stream(data)
           sessions.each do |session|
-            session[:io].puts(message)
+            io = session[:io]
+            Aspera.assert(!io.nil?, type: Aspera::Transfer::Error) { 'management port is not connected' }
+            io.send_command(data)
           end
         end
 
@@ -316,146 +309,44 @@ module Aspera
           session:,
           exec_spec:
         )
-          exec = exec_spec.exec
-          env  = exec_spec.env
-          args = exec_spec.args
           Aspera.assert_type(session, Hash)
-          notify_progress(:sessions_init, info: 'starting')
-          command_pid = nil
-          # `true` when `async` ended reporting on the management port, but may keep running (continuous mode)
-          async_keeps_running = false
-          # Get location of command executable (ascp, async)
-          command_path = Aspera::Ascp::Installation.instance.path(exec)
-          command_arguments = [command_path]
-          begin
-            if @monitor
-              # we use Socket directly, instead of TCPServer, as it gives access to lower level options
-              socket_class = defined?(JRUBY_VERSION) ? ServerSocket : Socket
-              mgt_server_socket = socket_class.new(Socket::AF_INET, Socket::SOCK_STREAM, 0)
-              # open any available (0) local TCP port for use as management port
-              mgt_server_socket.bind(Addrinfo.tcp(LISTEN_LOCAL_ADDRESS, SELECT_AVAILABLE_PORT))
-              # make port ready to accept connections, before starting ascp
-              mgt_server_socket.listen(1)
-              # build arguments and add mgt port
-              command_arguments = if exec.eql?(:async)
-                [command_path, "--exclusive-mgmt-port=#{mgt_server_socket.local_address.ip_port}"]
-              else
-                [command_path, '-M', mgt_server_socket.local_address.ip_port.to_s]
-              end
-            end
-            command_arguments.concat(args)
-            command_pid = Environment.secure_execute(*command_arguments, mode: :background, env: env)
-            notify_progress(:sessions_init, info: "waiting for #{exec} to start")
-            # "ensure" block will wait for process
-            return unless @monitor
-            # TODO: timeout does not work when Process.spawn is used... until process exits, then it works
-            # So we use select to detect that anything happens on the socket (connection)
-            Log.log.debug { "before select, timeout: #{@spawn_timeout_sec}" }
-            readable, _, _ = IO.select([mgt_server_socket], nil, nil, @spawn_timeout_sec)
-            Log.log.debug('after select, before accept')
-            Aspera.assert(readable, 'timeout waiting mgt port connect (select not readable)', type: Aspera::Transfer::Error)
-            # There is a connection to accept
-            client_socket, _client_addrinfo = mgt_server_socket.accept
-            Log.log.debug('after accept')
-            management_port_io = client_socket.to_io
-            # by default socket is US-ASCII
-            # management messages include file names which may be UTF-8
-            # TODO: use same value as Encoding.default_external ?
-            management_port_io.set_encoding(Encoding::UTF_8)
-            session[:io] = management_port_io
-            processor = Aspera::Ascp::Management.new
-            # read management port, until socket is closed (gets returns nil)
-            while (line = management_port_io.gets)
-              event = processor.process_line(line.chomp)
-              next unless event
-              # event is ready
-              Log.dump(:management_port, event, level: :trace1)
-              # store session identifier
-              session[:id] = event['SessionId'] if event['Type'].eql?('INIT')
-              @management_cb&.call(event)
-              process_progress(session, event)
-              process_command_file
-            end
-            Log.log.debug('management io closed')
-            # check that last status was received before process exit
-            last_event = processor.last_event
-            Aspera.assert_type(last_event, Hash, type: Aspera::Transfer::Error) { 'management event' }
-            case last_event['Type']
-            when 'DONE'
-              Log.log.trace1 { 'Graceful shutdown, DONE message received' }
-              # In continuous mode, `async` reports activity as "virtual sessions" (based on idleness): after the first one,
-              # it sends DONE and closes this exclusive management port, but keeps running: wait for its end, do not stop it.
-              async_keeps_running = exec.eql?(:async)
-            when 'ERROR'
-              if /bearer token/i.match?(last_event['Description']) &&
-                  !session[:token_regenerator].nil?
-                # regenerate token here, expired, or error on it
-                # Note: in multi-session, each session will have a different one.
-                Log.log.warn('Regenerating token for transfer')
-                env['ASPERA_SCP_TOKEN'] = session[:token_regenerator].call
-              end
-              raise Aspera::Transfer::Error.new(last_event['Description'], code: last_event['Code'].to_i)
-            else
-              # e.g. process was killed: like a lost connection (code 16), so that transfer is resumed
-              raise Aspera::Transfer::Error.new("#{exec} ended without final status (last event: #{last_event['Type']})", code: 16)
-            end
-          rescue SystemCallError => e
-            # Process.spawn failed, or socket error
-            raise Aspera::Transfer::Error, e.message
-          rescue Interrupt
-            raise Aspera::Transfer::Error, 'transfer interrupted by user'
-          ensure
-            mgt_server_socket&.close
-            session.delete(:io)
-            # if command was successfully started, check its status
-            unless command_pid.nil?
-              ::Process.kill(:INT, command_pid) if @monitor && !async_keeps_running && !Environment.instance.os.eql?(Environment::OS_WINDOWS)
-              # collect process exit status or wait for termination
-              _, status = ::Process.wait2(command_pid)
-              # status is nil if an exception occurred before starting command
-              if !status&.success?
-                message = "#{exec} failed (#{status})"
-                # raise error only if there was not already an exception (`$ERROR_INFO`)
-                raise Aspera::Transfer::Error, message unless $ERROR_INFO
-                # else the main exception gives the cause: pid and exit code only for debug
-                Log.log.debug(message)
-              end
-            end
+          @progress_events.starting
+          process = Aspera::Ascp::ManagedProcess.new(exec_spec, monitor: @monitor, spawn_timeout_sec: @spawn_timeout_sec)
+          process.run(state_cb: ->(state) { process_state(state, session, exec_spec, process) }) do |event|
+            # store session identifier
+            session[:id] = event['SessionId'] if event['Type'].eql?('INIT')
+            @management_cb&.call(event)
+            process_progress(session, event)
+            process_command_file
           end
-          nil
         end
 
         private
 
-        # Send to the sessions the commands of file `send_<PID>`, if it exists, then delete it.
-        # The file is ignored, until the end of the agent, if another user may have written it.
-        # An error is logged: it does not stop the transfer.
-        # @return [nil]
-        def process_command_file
-          @command_mutex.synchronize do
-            return if @command_file.nil? || !File.exist?(@command_file)
-            reason, content = File.open(@command_file) { |file| [command_file_refusal(file.stat), file.read] }
-            if reason
-              Log.log.warn { "Management commands ignored: #{@command_file} is #{reason}" }
-              @command_file = nil
-              return
+        # Change of state of the process of a session
+        # @param state     [Symbol]         See `ManagedProcess#run`
+        # @param session   [Hash]           This session information
+        # @param exec_spec [ExecSpec]       Used again if the transfer is resumed: receives the renewed token
+        # @param process   [ManagedProcess] Process of the session
+        def process_state(state, session, exec_spec, process)
+          case state
+          when :started then @progress_events.started(exec_spec.exec)
+          when :connected then session[:io] = process
+          when :disconnected then session.delete(:io)
+          when :failed
+            if /bearer token/i.match?(process.last_event['Description']) && !session[:token_regenerator].nil?
+              # regenerate token here, expired, or error on it
+              # Note: in multi-session, each session will have a different one.
+              Log.log.warn('Regenerating token for transfer')
+              exec_spec.env['ASPERA_SCP_TOKEN'] = session[:token_regenerator].call
             end
-            File.delete(@command_file)
-            send_command(JSON.parse(content))
+          else Aspera.error_unexpected_value(state) { 'state of process' }
           end
-          nil
-        rescue StandardError => e
-          Log.log.error { "Management commands: #{e.message}" }
-          nil
         end
 
-        # The group may write the file: default permissions on systems where each user has its own group
-        # @param stat [File::Stat] Information on the opened file
-        # @return [String, nil] Why another user may have written the file, `nil` if not, or on Windows (no POSIX modes)
-        def command_file_refusal(stat)
-          return if Environment.instance.os.eql?(Environment::OS_WINDOWS)
-          return 'owned by another user' unless [::Process.uid, 0].include?(stat.uid)
-          'writable by any user' unless (stat.mode & 0o002).zero?
+        # Send to the sessions the command of file `send_<PID>`, if it exists
+        def process_command_file
+          @command_file&.process { |command| send_command(command) }
         end
 
         # [Array<Hash>] List of sessions, one per `ascp` process
@@ -465,57 +356,7 @@ module Aspera
         # @param session [Hash] This session information, progress state is stored in it
         # @param event   [Hash] management port event
         def process_progress(session, event)
-          # Not the `ascp` session id: must be the same when session is resumed
-          progress_id = session[:progress_id] ||= SecureRandom.uuid
-          case event['Type']
-          when 'INIT'
-            session[:size_sent] = false
-            session[:last_size] = nil
-            session[:skipped] = 0
-            session[:last_skipped] = nil
-            notify_progress(:session_start, session_id: progress_id)
-          when 'NOTIFICATION' # sent from remote
-            if event.key?('PreTransferBytes')
-              session[:size_sent] = true
-              notify_progress(:session_size, session_id: progress_id, info: event['PreTransferBytes'])
-            end
-          when 'STATS' # during transfer
-            notify_transferred(session, event)
-          when 'STOP' # one file is completed
-            size = event['Size'].to_i
-            # Whole file already at destination (resume): not transferred, and not in `FileBytes`.
-            # Note: in multi-session, each session notifies all such files: progress bar limits progress to size of session.
-            session[:skipped] += size if size.positive? && event['StartByte'].to_i.eql?(size)
-            notify_transferred(session, event)
-          when 'DONE', 'ERROR' # end of session
-            notify_transferred(session, event)
-            total_size = session[:last_size] + session[:last_skipped]
-            notify_progress(:session_size, session_id: progress_id, info: total_size) if !session[:size_sent] && !total_size.zero?
-            notify_progress(:session_end, session_id: progress_id)
-          when 'SESSION'
-          when 'ARGSTOP'
-          when 'FILEERROR'
-            Log.log.error { "#{event['Type']} #{event['Description']}" }
-          else
-            Log.log.debug { "Unknown event type for progress: #{event['Type']}" }
-          end
-        end
-
-        # Notify transferred size, and size not transferred because already at destination (resume), if changed
-        # @param session [Hash] This session information, progress state is stored in it
-        # @param event   [Hash] management port event, with `TransferBytes` and `FileBytes`
-        def notify_transferred(session, event)
-          transferred = event['TransferBytes'].to_i
-          # `FileBytes` also includes the part of files already at destination.
-          # Note: `StartByte` is not used: in multi-session, it is the offset of the part of file transferred by the session.
-          skipped = session[:skipped] + [event['FileBytes'].to_i - transferred, 0].max
-          if session[:last_skipped] != skipped
-            session[:last_skipped] = skipped
-            notify_progress(:skip, session_id: session[:progress_id], info: skipped)
-          end
-          return if session[:last_size].eql?(transferred)
-          session[:last_size] = transferred
-          notify_progress(:transfer, session_id: session[:progress_id], info: transferred)
+          @progress_events.process(session, event)
         end
       end
     end

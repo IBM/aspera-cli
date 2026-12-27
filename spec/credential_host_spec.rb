@@ -127,7 +127,12 @@ module Aspera
       context 'with a sync' do
         let(:started) { [] }
 
-        before { allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_, exec_spec:, **| started.push(exec_spec) } }
+        before do
+          allow(Aspera::Ascp::ManagedProcess).to(receive(:new)) do |exec_spec, **|
+            started.push(exec_spec)
+            instance_double(Aspera::Ascp::ManagedProcess, run: nil)
+          end
+        end
 
         # @return [Result] Result of a sync with the server of a preset
         def sync(*argv)

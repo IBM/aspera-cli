@@ -33,6 +33,9 @@ module Aspera
             calls.push([:list, kwargs])
             [[{'id' => 'f1'}], 1]
           end
+          # Same as `Rest::List::LimitOffset`
+          allow(api).to(receive(:paging).and_return(Rest::Paging::Offset.new))
+          allow(api).to(receive(:read_list)) { |entity, **kwargs| api.list_entities_limit_offset_total_count(entity: entity, **kwargs) }
           allow(api).to(receive(:lookup_entity_by_field)) do |**kwargs|
             calls.push([:lookup, kwargs])
             {'id' => "id_of_#{kwargs[:value]}", 'user_id' => "user_id_of_#{kwargs[:value]}"}

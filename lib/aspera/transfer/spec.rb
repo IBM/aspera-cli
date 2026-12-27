@@ -7,6 +7,7 @@ require_relative '../agent/factory'
 require_relative '../schema/registry'
 require_relative 'command_line_builder'
 require_relative '../assert'
+require_relative '../hash_ext'
 require_relative '../units/decimal'
 
 module Aspera
@@ -82,6 +83,16 @@ module Aspera
             Log.log.warn { "Transfer spec parameter #{name} is deprecated, use #{node['x-replaced-by']}" }
             rename_parameters(transfer_spec, {name => node['x-replaced-by']})
           end
+        end
+
+        # Final form of a transfer spec completed by the user, with the names of the schema, before it is given to an agent (see `for_agent`):
+        # pseudo-parameters are resolved, deprecated parameters are renamed, and the values that are `nil`, also nested ones, are removed (the user removes a value of the server so).
+        # @param transfer_spec [Hash] Transfer spec, modified in place
+        def normalize(transfer_spec)
+          resolve_target_rate(transfer_spec)
+          stringify_exclude_times(transfer_spec)
+          replace_deprecated(transfer_spec)
+          transfer_spec.deep_do { |hash, key, value, _unused| hash.delete(key) if value.nil? }
         end
 
         # A transfer spec given by a peer (returned by the server of a command, or requested by a client of the Node API emulator) keeps only the parameters of the schema that a peer sets.

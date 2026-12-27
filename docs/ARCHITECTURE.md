@@ -253,7 +253,8 @@ For each verb in `operations:` (default `Operations::ALL` = `create list modify 
 - `create` / `modify` get a `data` `Hash` argument; with `body_component:` its schema is taken from the OpenAPI registry
 - `api:` is resolved at runtime: `:@ivar` → instance variable, other `Symbol` → method call, `Proc` → `instance_exec`
 - `entity:` may be a `Symbol`, resolved at runtime from `ctx` (e.g. `:sf_entity` injected by a parent `setup:`)
-- other `**kwargs` (`display_fields:`, `items_key:`, `is_singleton:`, …) are forwarded to every `entity_<verb>`
+- `display_fields:`, `items_key:`, `is_singleton:`… are given to every `entity_<verb>`; an unknown key is refused when the class is loaded
+- `list` reads all pages if the API client declares its paging protocol (`Rest::Client#paging`), else it makes one request
 
 ```ruby
 commands_under :workflows do
@@ -497,6 +498,18 @@ The Transfer Agent provides a unified interface for initiating transfers across 
 - Send transfer completion notifications
 - Track asynchronous transfers: jobs are persisted by `job_id` in [`async_transfer_store.rb`](../lib/aspera/plugins/xfer/async_transfer_store.rb) and can be re-queried later
 
+**Steps of `TransferAgent#start`**, in this order, which is a security property (a refused transfer spec does not reach the agent):
+
+1. `spec_of_server`: copy of the transfer spec of the command, restricted to the parameters that a server can set (`Transfer::Spec.restrict_to_peer`)
+2. `spec_of_user`: copy of option `ts`, with the destination (by kind of server) and the paths of this transfer
+3. Both are merged in a new transfer spec, the only one that is changed afterwards, also by the agent: neither option `ts` (`user_transfer_spec`), nor the argument of the command is changed, so several transfers started with the same service (e.g. reception of packages) are independent.
+   A command that changes the destination of each transfer sets `user_transfer_spec['destination_root']` before each `start`.
+4. `check_credentials`: hosts that receive the credentials, then the agent is created (not in a dry run) and its URL is checked
+5. `check_local_files`: files read or written, for an agent that works on the local system (in a dry run, the agent is created here for a download only)
+6. `Transfer::Spec.normalize`, password of a protected content, secrets declared to `Secret::Hider`
+7. Dry run: the final transfer spec is the result
+8. `TransferCredentials.check_egress`, then `start_transfer` of the agent, and either `wait_for_completion` and notification, or `AsyncTransferStore#add`
+
 **Agent Base Class** ([`lib/aspera/agent/base.rb`](../lib/aspera/agent/base.rb)):
 
 ```ruby
@@ -536,7 +549,7 @@ end
   | Base option | Type | Used by |
   | --- | --- | --- |
   | `progress` | object with `event(type, session_id:, info:)` | all |
-  | `progress_default` | Boolean: `progress` is a default choice (option `progress_bar` not set) | `direct`: drops `progress` when not `quiet` (native `ascp` progress bar) |
+  | `progress_default` | Boolean: `progress` is a default choice (option `progress_bar` not set) | `direct` and `sync`: drops `progress` when not `quiet` (native `ascp` progress bar) |
   | `config_dir` | String | `direct`: folder of the file of management commands `send_<PID>` (not read without it), `transferd`: files of a daemon left running |
   | `check_ignore_cb` | callable `(host, port)` → Boolean: certificate not checked | `direct` (WSS) |
   | `trusted_certs` | Array of String: files of trusted certificates (parameter `trusted_certs` of option `transfer` overrides it) | `direct` (WSS) |
@@ -547,7 +560,7 @@ end
   - `agent_instance=`: the agent to use, instead of the one of option `transfer` (`aoc`: agent `node` for a transfer between two nodes)
   - `httpgw_url_cb=`: Proc that gives the URL of the HTTP Gateway, base option `url_provider` (`aoc`, `faspex5`)
 
-- Async: `TransferAgent#start` with parameter `asynchronous` stores `transfer_id` and the agent parameters merged with `async_params` (`application_id` of `desktop`, `app_id` of `connect`, `url` of the daemon of `transferd`). Class methods `transfer_status(transfer_id, agent_params)` and `transfer_cancel` take them back. Parameters and results are JSON-compatible Hashes with String keys, except `'_agent_ref'`: for an agent with `in_process?` (`direct`, `httpgw`: `transfer_id` is the job id), the live agent is added to `agent_params` while the same process runs (never stored on disk). `AsyncTransferStore` releases it when a final status is saved, when the job is deleted, or at the start of the next job if the job ended.
+- Async: `TransferAgent#start` with parameter `asynchronous` stores, with `AsyncTransferStore#add`, `transfer_id` and the agent parameters merged with `async_params` (`application_id` of `desktop`, `app_id` of `connect`, `url` of the daemon of `transferd`). Class methods `transfer_status(transfer_id, agent_params)` and `transfer_cancel` take them back. Parameters and results are JSON-compatible Hashes with String keys, except `'_agent_ref'`: for an agent with `in_process?` (`direct`, `httpgw`: `transfer_id` is the job id), the live agent is added to `agent_params` while the same process runs (never stored on disk). `AsyncTransferStore` releases it when a final status is saved, when the job is deleted, or at the start of the next job if the job ended.
 
 Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/result.rb)): `Transfer::Result::Success`, `Transfer::Result::Error`, `Transfer::Result::Async`.
 
@@ -575,8 +588,8 @@ Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/resul
 | [`call_error.rb`](../lib/aspera/rest/call_error.rb) | `Rest::CallError`: raised on HTTP call errors |
 | [`error_analyzer.rb`](../lib/aspera/rest/error_analyzer.rb) | `Rest::ErrorAnalyzer`: finds the error of a response, the first handler that finds one gives it (singleton); message: the error, its details, then for a code other than 2XX an excerpt of the body if no handler recognizes it, and the method, URL and HTTP status; `Rest::CallError` has its message, `error_code` and `details` |
 | [`aspera_errors.rb`](../lib/aspera/rest/aspera_errors.rb) | Generic error handlers for the shapes of error answers (JSON paths), registered on require, most specific first; the handlers of a product API are registered by its bundle (`ErrorAnalyzer#add_handler`: node, orchestrator, JSON-RPC), and named by the clients of this API (`Rest::Client.new(errors:)`), tried first |
-| [`list.rb`](../lib/aspera/rest/list.rb) | `Rest::List`: `read_pages` reads all pages of a list (`max`, `pmax`, spinner), and lookup of an entity. An API client that includes `Rest::List::LimitOffset` lists with `limit` and `offset`: `Base#entity_list` then reads all pages |
-| [`paging.rb`](../lib/aspera/rest/paging.rb) | `Rest::Paging`: paging protocols given to `read_pages`: `Page` (page number), `Offset`, `Token` (token of the next page in the answer) |
+| [`list.rb`](../lib/aspera/rest/list.rb) | `Rest::List`: `read_pages` reads all pages of a list (`max`, `pmax`, spinner), and lookup of an entity. `Rest::List::LimitOffset`: paging of an API client with `limit` and `offset` |
+| [`paging.rb`](../lib/aspera/rest/paging.rb) | `Rest::Paging`: paging protocols given to `read_pages`: `Page` (page number), `Offset`, `Token` (token of the next page in the answer). An API client declares its own with parameter `paging` (or method `paging`): `Client#read_list`, used by `Base#entity_list`, then reads all pages |
 
 `Rest::Client` is a custom HTTP client implementation providing:
 
@@ -653,6 +666,16 @@ Supported product detection:
 - Aspera Transfer SDK (`transferd`)
 - Aspera HSTS/ATS installations
 
+#### Processes with a management port
+
+**File**: [`lib/aspera/ascp/managed_process.rb`](../lib/aspera/ascp/managed_process.rb)
+
+`Ascp::ManagedProcess` runs `ascp` or `async` (an `ExecSpec`) with its management port: it gives the events to a block, sends commands, waits for the end of the program, and raises `Transfer::Error`.
+It is used by the agent `direct` (which adds resume, multi-session and renewal of the token) and by `Sync::Operations`. Both also use:
+
+- [`progress_events.rb`](../lib/aspera/ascp/progress_events.rb): `Ascp::ProgressEvents` converts the events of the management port to progress events
+- [`command_file.rb`](../lib/aspera/ascp/command_file.rb): `Ascp::CommandFile` reads the command written by the user in file `send_<PID>`
+
 #### Transfer Specification
 
 **File**: [`lib/aspera/transfer/spec.rb`](../lib/aspera/transfer/spec.rb) (schema: [`spec.schema.yaml`](../lib/aspera/transfer/spec.schema.yaml))
@@ -670,6 +693,8 @@ Transfer specifications define all parameters for a FASP transfer:
 #### Async Sync
 
 **Directory**: [`lib/aspera/sync/`](../lib/aspera/sync/) — `async` (Aspera Sync) arguments, configuration schemas and database access, used by `SyncActions`.
+
+`Sync::Operations.start` runs `async` with `Ascp::ManagedProcess` (`conf` format), without transfer agent. Its `agent_options` have the names of the parameters of the agent `direct`: those that have no effect on `async` are ignored, an unknown one is refused.
 
 ### Remote Systems Layer
 
@@ -981,7 +1006,7 @@ The runner gives each category of error a label and an exit code (`Cli::ExitCode
   - `command/registry_spec.rb` — `Command::Registry` validation rules
   - `plugin_registry_spec.rb` — `validate!(plugin_class:)` consistency of every plugin registry (every leaf has an action or a matching `action_*` method, and every action accepts `**`)
   - `parser_spec.rb`, `sync_log_parser_spec.rb`, `option/declarator_spec.rb`, `preset_actions_spec.rb`, `vault_manager_spec.rb`, `runner_spec.rb`, `mcp/tool_spec.rb`, `formatter_spec.rb`, `http_spec.rb`
-  - `transfer_result_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`, `transfer_credentials_spec.rb`
+  - `transfer_result_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`, `transfer_agent_start_spec.rb`, `transfer_credentials_spec.rb`
   - `secret/store_spec.rb`, `secret/store/factory_spec.rb`, `secret/reference_spec.rb`, `secret/reference_vault_spec.rb` (fake Vault server), `secret/reference_encrypted_file_spec.rb`, `secret/strength_spec.rb`
   - `rest/client_spec.rb`, `secret/hider_spec.rb`, `proxy_auto_config_spec.rb`, `schema_reader_spec.rb`, `string_ext_spec.rb`, `uri_reader_spec.rb`, `temp_file_manager_spec.rb`, `assert_spec.rb`, `environment_spec.rb`, `version_spec.rb`, …
 - Specs of a bundle are in `lib/aspera/plugins/<name>/spec/` (see [Plugin bundles](#plugin-bundles)), e.g. `agent_transfer_status_spec.rb` in `node/spec/` and `desktop/spec/`
@@ -1315,7 +1340,7 @@ The level is also the way to extend: a new option, sub-option or command that ex
 A file written by a command shall go through `Security#writable_path`.
 A plugin that sends a secret to a URL that is neither in an option nor the default of an option (URL fixed in the code, or given by a server) shall declare it with `Security#service_url`, else the request is refused.
 The check where secrets leave does not replace the checks of options and arguments: it does not know that a token was obtained with a secret (e.g. `cos --endpoint=<URL>`, OAuth of `smtp`) or given by the application, nor a secret stored under a name that does not denote one, nor the connections opened by a plugin itself.
-Code that opens a connection calls `Security#check_egress` before it sends anything, or `Rest::Parameters#egress_cb` outside of the CLI: `egress_exits_spec.rb` lists these places, and fails for one without check or documented exception.
+Code that opens a connection calls `Security#check_egress` before it sends anything, or `Rest::Parameters#egress_cb` outside of the CLI: `egress_exits_spec.rb` lists these places, and fails for one without check or documented exception. It also lists the places that start `ascp` or `async`.
 A transfer agent whose server is not as is in its parameters (e.g. local application) has a method `api_url`: `TransferAgent` declares it with `Security#service_url`.
 A secret option sent to another URL than option `url` shall declare it with `sent_to:` (`false` when sent to a fixed host or used locally).
 In the schema of a `Hash` option, an object with a secret key and no key `url` shall declare `x-sent-to`: its keys that receive the secret (`[]` when used locally).

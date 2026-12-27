@@ -4,8 +4,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../ascp/installation'
-require_relative '../agent/factory'
+require_relative '../ascp/managed_process'
+require_relative '../ascp/progress_events'
+require_relative '../ascp/command_file'
 require_relative '../transfer/spec'
+require_relative '../transfer/resumer'
 require_relative '../units/decimal'
 require_relative '../exec_spec'
 require_relative '../transfer/command_line_converter'
@@ -36,6 +39,20 @@ module Aspera
         '--local-move-cache-timeout'  => '10',
         '--remote-move-cache-timeout' => '10'
       }.freeze
+      # Parameters of the agent `direct` without effect on `async`: accepted, as they are given with the others
+      IGNORED_AGENT_OPTIONS = %i[
+        ascp_args
+        wss
+        file_list
+        client_ssh_key
+        spawn_delay_sec
+        multi_incr_udp
+        check_ignore_cb
+        trusted_certs
+        preset_lookup
+        url_provider
+      ].freeze
+      private_constant :IGNORED_AGENT_OPTIONS
 
       class << self
         # Set `remote_dir` in sync parameters based on transfer spec
@@ -97,8 +114,8 @@ module Aspera
         # Start the sync process
         # @param sync_info     [Hash] Sync parameters, old or new format
         # @param opt_ts        [Hash] Optional transfer spec
-        # @param agent_options [Hash] Options of the `direct` agent that runs `async` (`conf` format): parameters of option
-        #   `transfer` (e.g. `quiet`, `spawn_timeout_sec`) and base options (e.g. `progress`). Empty for the defaults.
+        # @param agent_options [Hash] Options for the execution of `async` (`conf` format), those of the agent `direct`: parameters of option
+        #   `transfer` (e.g. `quiet`, `spawn_timeout_sec`) and base options (e.g. `progress`), see `run_async`. Empty for the defaults.
         # @yieldparam direction [Symbol] Sync direction (one of DIRECTIONS: :push, :pull, :bidi)
         # @yieldparam local_dir [String] Local directory path
         # @yieldparam remote_dir [String] Remote directory path
@@ -124,7 +141,7 @@ module Aspera
               tspec_to_sync_info(transfer_spec, sync_info, CONF_SCHEMA)
               update_remote_dir(remote, 'path', transfer_spec, remote_dir)
             end
-            remote['connect_mode'] ||= transfer_spec['wss_enabled'] ? 'ws' : 'ssh'
+            remote['connect_mode'] ||= transfer_spec&.[]('wss_enabled') ? 'ws' : 'ssh'
             # Private key of the client, for the SSH connection of a transfer authorized by a token
             client_key = transfer_spec['ssh_private_key'] if transfer_spec&.key?('token') && remote['connect_mode'].eql?('ssh') && !remote.key?('pass')
             exec_spec.env[PRIVATE_KEY_ENV] = client_key unless client_key.nil?
@@ -145,9 +162,7 @@ module Aspera
             Secret::Hider.instance.add_secret_values(conf64)
             exec_spec.args = ["--conf64=#{conf64}"]
             Log.dump(:sync_conf, sync_info)
-            agent = Agent::Factory.instance.create(:direct, agent_options)
-            Aspera.assert(agent.respond_to?(:start_and_monitor_process)) { "agent direct (#{agent.class}) cannot run async: it does not provide start_and_monitor_process" }
-            agent.start_and_monitor_process(session: {}, exec_spec: exec_spec)
+            run_async(exec_spec, **agent_options)
           else
             # `args` format
             raise StandardError, "Only 'sessions', and optionally 'instance' keys are allowed" unless
@@ -421,6 +436,52 @@ module Aspera
               end
           end
           return result
+        end
+
+        private
+
+        # Run `async` with its management port, and wait for its end.
+        # Parameters: same names and defaults as the agent `direct`, one that it does not have is refused.
+        # @param exec_spec         [ExecSpec]      Executable, environment variables and arguments
+        # @param quiet             [Boolean]       `false`: no progress if `progress` is a default choice
+        # @param monitor           [Boolean]       Set to `false` to eliminate management port
+        # @param spawn_timeout_sec [Integer]       Timeout for `async` spawn
+        # @param management_cb     [Proc, nil]     Callback for management events
+        # @param progress          [#event, nil]   Receives progress events: `event(type, session_id:, info:)`
+        # @param progress_default  [Boolean]       `true` if `progress` is a default choice, not requested by the user
+        # @param config_dir        [String, nil]   Folder of the command file, see `Ascp::CommandFile`
+        # @param resume            [Hash]          Resume policy: validated only, `async` is not started again
+        # @param others            [Hash]          Parameters without effect, see `IGNORED_AGENT_OPTIONS`
+        # @raise [ArgumentError] Unknown parameter
+        # @raise [Transfer::Error] `async` failed
+        def run_async(
+          exec_spec,
+          quiet:             true,
+          monitor:           true,
+          spawn_timeout_sec: Ascp::ManagedProcess::SPAWN_TIMEOUT_SEC,
+          management_cb:     nil,
+          progress:          nil,
+          progress_default:  false,
+          config_dir:        nil,
+          resume:            {},
+          **others
+        )
+          unknown = others.keys - IGNORED_AGENT_OPTIONS
+          raise ArgumentError, "unknown keyword#{'s' if unknown.length > 1}: #{unknown.map(&:inspect).join(', ')}" unless unknown.empty?
+          Aspera.assert_type(resume, Hash) { 'resume' }
+          Transfer::Resumer.new(**resume.symbolize_keys)
+          progress = nil if progress_default && !quiet
+          progress_events = Ascp::ProgressEvents.new { |type, **info| progress&.event(type, **info) }
+          command_file = config_dir.nil? ? nil : Ascp::CommandFile.new(config_dir)
+          session = {}
+          progress_events.starting
+          process = Ascp::ManagedProcess.new(exec_spec, monitor: monitor, spawn_timeout_sec: spawn_timeout_sec)
+          process.run(state_cb: ->(state) { progress_events.started(exec_spec.exec) if state.eql?(:started) }) do |event|
+            management_cb&.call(event)
+            progress_events.process(session, event)
+            # Commands are only for transfers of `ascp`
+            command_file&.process { Log.log.warn('No transfer session') }
+          end
         end
       end
       # Private stuff:

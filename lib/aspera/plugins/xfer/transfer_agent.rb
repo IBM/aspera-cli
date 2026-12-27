@@ -11,6 +11,7 @@ require_relative '../../cli/argument'
 require_relative '../../cli/error'
 require_relative '../../cli/hints'
 require_relative '../../cli/option/declarator'
+require_relative '../../cli/preset_manager'
 require_relative '../../cli/result'
 require_relative '../../cli/version'
 require_relative '../../transfer/error'
@@ -26,7 +27,6 @@ require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../secret/hider'
 require_relative '../../cli/security'
-require 'securerandom'
 
 module Aspera
   module Plugins
@@ -202,12 +202,12 @@ module Aspera
         end
 
         # Options to create the `direct` agent that runs the local `async` program for a `sync` command.
-        # `sync` always uses the `direct` agent, whatever the `agent` key of option `transfer`, so the parameters of
+        # `sync` runs `async` with parameters of the `direct` agent, whatever the `agent` key of option `transfer`, so the parameters of
         # `transfer` (and the deprecated `transfer_info`) are forwarded only when they are those of the `direct` agent
         # (its default); parameters meant for another agent (e.g. the `url` of `node`) are ignored. For `async`, `quiet`
         # and `spawn_timeout_sec` have an effect; the `ascp`-only parameters (e.g. `ascp_args`, `wss`, `resume`) do not.
         # The base options (e.g. `progress`, `config_dir`) are always given, as for any agent.
-        # @return [Hash] options for `Aspera::Agent::Factory.create(:direct, ...)`
+        # @return [Hash] `agent_options` of `Sync::Operations.start`
         def sync_agent_options
           raw_type = transfer_options['agent']
           agent_options = raw_type.nil? || raw_type.to_s.eql?('direct') ? transfer_options.except('agent', 'asynchronous').symbolize_keys : {}
@@ -240,11 +240,12 @@ module Aspera
         def agent_instance
           return @agent unless @agent.nil?
           # agent type: from composite option 'agent' key, default :direct
-          raw_type = transfer_options['agent'] || :direct
+          agent_params = transfer_options
+          raw_type = agent_params['agent'] || :direct
           # An agent of an unavailable bundle is given as is: creating it tells why it is unavailable
           agent_type = Aspera::Agent::Factory.instance.unavailable_reason(raw_type).nil? ? Cli::Parser.get_from_list(raw_type.to_s, 'transfer agent', Aspera::Agent::Factory::ALL.keys) : raw_type.to_s
           # set keys as symbols, strip internal keys not forwarded to the agent constructor
-          agent_options = transfer_options.except('agent', 'asynchronous').symbolize_keys
+          agent_options = agent_params.except('agent', 'asynchronous').symbolize_keys
           # get agent instance
           begin
             agent_class = Aspera::Agent::Factory.instance.agent_class(agent_type)
@@ -361,9 +362,10 @@ module Aspera
               list_to_paths(list)
             when FILE_LIST_FROM_TRANSFER_SPEC
               Log.log.debug('assume list provided in transfer spec')
+              agent_params = transfer_options
               special_case_direct_with_list =
-                (transfer_options['agent'] || :direct).to_sym.eql?(:direct) &&
-                Aspera::Transfer::Parameters.ascp_args_file_list?(transfer_options['ascp_args'])
+                (agent_params['agent'] || :direct).to_sym.eql?(:direct) &&
+                Aspera::Transfer::Parameters.ascp_args_file_list?(agent_params['ascp_args'])
               Aspera.assert(!@transfer_paths.nil? || special_case_direct_with_list, type: Cli::BadArgument) { 'transfer spec on command line must have sources' }
               # can be nil
               @transfer_paths
@@ -379,120 +381,37 @@ module Aspera
 
         # Start a transfer and wait for completion, plugins shall use this method
         # The transfer spec comes from the server (e.g. `upload_setup`): the server does not choose the direction, nor the local files.
+        # Neither it nor option `ts` is changed: several transfers started with the same service are independent.
         # @param transfer_spec [Hash]              Transfer specification
         # @param direction     [String]            Direction of the command: `send` or `receive`
         # @param paths         [Array<Hash>, nil]  Paths set by the command (e.g. a file it generated), else: those of the user, and for `receive` those of the server
         # @param oauth_api     [Rest::Client, nil] API whose OAuth token renews the bearer token of the transfer, if rejected
+        # @return [Aspera::Transfer::Result] Result of the transfer, `Async` if it is not finished, `DryRun` if it is not started
         def start(transfer_spec, direction:, paths: nil, oauth_api: nil)
-          # check parameters
           Aspera.assert_type(transfer_spec, Hash) { 'transfer_spec' }
           Aspera.assert_values(direction, [Aspera::Transfer::Spec::DIRECTION_SEND, Aspera::Transfer::Spec::DIRECTION_RECEIVE]) { 'direction' }
           Aspera.assert_type(paths, Array, NilClass) { 'paths' }
-          raise "Wrong remote host: #{CP4I_REMOTE_HOST_LB}" if transfer_spec['remote_host'].eql?(CP4I_REMOTE_HOST_LB)
-          # The transfer spec of the command comes from the server (e.g. `upload_setup`): only the user sets a parameter that acts on the local host,
-          # e.g. `ssh_args`, or `remove_after_transfer` for an upload
-          removed = Aspera::Transfer::Spec.restrict_to_peer(transfer_spec, direction: direction)
-          Log.log.warn { "Transfer spec of the server: ignored #{removed.join(', ')}: not a parameter, or only option ts sets it" } unless removed.empty?
-          # The direction is the one of the command: a download does not send local files, an upload does not write local files
-          Aspera.assert(transfer_spec['direction'].nil? || transfer_spec['direction'].eql?(direction), type: Cli::Error) do
-            "Transfer spec of the server: direction is #{transfer_spec['direction']}, the command is #{direction}"
-          end
-          Aspera.assert(@user_transfer_spec['direction'].nil? || @user_transfer_spec['direction'].eql?(direction), type: Cli::BadArgument) do
-            "Option ts: direction is #{@user_transfer_spec['direction']}, the command is #{direction}"
-          end
-          transfer_spec['direction'] = direction
-          # process :src option
-          case direction
-          when Aspera::Transfer::Spec::DIRECTION_RECEIVE
-            # init default if required in any case
-            @user_transfer_spec['destination_root'] ||= destination_folder(direction)
-          when Aspera::Transfer::Spec::DIRECTION_SEND
-            if transfer_spec.dig('tags', Aspera::Transfer::Spec::TAG_RESERVED, 'node', 'access_key')
-              # gen4
-              @user_transfer_spec.delete('destination_root') if @user_transfer_spec.key?('destination_root_id')
-            elsif transfer_spec.key?('token')
-              # gen3
-              # in that case, destination is set in return by application (API/upload_setup)
-              # but to_folder was used in initial API call
-              @user_transfer_spec.delete('destination_root')
-            else
-              # init default if required
-              @user_transfer_spec['destination_root'] ||= destination_folder(direction)
-            end
-          else Aspera.error_unexpected_value(direction) { 'direction' }
-          end
-          # Local files are those of the user or of the command: the `paths` of the server are its own files (sources of a download)
-          @user_transfer_spec['paths'] =
-            if !paths.nil?
-              paths
-            elsif direction.eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE)
-              transfer_spec['paths'] || ts_source_paths
-            else
-              Log.log.debug { "Transfer spec of the server: ignored paths of an upload: #{transfer_spec['paths']}" } if transfer_spec.key?('paths')
-              transfer_spec.delete('paths')
-              ts_source_paths
-            end
-          # updated transfer spec with command line
-          application_host = transfer_spec['remote_host']
-          transfer_spec.deep_merge!(@user_transfer_spec)
-          # The credentials of the transfer spec of the command are for its host
-          agent_hosts = transfer_options.slice('remote_hosts')
-          Commands::TransferCredentials.check_transfer_host(transfer_spec, @user_transfer_spec.merge(agent_hosts), application_host: application_host)
-          # The agent receives the transfer spec with its secrets: the agent is created, the transfer spec is not sent yet (not created in a dry run: nothing is sent)
-          Commands::TransferCredentials.check_agent_url(transfer_spec, @user_transfer_spec, agent_url: agent_url) unless dry_run?
-          # Local files sent are the ones the client may read, see Security: only for an agent that reads the local system (not created in a dry run: nothing is read)
-          check_local_sources(transfer_spec) if paths.nil? && direction.eql?(Aspera::Transfer::Spec::DIRECTION_SEND) && !dry_run? && agent_instance.local_files?
-          # Files are written where the client chooses, see Security: only for an agent that writes on the local system
-          receives_locally = direction.eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE) && agent_instance.local_files?
-          transfer_spec['destination_root'] = Cli::Security.instance.writable_path(transfer_spec['destination_root']) if receives_locally && transfer_spec['destination_root']
-          # resolve pseudo-parameter: target_rate -> target_rate_kbps (overrides target_rate_kbps if both are present)
-          Aspera::Transfer::Spec.resolve_target_rate(transfer_spec)
-          Aspera::Transfer::Spec.stringify_exclude_times(transfer_spec)
-          Aspera::Transfer::Spec.replace_deprecated(transfer_spec)
-          # recursively remove values that are nil (user wants to delete)
-          transfer_spec.deep_do { |hash, key, value, _unused| hash.delete(key) if value.nil? }
+          server_spec = spec_of_server(transfer_spec, direction)
+          user_spec = spec_of_user(server_spec, direction, paths)
+          # Also a copy of the nested values: the final transfer spec is changed below, and by the agent
+          final_spec = Cli::PresetManager.deep_clone(server_spec.deep_merge(user_spec))
+          application_host = server_spec['remote_host']
+          agent_params = transfer_options
+          agent_hosts = agent_params.slice('remote_hosts')
+          check_credentials(final_spec, user_spec, agent_hosts: agent_hosts, application_host: application_host)
+          check_local_files(final_spec, direction, user_sources: paths.nil?)
+          Aspera::Transfer::Spec.normalize(final_spec)
           # if TS from app has content_protection (e.g. F5), that means content is protected: ask password if not provided
-          transfer_spec['content_protection_password'] = @context.options.prompt_user_input('content protection password', sensitive: true) if transfer_spec['content_protection'].eql?('decrypt') && !transfer_spec.key?('content_protection_password')
+          final_spec['content_protection_password'] = @context.options.prompt_user_input('content protection password', sensitive: true) if final_spec['content_protection'].eql?('decrypt') && !final_spec.key?('content_protection_password')
           # Secrets of transfer spec (e.g. `token` from the application) are hidden wherever they appear (logs, results)
-          Secret::Hider.instance.add_secrets_in(transfer_spec)
+          Secret::Hider.instance.add_secrets_in(final_spec)
           # Option `dry_run`: no transfer, the final transfer spec is the result
-          return Aspera::Transfer::Result.dry_run(transfer_spec) if dry_run?
-          Commands::TransferCredentials.check_egress(transfer_spec.merge(agent_hosts), application_host: trusted_application_host(application_host))
-          # Renews the bearer token of the transfer: only possible with OAuth
-          token_regenerator = -> { oauth_api.oauth.renewed_authorization } if oauth_api&.auth_params&.fetch(:type, nil).eql?(:oauth2)
-          # create transfer agent
-          agent_instance.start_transfer(transfer_spec, token_regenerator: token_regenerator)
-          # --- async mode ---
-          if transfer_options['asynchronous']
-            # In-process agents (direct, httpgw) expose last_job_id directly.
-            # Remote-daemon agents do not override last_job_id (returns nil): generate a UUID.
-            agent_type = agent_name
-            job_id = agent_instance.last_job_id || SecureRandom.uuid
-            # Base agent_params from transfer options (strip internal keys), and connection details resolved by the agent (daemon agents)
-            agent_params = transfer_options.except('agent', 'asynchronous').merge(agent_instance.async_params)
-            async_store.write(job_id, {
-              'job_id'            => job_id,
-              'agent_type'        => agent_type,
-              'transfer_id'       => agent_instance.transfer_id.to_s,
-              'agent_params'      => agent_params,
-              'status'            => 'running',
-              'bytes_transferred' => 0,
-              'started_at'        => Time.now.utc.iso8601,
-              'ended_at'          => nil,
-              'error'             => nil
-            })
-            # Register an in-process agent reference for direct/httpgw agents so that
-            # config transfer status can re-query them while the same process is alive
-            # (e.g. MCP server mode). The ref is stored in AsyncTransferStore's memory map,
-            # never on disk. After the entry is written: a reference without entry is released.
-            async_store.register_agent_ref(job_id, agent_instance) if agent_instance.in_process?
-            # The result gives the job_id and status
-            Log.log.debug { "Async transfer started: job_id=#{job_id}, agent=#{agent_type}" }
-            return Aspera::Transfer::Result.async(job_id: job_id)
-          end
-          # --- synchronous mode (default) ---
+          return Aspera::Transfer::Result.dry_run(final_spec) if dry_run?
+          Commands::TransferCredentials.check_egress(final_spec.merge(agent_hosts), application_host: trusted_application_host(application_host))
+          agent_instance.start_transfer(final_spec, token_regenerator: token_regenerator(oauth_api))
+          return save_async_job(agent_params) if agent_params['asynchronous']
           result = agent_instance.wait_for_completion
-          @notification_cb&.call(transfer_spec, result)
+          @notification_cb&.call(final_spec, result)
           return result
         end
 
@@ -534,6 +453,116 @@ module Aspera
         end
 
         private
+
+        # The transfer spec of the command comes from the server (e.g. `upload_setup`): only the user sets a parameter that acts on the local host,
+        # e.g. `ssh_args`, or `remove_after_transfer` for an upload.
+        # @param transfer_spec [Hash]   Transfer spec of the command, not modified
+        # @param direction     [String] Direction of the command
+        # @return [Hash] Copy with the parameters that the server can set, and the direction of the command
+        def spec_of_server(transfer_spec, direction)
+          raise "Wrong remote host: #{CP4I_REMOTE_HOST_LB}" if transfer_spec['remote_host'].eql?(CP4I_REMOTE_HOST_LB)
+          result = transfer_spec.dup
+          removed = Aspera::Transfer::Spec.restrict_to_peer(result, direction: direction)
+          Log.log.warn { "Transfer spec of the server: ignored #{removed.join(', ')}: not a parameter, or only option ts sets it" } unless removed.empty?
+          # The direction is the one of the command: a download does not send local files, an upload does not write local files
+          Aspera.assert(result['direction'].nil? || result['direction'].eql?(direction), type: Cli::Error) do
+            "Transfer spec of the server: direction is #{result['direction']}, the command is #{direction}"
+          end
+          result['direction'] = direction
+          result
+        end
+
+        # Parameters of one transfer that have priority over the ones of the server
+        # @param server_spec [Hash]             Transfer spec of the server
+        # @param direction   [String]           Direction of the command
+        # @param paths       [Array<Hash>, nil] Paths set by the command
+        # @return [Hash] Copy of option `ts`, with the destination and the paths of the transfer
+        def spec_of_user(server_spec, direction, paths)
+          Aspera.assert(@user_transfer_spec['direction'].nil? || @user_transfer_spec['direction'].eql?(direction), type: Cli::BadArgument) do
+            "Option ts: direction is #{@user_transfer_spec['direction']}, the command is #{direction}"
+          end
+          result = @user_transfer_spec.dup
+          set_destination(result, server_spec, direction)
+          result['paths'] = paths || default_paths(server_spec, direction)
+          result
+        end
+
+        # Folder where the files are written: the one of the user, except when the server has already set it from the request of the command.
+        # @param user_spec   [Hash]   Parameters of the user for this transfer, modified in place
+        # @param server_spec [Hash]   Transfer spec of the server
+        # @param direction   [String] Direction of the command
+        def set_destination(user_spec, server_spec, direction)
+          case direction
+          when Aspera::Transfer::Spec::DIRECTION_RECEIVE
+            user_spec['destination_root'] ||= destination_folder(direction)
+          when Aspera::Transfer::Spec::DIRECTION_SEND
+            if server_spec.dig('tags', Aspera::Transfer::Spec::TAG_RESERVED, 'node', 'access_key')
+              # gen4: the destination is a file identifier
+              user_spec.delete('destination_root') if user_spec.key?('destination_root_id')
+            elsif server_spec.key?('token')
+              # gen3: the destination is returned by the application (API/upload_setup), `to_folder` was used in the initial API call
+              user_spec.delete('destination_root')
+            else
+              user_spec['destination_root'] ||= destination_folder(direction)
+            end
+          else Aspera.error_unexpected_value(direction) { 'direction' }
+          end
+        end
+
+        # Local files are those of the user: the `paths` of the server are its own files (sources of a download).
+        # @param server_spec [Hash]   Transfer spec of the server
+        # @param direction   [String] Direction of the command
+        # @return [Array<Hash>, nil] Paths of a transfer whose command does not set them, see `ts_source_paths`
+        def default_paths(server_spec, direction)
+          return server_spec['paths'] || ts_source_paths if direction.eql?(Aspera::Transfer::Spec::DIRECTION_RECEIVE)
+          Log.log.debug { "Transfer spec of the server: ignored paths of an upload: #{server_spec['paths']}" } if server_spec.key?('paths')
+          ts_source_paths
+        end
+
+        # Check who receives the secrets of the transfer spec. The agent is created here, only when the hosts are accepted.
+        # @param final_spec       [Hash]        Final transfer spec
+        # @param user_spec        [Hash]        Parameters of the user, merged in the final transfer spec
+        # @param agent_hosts      [Hash]        Hosts given by the parameters of the agent
+        # @param application_host [String, nil] `remote_host` of the transfer spec of the command
+        # @raise [Cli::BadArgument] See `Commands::TransferCredentials`
+        def check_credentials(final_spec, user_spec, agent_hosts:, application_host:)
+          # The credentials of the transfer spec of the command are for its host
+          Commands::TransferCredentials.check_transfer_host(final_spec, user_spec.merge(agent_hosts), application_host: application_host)
+          # The agent receives the transfer spec with its secrets: the agent is created, the transfer spec is not sent yet (not created in a dry run: nothing is sent)
+          Commands::TransferCredentials.check_agent_url(final_spec, user_spec, agent_url: agent_url) unless dry_run?
+        end
+
+        # Check the files read or written by an agent that works on the local system, see `Cli::Security`
+        # @param final_spec   [Hash]    Final transfer spec, modified in place: real path of the destination
+        # @param direction    [String]  Direction of the command
+        # @param user_sources [Boolean] `true` if the sources of an upload are given by the user, not by the command
+        # @raise [Cli::BadArgument] If a file cannot be read or written at the current level
+        def check_local_files(final_spec, direction, user_sources:)
+          case direction
+          when Aspera::Transfer::Spec::DIRECTION_SEND
+            # Local files sent are the ones the client may read (agent not created in a dry run: nothing is read)
+            check_local_sources(final_spec) if user_sources && !dry_run? && agent_instance.local_files?
+          when Aspera::Transfer::Spec::DIRECTION_RECEIVE
+            # Files are written where the client chooses
+            final_spec['destination_root'] = Cli::Security.instance.writable_path(final_spec['destination_root']) if agent_instance.local_files? && final_spec['destination_root']
+          else Aspera.error_unexpected_value(direction) { 'direction' }
+          end
+        end
+
+        # @param oauth_api [Rest::Client, nil] API that gave the bearer token of the transfer
+        # @return [Proc, nil] Renews the bearer token of the transfer: only possible with OAuth
+        def token_regenerator(oauth_api)
+          -> { oauth_api.oauth.renewed_authorization } if oauth_api&.auth_params&.fetch(:type, nil).eql?(:oauth2)
+        end
+
+        # Save the job of the transfer that the agent has just started, to query it later
+        # @param agent_params [Hash] Value of `transfer_options`
+        # @return [Aspera::Transfer::Result::Async] Result with the job id
+        def save_async_job(agent_params)
+          job_id = async_store.add(agent_instance, agent_type: agent_name, agent_params: agent_params.except('agent', 'asynchronous'))
+          Log.log.debug { "Async transfer started: job_id=#{job_id}, agent=#{agent_name}" }
+          Aspera::Transfer::Result.async(job_id: job_id)
+        end
 
         # @return [Cli::Option::Value, nil] Option with the URL of the application that gives the transfer spec, `nil` if the command has none
         def application_url

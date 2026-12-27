@@ -45,6 +45,9 @@ module Aspera
             calls.push([:aoc, :read_with_paging, path, query])
             responses.fetch([:read_with_paging, path]) { [[{'id' => 'i1'}], 1] }
           end
+          # Same as `read_with_paging`, for the generic list
+          allow(api).to(receive(:paging).and_return(Rest::Paging::Page.new))
+          allow(api).to(receive(:read_list)) { |path, query:, **| api.read_with_paging(path, query) }
           api
         end
         let(:automation_api) { recording_api(:automation, Rest::Client) }
@@ -322,7 +325,7 @@ module Aspera
 
         describe 'user file_upload_notifications' do
           it 'manages the file upload notifications of the current user' do
-            responses[[:read, 'file_upload_notifications']] = [[{'id' => 'f1'}], double(code: '200')]
+            responses[[:read_with_paging, 'file_upload_notifications']] = [[{'id' => 'f1'}], 1]
             execute('user', 'file_upload_notifications', 'create', '@json:{"node_id":"n1"}')
             expect(execute('user', 'file_upload_notifications', 'list').data).to(eq([{'id' => 'f1'}]))
             # query parameters of the list from the API description
@@ -331,10 +334,17 @@ module Aspera
             execute('user', 'file_upload_notifications', 'delete', 'f1')
             expect(calls).to(eq([
               [:aoc, :create, 'file_upload_notifications', {'node_id' => 'n1'}],
-              [:aoc, :read, 'file_upload_notifications', nil, {ret: :both}],
+              [:aoc, :read_with_paging, 'file_upload_notifications', nil],
               [:aoc, :update, 'file_upload_notifications/f1', {'enabled' => true}],
               [:aoc, :delete, 'file_upload_notifications/f1', nil]
             ]))
+          end
+        end
+
+        describe 'admin workspace dropbox' do
+          it 'lists the shared inboxes of the workspace, all pages' do
+            expect(execute('admin', 'workspace', 'dropbox', 'w2', 'list').data).to(eq([{'id' => 'i1'}]))
+            expect(calls).to(eq([[:aoc, :read_with_paging, 'dropboxes', {'workspace_id' => 'w2'}]]))
           end
         end
 

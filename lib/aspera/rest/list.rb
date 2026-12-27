@@ -124,7 +124,17 @@ module Aspera
       module LimitOffset
         # Default number of items per page
         PER_PAGE_DEFAULT = 1000
-        private_constant :PER_PAGE_DEFAULT
+        # Paging protocol
+        PAGING = Paging::Offset.new(size: PER_PAGE_DEFAULT)
+        private_constant :PER_PAGE_DEFAULT, :PAGING
+
+        # @return [Paging::Offset] See `Client#paging`
+        def paging = PAGING
+
+        # See `Client#read_list`
+        def read_list(entity, query: nil, items_key: nil)
+          list_entities_limit_offset_total_count(entity: entity, items_key: items_key, query: query)
+        end
 
         # Get a (full or partial) list of all entities of a given type.
         # @param entity    [String,Symbol] API endpoint of entity to list
@@ -138,7 +148,7 @@ module Aspera
           query: nil
         )
           entity = entity.to_s
-          List.read_pages(Paging::Offset.new, query: {'limit' => PER_PAGE_DEFAULT, **query.to_h, 'offset' => 0}, items_key: items_key || entity.split('/').last) do |page_query|
+          List.read_pages(paging, query: paging.first_query(query.to_h.merge('offset' => 0)), items_key: items_key || paging.items_key(entity)) do |page_query|
             call(operation: operation, subpath: entity, query: page_query, headers: {'Accept' => Mime::JSON}, ret: :both)
           end
         end

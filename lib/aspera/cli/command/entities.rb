@@ -73,7 +73,7 @@ module Aspera
           #   - arguments:   [{name: id_name, type: :identifier, lookup: lookup}] for instance verbs
           #                  (:show, :modify, :delete) when not a singleton; none for global verbs
           #                  body of :create and :modify is named after the entity (e.g. <access_key>), passed as data:
-          #   - action:      calls entity_<verb>(api:, entity:, **shared_kwargs, **ctx)
+          #   - action:      calls entity_<verb>(api:, entity:, **shared, **ctx)
           #
           # api: is resolved at runtime: :@ivar -> instance_variable_get, else -> send.
           # entity: may also be a Symbol — resolved at runtime as a ctx key (e.g. :sf_entity).
@@ -87,9 +87,29 @@ module Aspera
           #                   or fields with unique values, looked up in the list of entities (plain Array of Hash)
           # @param id_name    [Symbol, nil]    Name of identifier argument; defaults to <name>_id, or id_as_arg field, or :id
           # @param schema_entity [String, nil] REST sub-path in the API schema (body_component), when entity is a ctx key Symbol
-          # @param kwargs     [Hash]           Shared params forwarded to every per-verb method
-          def crud_commands(api:, entity:, operations: nil, name: nil, lookup: nil, id_name: nil, schema_entity: nil, **kwargs)
-            name       ||= entity_noun(entity, singular: !kwargs[:is_singleton]) unless entity.is_a?(Symbol)
+          # @param display_fields  [Array, nil]      Fields displayed by :list, :show and :create
+          # @param items_key       [String, nil]     Key of the list in the answer of :list
+          # @param list_query      [Hash, nil]       Default query of :list
+          # @param query_component [String, nil]     API schema of the query of :list and :delete, for --query=help
+          # @param body_component  [String, nil]     API schema of the body of :create and :modify
+          # @param is_singleton    [Boolean]         The entity is the full path, there is no identifier
+          # @param id_as_arg       [Boolean, String] The identifier is this query parameter, not in the path
+          # @param delete_style    [String, nil]     :delete sends the identifiers in the body, with this key
+          def crud_commands(
+            api:, entity:, operations: nil, name: nil, lookup: nil, id_name: nil, schema_entity: nil,
+            display_fields: nil, items_key: nil, list_query: nil, query_component: nil, body_component: nil, is_singleton: false, id_as_arg: false, delete_style: nil
+          )
+            name ||= entity_noun(entity, singular: !is_singleton) unless entity.is_a?(Symbol)
+            # Given to each `entity_<verb>`, which uses those it needs
+            shared = {
+              display_fields:  display_fields,
+              items_key:       items_key,
+              list_query:      list_query,
+              query_component: query_component,
+              is_singleton:    is_singleton,
+              id_as_arg:       id_as_arg,
+              delete_style:    delete_style
+            }
             operations ||= Operations::ALL
             schema_entity ||= entity if entity.is_a?(String)
             if lookup.is_a?(Array)
@@ -107,17 +127,17 @@ module Aspera
             data_name = name ? name.downcase.tr(' ', '_').to_sym : :data
             # Identifier argument is named after the entity, e.g. <access_key_id>, and passed as id: to entity_<verb>
             id_name ||=
-              if kwargs[:id_as_arg].is_a?(String) then kwargs[:id_as_arg].to_sym
+              if id_as_arg.is_a?(String) then id_as_arg.to_sym
               elsif name then :"#{data_name}_id"
               else :id
               end
             operations.each do |verb|
-              id_arg = ({name: id_name, type: :identifier, lookup: lookup} if Operations::INSTANCE.include?(verb) && !kwargs[:is_singleton])
+              id_arg = ({name: id_name, type: :identifier, lookup: lookup} if Operations::INSTANCE.include?(verb) && !is_singleton)
               schema_val =
-                if kwargs[:body_component] && schema_entity
+                if body_component && schema_entity
                   case verb
-                  when :create then Schema::Registry.req_body(kwargs[:body_component], "#{schema_entity}.post")
-                  when :modify then Schema::Registry.req_body(kwargs[:body_component], "#{schema_entity}/{id}.put")
+                  when :create then Schema::Registry.req_body(body_component, "#{schema_entity}.post")
+                  when :modify then Schema::Registry.req_body(body_component, "#{schema_entity}/{id}.put")
                   end
                 end
               args =
@@ -135,11 +155,11 @@ module Aspera
                 resolved_entity = entity.is_a?(Symbol) ? ctx.fetch(entity) : entity
                 ctx = ctx.merge(data: ctx[data_name]) if ctx.key?(data_name)
                 ctx = ctx.merge(id: ctx[id_name]) if ctx.key?(id_name)
-                send(:"entity_#{verb}", api: crud_api(api), entity: resolved_entity, **kwargs, **ctx)
+                send(:"entity_#{verb}", api: crud_api(api), entity: resolved_entity, **shared, **ctx)
               end
               cmd_attrs = {description: operation_description(verb, name || entity.inspect), action: action_proc}
               cmd_attrs[:arguments] = args if args
-              cmd_attrs[:query_schema] = Schema::Registry.query_params(kwargs[:query_component], entity) if verb.eql?(:list) && kwargs[:query_component] && entity.is_a?(String)
+              cmd_attrs[:query_schema] = Schema::Registry.query_params(query_component, entity) if verb.eql?(:list) && query_component && entity.is_a?(String)
               command(verb, **cmd_attrs)
             end
           end
@@ -190,7 +210,7 @@ module Aspera
         # resolved upstream via an Argument(type: :identifier) on the command,
         # NOT read from the CLI queue inside the method.
 
-        # List all instances of an entity: all pages if the API client declares its paging (`Rest::List::LimitOffset`), else one request.
+        # List all instances of an entity: all pages if the API client declares its paging (`Rest::Client#paging`), else one request.
         # @param api             [Aspera::Rest::Client]  REST API object
         # @param entity          [String]        API sub-path
         # @param display_fields  [Array, nil]    Fields to display
@@ -200,8 +220,8 @@ module Aspera
         def entity_list(api:, entity:, display_fields: nil, items_key: nil, list_query: nil, query_component: nil, **)
           qs_path = query_component ? Schema::Registry.query_params(query_component, entity) : nil
           query = query_read_delete(default: list_query, schema: qs_path)
-          if api.respond_to?(:list_entities_limit_offset_total_count)
-            data, total = api.list_entities_limit_offset_total_count(entity: entity, items_key: items_key, query: query)
+          unless api.paging.nil?
+            data, total = api.read_list(entity, query: query, items_key: items_key)
             return Result::ObjectList.new(data, total: total, fields: display_fields)
           end
           data, http = api.read(entity, query, ret: :both)

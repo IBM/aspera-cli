@@ -34,6 +34,28 @@ module Aspera
         }
       end
 
+      describe '#add' do
+        after { described_class.agent_refs.clear }
+
+        it 'saves a running job with the id and the parameters of an in-process agent, and registers the agent' do
+          agent = double('Agent', last_job_id: job_id, transfer_id: job_id, async_params: {'app_id' => 'found'}, in_process?: true)
+          expect(store.add(agent, agent_type: 'direct', agent_params: {'quiet' => false, 'app_id' => 'given'})).to(eq(job_id))
+          saved = store.read(job_id)
+          expect(saved).to(include('job_id' => job_id, 'agent_type' => 'direct', 'transfer_id' => job_id, 'status' => 'running', 'bytes_transferred' => 0, 'ended_at' => nil, 'error' => nil))
+          expect(saved['agent_params']).to(eq({'quiet' => false, 'app_id' => 'found'}))
+          expect(Time.iso8601(saved['started_at'])).to(be_within(5).of(Time.now))
+          expect(store.agent_ref(job_id)).to(be(agent))
+        end
+
+        it 'generates the id of the job of a remote agent, which is not registered' do
+          agent = double('Agent', last_job_id: nil, transfer_id: 12, async_params: {}, in_process?: false)
+          new_id = store.add(agent, agent_type: 'node', agent_params: {})
+          expect(new_id).to(match(/\A\h{8}(-\h{4}){3}-\h{12}\z/))
+          expect(store.read(new_id)).to(include('job_id' => new_id, 'transfer_id' => '12'))
+          expect(store.agent_ref(new_id)).to(be_nil)
+        end
+      end
+
       describe '#write and #read round-trip' do
         it 'persists and retrieves an entry by job_id' do
           store.write(job_id, entry)

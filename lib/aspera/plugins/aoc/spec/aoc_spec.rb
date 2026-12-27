@@ -30,7 +30,7 @@ RSpec.describe(Aspera::Plugins::Aoc::Api) do
     # @param pages [Array<Array>] Items of each page, then `nil`
     # @param total [Integer, nil] Total number of items, in a header
     def pages(*pages, total: nil)
-      allow(api).to(receive(:read)) do |_path, query:, ret:|
+      allow(api).to(receive(:read)) do |_path, query, ret:|
         expect(ret).to(eq(:both))
         queries.push(query.dup)
         [pages.shift, {'X-Total-Count' => total&.to_s}.compact]

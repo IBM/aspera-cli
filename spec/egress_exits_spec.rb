@@ -18,7 +18,9 @@ RSpec.describe('Exits to a server') do
     smtp:      /Net::SMTP\.(?:new|start)/,
     grpc:      /::Stub\.new/,
     transfer:  /\.start_transfer\w*\(/,
-    sync:      /\bSync::Operations\.start\(|\.start_and_monitor_process\(|\.path\(:async\)/
+    sync:      /\bSync::Operations\.start\(/,
+    # Start of `ascp` or `async`: by `ManagedProcess`, or directly with the path of the program (also when its name is in a variable)
+    process:   /\bManagedProcess\.new\(|\.start_and_monitor_process\(|\.path\(:async\)|\bInstallation\.instance\.path\((?!:)|\bsecure_execute\(.*\bpath\(/
   }.freeze
   check = /\begress_cb&?\.call\(|\bcheck_egress\(/
   # File and method => why there is no check in it
@@ -38,7 +40,12 @@ RSpec.describe('Exits to a server') do
     'plugins/preview/ascp_source.rb#initialize' => 'transfer spec of the HTTP request; level low only',
     # The transfer spec is given by the block, which checks it: `TransferAgent#check_sync_credentials`
     'plugins/xfer/sync_actions.rb#run_sync_transfer' => 'checked in the block, called before async is started',
-    'sync/operations.rb#start'                 => 'checked in the block given by SyncActions#run_sync_transfer'
+    'sync/operations.rb#start'                 => 'checked in the block given by SyncActions#run_sync_transfer',
+    # Processes
+    'sync/operations.rb#run_async'             => 'private, called by #start after the block that checks',
+    'plugins/direct/agent.rb#start_and_monitor_process' => 'started by #start_transfer: each call of it is an exit of type transfer; a call from another class is of type process',
+    'ascp/managed_process.rb#run'              => 'each ManagedProcess.new is an exit of type process',
+    'ascp/installation.rb#ascp_info_from_log'  => 'nothing sent: ascp displays its configuration'
   }.freeze
 
   # [Array<Array(Symbol, String, Boolean)>] Type of exit, file and method, `true` if the check is before it in the method

@@ -9,6 +9,7 @@ require_relative 'pacer'
 require_relative 'util'
 require_relative 'call_error'
 require_relative 'error_analyzer'
+require_relative 'list'
 require_relative '../log'
 require_relative '../assert'
 require_relative '../oauth/client/factory'
@@ -57,6 +58,10 @@ module Aspera
       # Base common headers of API
       attr_reader :headers
 
+      # Paging protocol of the lists of the API, used by `read_list`
+      # @return [Paging::Page, Paging::Offset, nil] `nil`: a list is read with one request
+      attr_reader :paging
+
       # Parameters to create a copy of this object, e.g. `Rest::Client.new(**api.params)`
       # @return [Hash] Creation parameters (copy)
       def params
@@ -67,7 +72,8 @@ module Aspera
           redirect_max:   @redirect_max,       # Integer
           headers:        @headers.dup,        # Hash
           errors:         @errors,             # Array (frozen)
-          pace:           @pace                # Numeric, nil
+          pace:           @pace,               # Numeric, nil
+          paging:         @paging              # Paging::Position, nil
         }
       end
 
@@ -87,6 +93,7 @@ module Aspera
       # @param errors         [Array<String>] Names of the error handlers of the product of the API (`ErrorAnalyzer#add_handler`), tried before the generic ones
       # @param pace           [Numeric, nil] Minimum seconds between the starts of two requests to the host of `base_url`, by all clients
       #   with a pace (see `Pacer`), e.g. for a site used with the session of a user; `nil`: no wait
+      # @param paging         [Paging::Page, Paging::Offset, nil] Paging protocol of the lists of the API, see `read_list`; `nil`: none
       # @api public
       def initialize(
         base_url:,
@@ -95,7 +102,8 @@ module Aspera
         redirect_max: 0,
         headers: {},
         errors: [],
-        pace: nil
+        pace: nil,
+        paging: nil
       )
         Aspera.assert_type(base_url, String)
         # base url with no trailing slashes (note: string may be frozen)
@@ -123,6 +131,7 @@ module Aspera
         @pace = pace
         # Host of the requests, for the pace
         @pace_host = URI.parse(@base_url).host unless @pace.nil?
+        @paging = paging
         # OAuth object (created on demand)
         @oauth = nil
       end
@@ -543,6 +552,21 @@ module Aspera
       # @return [Object] Result of `call`
       # @api public
       def read(subpath, query = nil, **kwargs) = call(operation: 'GET', subpath: subpath, query: query, **json_call_args(kwargs))
+
+      # Read all pages of a list, with the paging protocol of the API (`paging`)
+      # @param entity    [String]      Path of the list
+      # @param query     [Hash, nil]   Query, not modified. Not sent to the API: `max` (number of items) and `pmax` (number of pages)
+      # @param items_key [String, nil] Key of the items in the body, `nil`: the one of the protocol
+      # @return [Array(Array, Integer)] Items, and total number of items on the server, `nil` if unknown
+      def read_list(entity, query: nil, items_key: nil)
+        Aspera.assert(!paging.nil?) { "no paging protocol: #{@base_url}" }
+        items_key ||= paging.items_key(entity)
+        List.read_pages(paging, query: paging.first_query(query), items_key: items_key) do |page_query|
+          data, http = read(entity, page_query, ret: :both)
+          # No content: no item
+          [data || (items_key.nil? ? [] : {items_key => []}), http]
+        end
+      end
 
       # `PUT` JSON body
       # @param subpath [String] Subpath of REST API

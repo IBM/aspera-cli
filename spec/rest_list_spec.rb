@@ -5,6 +5,7 @@
 
 # Unit tests for Aspera::Rest::List paging — no server needed.
 
+require_relative '../lib/aspera/rest/client'
 require_relative '../lib/aspera/rest/list'
 
 module Aspera
@@ -94,6 +95,50 @@ module Aspera
           expect(read(Paging::Page.new, [[1], {}], query: {'page' => 1, 'per_page' => 2}, into: nil)).to(eq([nil, nil]))
           described_class.read_pages(Paging::Page.new) { break }
           expect(spinner).to(eq(['0', :success] * 2))
+        end
+      end
+
+      describe Paging do
+        it 'completes the query of the first page: the values of the caller have priority' do
+          query = {'q' => 'x', 'limit' => 5}
+          expect(Paging::Offset.new(size: 10).first_query(query)).to(eq({'q' => 'x', 'limit' => 5, 'offset' => 0}))
+          expect(query).to(eq({'q' => 'x', 'limit' => 5}))
+          expect(Paging::Offset.new.first_query(nil)).to(eq({'offset' => 0}))
+          expect(Paging::Page.new(size: 10).first_query({'page' => 3})).to(eq({'page' => 3, 'per_page' => 10}))
+        end
+      end
+
+      describe 'Client#read_list' do
+        let(:queries) { [] }
+
+        # @param paging [Object, nil]    Paging protocol of the client
+        # @param pages  [Array<Object>]  Data of each page
+        def client(paging, *pages)
+          Client.new(base_url: 'https://localhost', paging: paging).tap do |api|
+            allow(api).to(receive(:call)) do |query:, **|
+              queries.push(query)
+              [pages.shift, {}]
+            end
+          end
+        end
+
+        it 'reads all pages, with the items in the key named as the entity, or the given one' do
+          api = client(Paging::Offset.new(size: 2), {'things' => [1, 2], 'total_count' => 3}, {'things' => [3], 'total_count' => 3})
+          expect(api.read_list('a/things', query: {'q' => 'x'})).to(eq([[1, 2, 3], 3]))
+          expect(queries).to(eq([{'q' => 'x', 'limit' => 2, 'offset' => 0}, {'q' => 'x', 'limit' => 2, 'offset' => 2}]))
+          expect(client(Paging::Offset.new, {'list' => [1], 'total_count' => 1}).read_list('things', items_key: 'list')).to(eq([[1], 1]))
+        end
+
+        it 'reads pages that are a list, and accepts an answer without content' do
+          expect(client(Paging::Page.new(size: 2), [1, 2], [3]).read_list('things')).to(eq([[1, 2, 3], nil]))
+          expect(client(Paging::Page.new).read_list('things')).to(eq([[], nil]))
+          expect(client(Paging::Offset.new).read_list('things')).to(eq([[], nil]))
+        end
+
+        it 'needs a paging protocol, kept in the parameters of the client' do
+          expect { client(nil).read_list('things') }.to(raise_error(AssertError, /no paging protocol/))
+          paging = Paging::Page.new
+          expect(Client.new(**client(paging).params).paging).to(be(paging))
         end
       end
 

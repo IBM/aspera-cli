@@ -102,7 +102,8 @@ module Aspera
         PERMISSIONS_CREATED = ['permission.created'].freeze
         # Special user identifier when creating workspace shared folders
         ID_AK_ADMIN = 'ASPERA_ACCESS_KEY_ADMIN'
-        HEADER_X_TOTAL_COUNT = 'X-Total-Count'
+        # Paging of the lists: large pages if the user does not specify the size, AoC caps to 1000 anyway
+        PAGING = Rest::Paging::Page.new(total_header: 'X-Total-Count', size: 1000)
 
         private_constant :MAX_AOC_URL_REDIRECT,
           :CLIENT_ID_PREFIX,
@@ -114,7 +115,7 @@ module Aspera
           :USER_INFO_FIELDS_MIN,
           :PERMISSIONS_CREATED,
           :ID_AK_ADMIN,
-          :HEADER_X_TOTAL_COUNT
+          :PAGING
 
         # Various API scopes supported
         module Scope
@@ -353,16 +354,11 @@ module Aspera
         # @param subpath [String] Entity path
         # @param query [nil, Hash] Additional query
         # @return [Array(Array<Hash>, Integer)] Items, total number of items
-        def read_with_paging(subpath, query = nil)
-          query = query.to_h
-          # Large pages if the user does not specify the size: AoC caps to 1000 anyway
-          query = query.merge('per_page' => query.fetch('per_page', 1000), 'page' => query['page'] || 1)
-          Rest::List.read_pages(Rest::Paging::Page.new(total_header: HEADER_X_TOTAL_COUNT), query: query) do |page_query|
-            data, http = read(subpath, query: page_query, ret: :both)
-            # No content: no item
-            [data || [], http]
-          end
-        end
+        def read_with_paging(subpath, query = nil) = read_list(subpath, query: query)
+
+        # Not in `params`: an API at another path (e.g. analytics) has another protocol
+        # @return [Rest::Paging::Page] See `Rest::Client#paging`
+        def paging = PAGING
 
         # @param expected [Array<String>] Link types
         def assert_public_link_types(expected)
