@@ -134,9 +134,11 @@ module Aspera
           end
         end
 
+        # The local folder is read, and the database of the session is written in it
         # @return [Result] Result of a sync with the server of a preset
         def sync(*argv)
-          Runner.new(['server', 'sync', 'push', home, *argv, '--to-folder=/', '--preset=srv', '--security.level=medium', '--version-check-days=0']).run_with_result
+          security = {level: 'medium', allowed_paths: [home], writable_paths: [home]}
+          Runner.new(['server', 'sync', 'push', home, *argv, '--to-folder=/', '--preset=srv', "--security=@json:#{security.to_json}", '--version-check-days=0']).run_with_result
         end
 
         it 'sends the password of a preset to its server' do

@@ -17,6 +17,8 @@ module Aspera
         module TransferCredentials
           # Paths (keys of nested `Hash`) of the parameters of a transfer spec that hold a credential for its `remote_host`
           CREDENTIAL_PATHS = [['remote_password'], ['token'], ['ssh_private_key'], ['ssh_private_key_passphrase']].freeze
+          # Credentials that authenticate to `remote_host`: also a key file, e.g. of a preset (the key is not given to the host, but it opens a session there)
+          HOST_CREDENTIAL_PATHS = [*CREDENTIAL_PATHS, ['ssh_private_key_path']].freeze
           # Paths of the secrets of a transfer spec: the credentials for its `remote_host`, and the secrets used by the agent
           # (encryption of files, Windows user of the node, password of the HTTP fallback proxy)
           SECRET_PATHS = [*CREDENTIAL_PATHS, ['content_protection_password'], ['password'], %w[http_fallback_proxy password]].freeze
@@ -28,7 +30,7 @@ module Aspera
           AGENT_PARAMETERS = %w[content_protection_password password].freeze
           # Keys of a proxy that are not its address
           PROXY_CREDENTIALS = %w[username password user pass].freeze
-          private_constant :CREDENTIAL_PATHS, :SECRET_PATHS, :REMOTE_HOSTS, :AGENT_PARAMETERS, :PROXY_CREDENTIALS
+          private_constant :CREDENTIAL_PATHS, :HOST_CREDENTIAL_PATHS, :SECRET_PATHS, :REMOTE_HOSTS, :AGENT_PARAMETERS, :PROXY_CREDENTIALS
 
           class << self
             # A transfer spec built by a command holds credentials for its `remote_host` (e.g. a token of the application, or the password of a preset):
@@ -43,7 +45,7 @@ module Aspera
               return if security.level.eql?(:low)
               name, = addresses(user_transfer_spec).find { |_, address| !address.eql?(application_host) && !security.configured?(address) }
               return if name.nil?
-              credentials = secrets_of_server(transfer_spec, user_transfer_spec, CREDENTIAL_PATHS)
+              credentials = secrets_of_server(transfer_spec, user_transfer_spec, HOST_CREDENTIAL_PATHS)
               return if credentials.empty?
               raise Cli::BadArgument, "option ts: #{name}: the credentials of the transfer (#{credentials.join(', ')}) cannot be sent to a host that is not in the configuration " \
                 "at security level #{security.level}: use the host of the command, or give the credentials with the host (#{security.where_to_set})"

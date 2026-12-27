@@ -168,6 +168,10 @@ module Aspera
           expect { build_transfer_agent([]).agent_instance }.to(raise_error(Cli::BadArgument, /runs on the local host/))
         end
 
+        it 'refuses trusted_certs of the client: the trust of the server is the one of the operator' do
+          expect { build_transfer_agent(['--transfer=@json:{"trusted_certs":["/certs/ca.pem"]}']).transfer_options }.to(raise_error(BadArgument, /trusted_certs: disabled by security level high/))
+        end
+
         it 'refuses raw ascp_args (they can start a local program)' do
           expect { build_transfer_agent(['--transfer=@json:{"ascp_args":["-L."]}']).transfer_options }.to(raise_error(BadArgument, /ascp_args: disabled by security level high/))
         end

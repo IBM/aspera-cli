@@ -25,6 +25,8 @@ properties:
     description: List of trusted certificate repositories.
     items:
       type: string
+    # Local files that the client chooses as trusted certificates (WSS): TLS trust, as key `trusted_certs` of option `tls`, allowed at level `low` only
+    x-security: low
   client_ssh_key:
     type: string
     description: SSH key type to use for token-based transfers.

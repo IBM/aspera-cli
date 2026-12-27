@@ -43,6 +43,16 @@ module Aspera
             expect { check({'remote_host' => 'elsewhere.example.com'}) }.not_to(raise_error)
           end
 
+          it 'refuses another host for a key file of the configuration: the key would authenticate to a host of the client' do
+            key_path = '/keys/id_ed25519'
+            security.add_configured(key_path)
+            user_spec = {'remote_host' => 'elsewhere.example.com', 'ssh_private_key_path' => key_path}
+            expect { check(user_spec, level: 'medium', spec: {'remote_host' => 'server.example.com'}) }
+              .to(raise_error(Cli::BadArgument, /option ts: remote_host: the credentials of the transfer \(ssh_private_key_path\) cannot be sent/))
+            security.add_configured('elsewhere.example.com')
+            expect { check(user_spec, level: 'medium', spec: {'remote_host' => 'server.example.com'}) }.not_to(raise_error)
+          end
+
           # A proxy of the client could intercept the credentials
           {
             'proxy'               => ['dnats://elsewhere.example.com:9092', 'dnats://elsewhere.example.com:9092'],

@@ -132,6 +132,118 @@ module Aspera
         end
       end
 
+      context 'with security level medium and writable paths' do
+        let(:allowed) { File.join(tmpdir, 'allowed') }
+        let(:writable) { File.join(tmpdir, 'writable') }
+        let(:outside) { File.join(tmpdir, 'outside') }
+        # Transfer spec of a server that receives files, without paths: those of the user are used
+        let(:download_spec) { receive_spec.except('paths') }
+
+        before do
+          [allowed, writable, outside].each { |folder| FileUtils.mkdir_p(File.join(folder, 'sub')) }
+          [allowed, writable, outside].each { |folder| File.write(File.join(folder, 'sub', 'file.txt'), 'x') }
+          security.options = {'level' => 'medium', 'allowed_paths' => [allowed, writable], 'writable_paths' => [writable]}
+        end
+
+        it 'refuses the destination of a pair that leads outside of writable paths' do
+          [File.join('..', 'outside', 'new.txt'), File.join(outside, 'new.txt')].each do |destination|
+            pairs = [{'source' => '/file.txt', 'destination' => destination}]
+            expect { transfer_agent(local: true, to_folder: writable, sources: pairs).start(download_spec, direction: 'receive') }
+              .to(raise_error(BadArgument, /paths: destination: .*not in security.writable_paths/))
+            # Same for the pairs given by the server
+            expect { transfer_agent(local: true, to_folder: writable).start(download_spec.merge('paths' => pairs), direction: 'receive') }
+              .to(raise_error(BadArgument, /paths: destination: .*not in security.writable_paths/))
+          end
+          expect(started).to(be_empty)
+        end
+
+        it 'refuses the destination of a pair through a link that leads outside of writable paths' do
+          File.symlink(outside, File.join(writable, 'link'))
+          pairs = [{'source' => '/file.txt', 'destination' => File.join('link', 'new.txt')}]
+          expect { transfer_agent(local: true, to_folder: writable, sources: pairs).start(download_spec, direction: 'receive') }
+            .to(raise_error(BadArgument, /paths: destination: .*not in security.writable_paths/))
+        end
+
+        it 'accepts the destination of a pair in writable paths, unchanged, and does not check it on a remote system' do
+          pairs = [{'source' => '/file.txt', 'destination' => File.join('sub', 'new.txt')}]
+          transfer_agent(local: true, to_folder: writable, sources: pairs).start(download_spec, direction: 'receive')
+          outside_pairs = [{'source' => '/file.txt', 'destination' => File.join('..', 'new.txt')}]
+          transfer_agent(local: false, to_folder: '/Upload', sources: outside_pairs).start(download_spec, direction: 'receive')
+          expect(started.map { |spec| spec['paths'] }).to(eq([pairs, outside_pairs]))
+        end
+
+        it 'refuses a download that creates the links of the server on the local system' do
+          %w[copy copy+force].each do |policy|
+            expect { transfer_agent(local: true, to_folder: writable, ts: {'symlink_policy' => policy}).start(receive_spec, direction: 'receive') }
+              .to(raise_error(BadArgument, /ts: symlink_policy: #{Regexp.escape(policy)}.*disabled by security level medium/))
+          end
+          transfer_agent(local: true, to_folder: writable, ts: {'symlink_policy' => 'follow'}).start(receive_spec, direction: 'receive')
+          transfer_agent(local: false, to_folder: '/Upload', ts: {'symlink_policy' => 'copy'}).start(receive_spec, direction: 'receive')
+          expect(started.length).to(eq(2))
+        end
+
+        # Parameters of an upload that remove or move the sources
+        {
+          'remove_after_transfer'         => true,
+          'delete_source'                 => true,
+          'remove_empty_directories'      => true,
+          'remove_empty_source_dir'       => true,
+          'remove_empty_source_directory' => true,
+          'remove_skipped'                => true,
+          'move_after_transfer'           => :writable
+        }.each do |name, value|
+          it "refuses #{name} for a source that is not in writable paths" do
+            ts = {name => value.eql?(:writable) ? writable : value}
+            expect { transfer_agent(local: true, to_folder: nil, sources: [{'source' => File.join(allowed, 'sub', 'file.txt')}], ts: ts).start(send_spec, direction: 'send') }
+              .to(raise_error(BadArgument, /ts: #{name}: .*not in security.writable_paths/))
+            expect(started).to(be_empty)
+            transfer_agent(local: true, to_folder: nil, sources: [{'source' => File.join(writable, 'sub', 'file.txt')}], ts: ts).start(send_spec, direction: 'send')
+            expect(started.length).to(eq(1))
+          end
+        end
+
+        it 'refuses to move the sources to a folder that is not in writable paths, also for the paths set by the command' do
+          ts = {'move_after_transfer' => outside}
+          expect { transfer_agent(local: true, to_folder: nil, sources: [{'source' => File.join(writable, 'sub', 'file.txt')}], ts: ts).start(send_spec, direction: 'send') }
+            .to(raise_error(BadArgument, /ts: move_after_transfer: .*not in security.writable_paths/))
+          expect { transfer_agent(local: true, to_folder: nil, ts: ts).start(send_spec, direction: 'send', paths: [{'source' => 'faux:///file?1k'}]) }
+            .to(raise_error(BadArgument, /ts: move_after_transfer: .*not in security.writable_paths/))
+        end
+
+        it 'does not check the removal of sources that are not set, on a remote system, nor at level low' do
+          sources = [{'source' => File.join(allowed, 'sub', 'file.txt')}]
+          transfer_agent(local: true, to_folder: nil, sources: sources, ts: {'remove_after_transfer' => false}).start(send_spec, direction: 'send')
+          transfer_agent(local: false, to_folder: nil, sources: sources, ts: {'remove_after_transfer' => true}).start(send_spec, direction: 'send')
+          security.reset
+          transfer_agent(local: true, to_folder: nil, sources: sources, ts: {'remove_after_transfer' => true}).start(send_spec, direction: 'send')
+          expect(started.length).to(eq(3))
+        end
+
+        it 'refuses a folder source with a link that leads outside of allowed paths, unless links are not followed' do
+          File.symlink(File.join(outside, 'sub'), File.join(allowed, 'sub', 'link'))
+          sources = [{'source' => allowed}]
+          expect { transfer_agent(local: true, to_folder: nil, sources: sources).start(send_spec, direction: 'send') }
+            .to(raise_error(BadArgument, /source: .*link.*no such file in security.allowed_paths/))
+          expect { transfer_agent(local: true, to_folder: nil, sources: sources, ts: {'symlink_policy' => 'follow'}).start(send_spec, direction: 'send') }
+            .to(raise_error(BadArgument, /no such file in security.allowed_paths/))
+          %w[copy copy+force skip].each do |policy|
+            transfer_agent(local: true, to_folder: nil, sources: sources, ts: {'symlink_policy' => policy}).start(send_spec, direction: 'send')
+          end
+          expect(started.length).to(eq(3))
+        end
+
+        it 'follows a link of a folder source inside allowed paths, also to a folder that has a link outside' do
+          FileUtils.mkdir_p(File.join(writable, 'deep'))
+          File.symlink(File.join(writable, 'deep'), File.join(allowed, 'sub', 'inside'))
+          File.symlink(allowed, File.join(writable, 'deep', 'loop'))
+          transfer_agent(local: true, to_folder: nil, sources: [{'source' => allowed}]).start(send_spec, direction: 'send')
+          expect(started.length).to(eq(1))
+          File.symlink(File.join(outside, 'sub', 'file.txt'), File.join(writable, 'deep', 'out.txt'))
+          expect { transfer_agent(local: true, to_folder: nil, sources: [{'source' => allowed}]).start(send_spec, direction: 'send') }
+            .to(raise_error(BadArgument, /no such file in security.allowed_paths/))
+        end
+      end
+
       it 'gives the destination as is at level low' do
         transfer_agent(local: true, to_folder: 'relative/folder').start(receive_spec, direction: 'receive')
         expect(started.first['destination_root']).to(eq('relative/folder'))
