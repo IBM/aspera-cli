@@ -158,4 +158,67 @@ RSpec.describe(Aspera::Plugins::Faspex5::Api) do
       expect(output.string).to(include('"access_url": "', "#{@base_url}/aspera/faspex/public/send?context="))
     end
   end
+
+  describe 'recipients of a package' do
+    let(:api) { described_class.new(url: 'https://faspex.example.com/aspera/faspex', auth: :boot, password: SecureRandom.alphanumeric(16)) }
+    # `recipients` and `private_recipients` of the package
+    let(:package) { {} }
+    let(:user1) { {'recipient_type' => 'user', 'id' => '1', 'name' => 'one'} }
+    let(:user2) { {'recipient_type' => 'user', 'id' => '2', 'name' => 'two'} }
+    # Same identifier as a user
+    let(:inbox) { {'recipient_type' => 'shared_inbox', 'id' => '1', 'name' => 'the inbox'} }
+    let(:workgroup) { {'recipient_type' => 'workgroup', 'id' => '8', 'name' => 'the group'} }
+
+    before do
+      allow(api).to(receive(:read)) { |path| path.eql?('account') ? {'id' => '2'} : package }
+      lists = {
+        'shared_inboxes'           => [],
+        'workgroups'               => [{'id' => '8'}],
+        'shared_inboxes/1/members' => [{'id' => '50', 'user_id' => '5'}],
+        'workgroups/8/members'     => [{'id' => '60', 'user_id' => '6'}, {'id' => '70', 'user_id' => '7'}]
+      }
+      allow(api).to(receive(:list_entities_limit_offset_total_count)) { |entity:| [lists.fetch(entity), 1] }
+    end
+
+    it 'reads the package on behalf of the current user, whatever the order of recipients' do
+      package['recipients'] = [user1, inbox, user2]
+      expect(api.recipient_query('p')).to(eq({'recipient_user_id' => '2'}))
+      package.replace({'recipients' => [user1], 'private_recipients' => [user2]})
+      expect(api.recipient_query('p')).to(eq({'recipient_user_id' => '2'}))
+    end
+
+    it 'else on behalf of a group of the current user' do
+      package['recipients'] = [user1, inbox, workgroup]
+      expect(api.recipient_query('p')).to(eq({'recipient_workgroup_id' => '8'}))
+    end
+
+    it 'prefers the group asked by the user' do
+      package['recipients'] = [user2, inbox, workgroup]
+      expect(api.recipient_query('p', group_name: 'the inbox')).to(eq({'recipient_workgroup_id' => '1'}))
+      expect(api.recipient_query('p', group_name: 'inbox_all')).to(eq({'recipient_user_id' => '2'}))
+    end
+
+    it 'uses the first recipient if the current user is not one of them (admin), and none if there is none' do
+      package['recipients'] = [user1, inbox]
+      expect(api.recipient_query('p')).to(eq({'recipient_user_id' => '1'}))
+      package.clear
+      expect(api.recipient_query('p')).to(eq({}))
+    end
+
+    it 'does not make another request for a single recipient' do
+      package['private_recipients'] = [inbox]
+      expect(api.recipient_query('p')).to(eq({'recipient_workgroup_id' => '1'}))
+      expect(api).to(have_received(:read).once)
+    end
+
+    it 'tells if the package was downloaded, by anyone or by all recipients' do
+      package.replace({'recipients' => [user1, workgroup], 'private_recipients' => [user2], 'downloaders' => []})
+      state = ->(*ids) { [false, true].map { |by_all| api.package_downloaded?(package.merge('downloaders' => ids.map { |id| {'id' => id} }), by_all: by_all) } }
+      expect(state.call).to(eq([false, false]))
+      expect(state.call('1')).to(eq([true, false]))
+      expect(state.call('1', '2')).to(eq([true, false]))
+      # one member of the group is enough
+      expect(state.call('1', '2', '7')).to(eq([true, true]))
+    end
+  end
 end

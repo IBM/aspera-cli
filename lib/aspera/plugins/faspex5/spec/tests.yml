@@ -284,6 +284,56 @@ f5_pack_status:
     - packages
     - status
     - $(t.saved_output :f5_pack_id)
+f5_pack_wait:
+  description: Wait until a package is available to its recipients
+  depends_on:
+    - f5_pack_send_shared
+  args:
+    - faspex5
+    - packages
+    - wait
+    - $(t.saved_output :f5_pack_send_shared)
+f5_pack_wait_downloaded:
+  description: Wait until each recipient downloaded a package
+  depends_on:
+    - f5_pack_recv
+  args:
+    - faspex5
+    - packages
+    - wait
+    - $(t.saved_output :f5_pack_id)
+    - downloaded_by_all
+f5_pack_send_shared_ear:
+  description: Send files of a shared folder with encryption at rest
+  pre: generated_secret(:f5_ear)
+  args:
+    - faspex5
+    - packages
+    - send
+    - --shared-folder=@extend:%name:@preset:f5_misc.shared_folder_name@
+    - "@:"
+    - title=test shared ear
+    - recipients.0=@preset:f5_user.username
+    - END
+    - "@preset:f5_misc.shared_folder_file"
+    - --ts.content_protection_password=$(secret :f5_ear)
+f5_pack_send_shared_ear_no_password:
+  description: The files would not be encrypted, the package is not created
+  tags:
+    - must_fail
+    - no_doc
+  expect: requires transfer spec parameter content_protection_password
+  args:
+    - faspex5
+    - packages
+    - send
+    - --shared-folder=@extend:%name:@preset:f5_misc.shared_folder_name@
+    - "@:"
+    - title=test shared ear
+    - ear_enabled=true
+    - recipients.0=@preset:f5_user.username
+    - END
+    - "@preset:f5_misc.shared_folder_file"
 f5_pack_browse:
   depends_on:
     - f5_pack_id

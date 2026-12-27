@@ -11231,6 +11231,7 @@ packages receive <ID> <F5_PACK_FIRST_FILE> --to-folder=. --ts.content_protection
 packages receive ALL --once-only=yes --to-folder=.
 packages receive ALL --once-only=yes --to-folder=. --query.max=5 --ts.content_protection_password=<PASSWORD>
 packages receive INIT --once-only=yes
+packages send --shared-folder=%name:my_shared_folder_name @: 'title=test shared ear' recipients.0=my_username END my_shared_folder_file --ts.content_protection_password=<PASSWORD>
 packages send --url=<PUBLIC_LINK_SEND_SHARED_BOX> @json:'{"title":"test title"}' test_file.bin
 packages send --url=<PUBLIC_LINK_SEND_TO_USER> @json:'{"title":"test title"}' test_file.bin
 packages send @: 'title=for shared inbox' recipients.0=my_shared_box_name metadata.Options=Opt1 'metadata.TextInput=example text' END test_file.bin
@@ -11245,6 +11246,8 @@ packages show <ID>
 packages show <ID> --query.get_package_download_link=true --out.fields=pkg_download_context --out.secrets=yes --out.level=data
 packages status <F5_PACK_SEND_SHARED> @list:,failed,completed
 packages status <ID>
+packages wait <F5_PACK_SEND_SHARED>
+packages wait <ID> downloaded_by_all
 postprocessing @: url=https://localhost:8553/asclihook script_folder=/path/to/scripts cert=.../localhost.p12 key=<PASSWORD>
 shared browse %name:my_shared_folder_name
 shared list
@@ -11549,6 +11552,40 @@ ascli faspex5 packages send @json:'{"title":"hello","recipients":[{"name":"<RECI
 > [!TIP]
 > The shared folder can be identified by its numerical `id` or by name using the [percent selector](#percent-selector): `%<FIELD>:<VALUE>`. For example: `--shared-folder=3` or `--shared-folder=%name:partages`.
 
+The transfer is executed by the server: ``ascli`` waits for its end, and ends with an error if the transfer fails.
+
+The files are encrypted at rest when a password is given: Faspex encrypts the files with it, and parameter `ear_enabled` of the package is set.
+
+```shell
+ascli faspex5 packages send @json:'{"title":"hello","recipients":[{"name":"<RECIPIENT>"}]}' --shared-folder=%name:partages /folder/file --ts.content_protection_password=<PASSWORD>
+```
+
+> [!IMPORTANT]
+> With `ear_enabled` and no password, Faspex would store the files of the shared folder in clear: ``ascli`` refuses to send such a package.
+
+### Faspex 5: Wait for an event of a package
+
+Command `faspex5 packages wait <PACKAGE_ID> [<EVENT>]` ends when the event happens:
+
+| Event               | Description                                                                                              |
+|---------------------|----------------------------------------------------------------------------------------------------------|
+| `uploaded`          | The files are uploaded.                                                                                  |
+| `completed`         | Default. The package is processed by the server and available to its recipients.                         |
+| `downloaded`        | Someone downloaded the whole package.                                                                    |
+| `downloaded_by_all` | Each recipient downloaded the whole package. For a shared inbox or a workgroup: at least one member did. |
+
+It ends with an error if the event cannot happen any more, e.g. the upload failed or the package is deleted.
+A short interruption of the server does not stop the command.
+
+```shell
+ascli faspex5 packages wait <PACKAGE_ID> downloaded_by_all
+```
+
+> [!NOTE]
+> `downloaded_by_all` reads the members of the shared inboxes and workgroups that are recipients: the user needs the right to list them.
+
+To get only the current status of the upload, without waiting, use: `faspex5 packages status <PACKAGE_ID>`.
+
 ### Faspex 5: Receive all packages (cargo)
 
 To receive all packages, only once, through persistency of already received packages:
@@ -11605,7 +11642,7 @@ ascli faspex5 admin clean_deleted
 To delete all packages, one can use the following command:
 
 ```shell
-ascli faspex5 packages list --box=ALL --format=yaml --fields=id | ascli faspex5 packages delete @yaml:@stdin:
+ascli faspex5 packages list --box=ALL --out.fields=id --format=csv | ascli faspex5 packages delete @lines:@stdin: --bulk=yes
 ```
 
 > [!NOTE]

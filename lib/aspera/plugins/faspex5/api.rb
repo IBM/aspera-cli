@@ -76,7 +76,14 @@ module Aspera
         PATH_API_V5 = 'api/v5'
         PATH_HEALTH = 'configuration/ping'
         RECIPIENT_TYPES = %w[user workgroup external_user distribution_list shared_inbox].freeze
-        PACKAGE_TERMINATED = %w[completed failed].freeze
+        # Types of recipients that are a group of users
+        GROUP_RECIPIENT_TYPES = %w[workgroup shared_inbox].freeze
+        # Values of `upload_status` after which the upload of a package does not change, `error`: see `TRANSIENT_UPLOAD_ERRORS`
+        UPLOAD_TERMINATED = %w[completed failed error stopped timed_out validation_failed validation_timed_out partially_completed].freeze
+        # Values of `status` (upload, then processing by the server) or `upload_status` after which a package will not be available
+        PACKAGE_FAILED = (%w[deleted file_processing_failed file_processing_timed_out incorrect_transfer_spec] + UPLOAD_TERMINATED - %w[completed]).freeze
+        # Values of `upload_status` when a transfer session failed: Faspex gives the same value whether the server tries again or not
+        TRANSIENT_UPLOAD_ERRORS = %w[error will_retry].freeze
         # list of supported mailbox types (to list packages)
         SENT_MAILBOX_TYPES = %w[outbox outbox_history].freeze
         API_LIST_MAILBOX_TYPES = (%w[inbox inbox_history inbox_all inbox_all_history pending pending_history all] + SENT_MAILBOX_TYPES).freeze
@@ -264,6 +271,67 @@ module Aspera
             else Aspera.error_unexpected_value(auth, type: ParameterError) { 'auth' }
             end
           )
+        end
+
+        # Recipient on behalf of whom a received package is read: the server refuses (403) another user, unless the current user is admin.
+        # In this order: the group given by `group_name`, the current user, a group of the current user, else the first recipient (admin).
+        # @param package_id [String]      Package identifier
+        # @param group_name [String, nil] Name of a shared inbox or workgroup preferred by the user
+        # @return [Hash{String => String}] Query parameter: `recipient_user_id` or `recipient_workgroup_id`, empty if not needed (public link)
+        def recipient_query(package_id, group_name: nil)
+          # With a public link, the recipient context is already encoded in the auth token: no extra query params needed
+          return {} if @pub_link_context
+          recipients = package_recipients(read("packages/#{package_id}"))
+          recipient = recipients.length > 1 ? own_recipient(recipients, group_name) : recipients.first
+          return {} if recipient.nil?
+          {(group_recipient?(recipient) ? 'recipient_workgroup_id' : 'recipient_user_id') => recipient['id']}
+        end
+
+        # @param package [Hash]    Package, as given by the API
+        # @param by_all  [Boolean] `false`: by anyone, `true`: by each recipient, and for a group, by at least one of its members
+        # @return [Boolean] `true` if all the files of the package were downloaded
+        def package_downloaded?(package, by_all: false)
+          users = Array(package['downloaders']).map { |user| user['id'] }
+          return false if users.empty?
+          return true unless by_all
+          package_recipients(package).all? do |recipient|
+            group_recipient?(recipient) ? group_user_ids(recipient).intersect?(users) : users.include?(recipient['id'])
+          end
+        end
+
+        private
+
+        # @return [Array<Hash>] Recipients of the package, also the private ones (given only if visible to the current user)
+        def package_recipients(package)
+          %w[recipients private_recipients].flat_map { |key| Array(package[key]) }
+        end
+
+        def group_recipient?(recipient) = GROUP_RECIPIENT_TYPES.include?(recipient['recipient_type'])
+
+        # Path of the resource of a group
+        def group_entity(recipient) = recipient['recipient_type'].eql?('workgroup') ? 'workgroups' : 'shared_inboxes'
+
+        # @return [Hash] One of the recipients, see `recipient_query`
+        def own_recipient(recipients, group_name)
+          groups, users = recipients.partition { |recipient| group_recipient?(recipient) }
+          by_name = groups.find { |group| group['name'].eql?(group_name) } unless group_name.nil?
+          return by_name if by_name
+          user_id = read('account')['id']
+          users.find { |user| user['id'].eql?(user_id) } ||
+            groups.find { |group| own_group_ids(group_entity(group)).include?(group['id']) } ||
+            recipients.first
+        end
+
+        # @param entity [String] `workgroups` or `shared_inboxes`
+        # @return [Array<String>] Identifiers of the groups of the current user
+        def own_group_ids(entity)
+          (@own_group_ids ||= {})[entity] ||= list_entities_limit_offset_total_count(entity: entity).first.map { |group| group['id'] }
+        end
+
+        # @return [Array<String>] Identifiers of the users who are members of a group
+        def group_user_ids(recipient)
+          (@group_user_ids ||= {})[recipient['id']] ||=
+            list_entities_limit_offset_total_count(entity: "#{group_entity(recipient)}/#{recipient['id']}/members").first.map { |member| member['user_id'] }
         end
       end
     end

@@ -130,12 +130,12 @@ RSpec.describe('Aspera::Plugins::Node::Agent#wait_for_transfers_completion') do
 
     it 'ends with the error if the node does not answer for too long' do
       expect(result_for(nil, step: 100).exception).to(be_a(Errno::ECONNREFUSED))
-      expect(clock.first).to(eq(described_class_limit(:MAX_UNAVAILABLE_SEC)))
+      expect(clock.first).to(eq(Aspera::Rest::PollReader::MAX_UNAVAILABLE_SEC))
     end
 
     it 'ends sooner if the node refuses the request' do
       expect(result_for('401', step: 10).exception).to(be_a(Aspera::Rest::CallError))
-      expect(clock.first).to(eq(described_class_limit(:MAX_REFUSED_SEC)))
+      expect(clock.first).to(eq(Aspera::Rest::PollReader::MAX_REFUSED_SEC))
     end
 
     it 'does not take too many requests, or an error of the server, as a refusal' do
@@ -143,7 +143,5 @@ RSpec.describe('Aspera::Plugins::Node::Agent#wait_for_transfers_completion') do
         expect(result_for(code, step: 50, failures: 5)).to(be_a(Aspera::Transfer::Result::Success))
       end
     end
-
-    def described_class_limit(name) = Aspera::Plugins::Node::Agent.const_get(name)
   end
 end

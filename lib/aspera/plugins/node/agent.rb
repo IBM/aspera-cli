@@ -9,6 +9,7 @@ require_relative 'api'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../oauth/client/factory'
+require_relative '../../rest/poll_reader'
 
 module Aspera
   module Plugins
@@ -16,11 +17,6 @@ module Aspera
       # this singleton class is used by the CLI to provide a common interface to start a transfer
       # before using it, the use must set the `node_api` member.
       class Agent < Aspera::Agent::Base
-        # Time during which the status of the transfer may be unavailable, in seconds: the transfer goes on on the node, e.g. while the network is down
-        MAX_UNAVAILABLE_SEC = 600
-        # Same, when the node refuses the request (HTTP 4xx, but not 408 and 429, e.g. token expired, or transfer unknown): it is not expected to accept it later
-        MAX_REFUSED_SEC = 30
-
         class << self
           # Re-query a previously started transfer via the Node REST API.
           # agent_params must contain 'url', 'username', 'password' (and optionally 'root_id').
@@ -117,7 +113,7 @@ module Aspera
         end
 
         def wait_for_transfers_completion
-          @unavailable_since = nil
+          @status_reader = Rest::PollReader.new("transfer #{@transfer_id}")
           poll_until_done { current_status }
         end
 
@@ -126,17 +122,10 @@ module Aspera
         # @return [Aspera::Agent::Status] Status read from the node, or `waiting` if it is not available for a short time
         # @raise [StandardError] The status is not available for too long
         def current_status
-          # status is empty sometimes with status 200...
-          data = node_api_.read("ops/transfers/#{@transfer_id}") || {'status' => 'unknown'}
-          @unavailable_since = nil
-          self.class.normalize_status(data)
-        rescue StandardError => e
-          now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-          @unavailable_since ||= now
-          refused = e.is_a?(Rest::CallError) && e.response&.code.to_s.match?(/\A4(?!08|29)/)
-          raise if now - @unavailable_since >= (refused ? MAX_REFUSED_SEC : MAX_UNAVAILABLE_SEC)
-          Log.log.warn { "Status of transfer #{@transfer_id} not available: #{e.message}" }
-          Aspera::Agent::Status.new(:waiting, message: 'waiting(api error)')
+          @status_reader.read do
+            # status is empty sometimes with status 200...
+            self.class.normalize_status(node_api_.read("ops/transfers/#{@transfer_id}") || {'status' => 'unknown'})
+          end || Aspera::Agent::Status.new(:waiting, message: 'waiting(api error)')
         end
 
         # Keywords are checked here: missing or unknown ones raise `ArgumentError`

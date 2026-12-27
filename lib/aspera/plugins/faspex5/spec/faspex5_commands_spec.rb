@@ -145,6 +145,14 @@ module Aspera
             expect(calls).to(eq([[:list, {entity: 'packages/p1/file_statuses', items_key: 'files'}]]))
           end
 
+          it 'deletes one package, or a list of packages in one call with option bulk' do
+            bodies = []
+            allow(api).to(receive(:call)) { |**kwargs| bodies.push(kwargs.slice(:operation, :subpath, :body)) }
+            execute('packages', 'delete', 'p1')
+            execute('packages', 'delete', '@list:,p1,p2', '--bulk=yes')
+            expect(bodies).to(eq([%w[p1], %w[p1 p2]].map { |ids| {operation: 'DELETE', subpath: 'packages', body: {ids: ids}} }))
+          end
+
           it 'waits for the status of a package and shows progress' do
             statuses = [
               {'upload_status' => 'submitted'},
@@ -159,12 +167,129 @@ module Aspera
             expect(progress_bar).to(have_received(:event).with(:transfer, session_id: 'p1', info: 5))
             expect(progress_bar).to(have_received(:event).with(:end, info: true))
           end
+
+          it 'gives the status at once without a list of status' do
+            responses[[:read, 'packages/p1/upload_details']] = {'upload_status' => 'timed_out'}
+            expect(execute('packages', 'status', 'p1').data).to(eq({'upload_status' => 'timed_out', 'id' => 'p1'}))
+          end
+
+          it 'ends with an error when the upload ends with a status that is not in the list' do
+            %w[failed stopped timed_out validation_failed].each do |status|
+              responses[[:read, 'packages/p1/upload_details']] = {'upload_status' => status}
+              expect { execute('packages', 'status', 'p1', '@list:,completed') }.to(raise_error(Aspera::Transfer::Error, "Package p1: #{status}"))
+            end
+            expect(progress_bar).to(have_received(:event).with(:end, info: false).exactly(4).times)
+          end
+
+          describe 'upload in error' do
+            let(:clock) { [0] }
+
+            before do
+              allow(::Process).to(receive(:clock_gettime).and_call_original)
+              allow(::Process).to(receive(:clock_gettime).with(::Process::CLOCK_MONOTONIC)) { clock[0] += 50 }
+            end
+
+            it 'goes on if the server tries again' do
+              statuses = %w[transferring error error transferring completed]
+              responses[[:read, 'packages/p1/upload_details']] = -> { {'upload_status' => statuses.shift} }
+              expect(execute('packages', 'status', 'p1', '@list:,completed').data['upload_status']).to(eq('completed'))
+            end
+
+            it 'is a failure if it lasts' do
+              responses[[:read, 'packages/p1/upload_details']] = {'upload_status' => 'error'}
+              expect { execute('packages', 'status', 'p1', '@list:,completed') }.to(raise_error(Aspera::Transfer::Error, 'Package p1: error'))
+              expect(calls.length).to(eq(5))
+            end
+          end
+
+          it 'goes on when the server is not available for a short time, but not if the first request fails' do
+            allow(Log.log).to(receive(:warn))
+            answers = [{'upload_status' => 'transferring'}, Errno::ECONNREFUSED, {'upload_status' => 'completed'}]
+            responses[[:read, 'packages/p1/upload_details']] = -> { answers.shift.then { |answer| answer.is_a?(Hash) ? answer : raise(answer) } }
+            expect(execute('packages', 'status', 'p1', '@list:,completed').data['upload_status']).to(eq('completed'))
+            answers = [Errno::ECONNREFUSED]
+            expect { execute('packages', 'status', 'p1', '@list:,completed') }.to(raise_error(Errno::ECONNREFUSED))
+          end
+        end
+
+        describe 'packages wait' do
+          let(:packages) { [] }
+
+          before { responses[[:read, 'packages/p1']] = -> { packages.length > 1 ? packages.shift : packages.first } }
+
+          it 'waits until the package is available to recipients, by default' do
+            packages.push({'status' => 'transferring'}, {'status' => 'uploaded_for_processing', 'upload_status' => 'completed'}, {'status' => 'completed', 'upload_status' => 'completed'})
+            expect(execute('packages', 'wait', 'p1').data['status']).to(eq('completed'))
+            expect(calls.length).to(eq(3))
+          end
+
+          it 'waits for the end of the upload' do
+            responses[[:read, 'packages/p1/upload_details']] = {'upload_status' => 'completed'}
+            expect(execute('packages', 'wait', 'p1', 'uploaded').data).to(eq({'upload_status' => 'completed', 'id' => 'p1'}))
+          end
+
+          it 'waits for a download' do
+            allow(api).to(receive(:package_downloaded?).and_return(false, true))
+            packages.push({'status' => 'completed'})
+            execute('packages', 'wait', 'p1', 'downloaded')
+            expect(api).to(have_received(:package_downloaded?).with({'status' => 'completed'}).twice)
+            allow(api).to(receive(:package_downloaded?).and_return(true))
+            execute('packages', 'wait', 'p1', 'downloaded_by_all')
+            expect(api).to(have_received(:package_downloaded?).with({'status' => 'completed'}, by_all: true))
+          end
+
+          it 'ends with an error when the event will not happen' do
+            allow(api).to(receive(:package_downloaded?).and_return(false))
+            [%w[file_processing_failed completed], %w[deleted completed], %w[paused stopped]].each do |status, upload_status|
+              packages.replace([{'status' => status, 'upload_status' => upload_status}])
+              expect { execute('packages', 'wait', 'p1') }.to(raise_error(Aspera::Transfer::Error, /Package p1/))
+              expect { execute('packages', 'wait', 'p1', 'downloaded') }.to(raise_error(Aspera::Transfer::Error, /Package p1/))
+            end
+          end
+        end
+
+        describe 'packages send with files of a shared folder' do
+          let(:user_transfer_spec) { {} }
+          let(:package) { {'title' => 'hello', 'recipients' => [{'name' => 'user'}]} }
+
+          before do
+            transfer = double('transfer', source_list: ['/file'], assert_no_dry_run: nil, user_transfer_spec: user_transfer_spec)
+            allow_any_instance_of(described_class).to(receive(:transfer).and_return(transfer))
+            responses[[:create, 'packages']] = {'id' => 'p1'}
+            responses[[:create, 'packages/p1/remote_transfer']] = {'status' => 'submitted'}
+            responses[[:read, 'packages/p1/upload_details']] = {'upload_status' => 'completed'}
+          end
+
+          def send_package(package) = execute('packages', 'send', "@json:#{JSON.generate(package)}", '--shared-folder=%name:folder')
+
+          it 'waits for the end of the transfer' do
+            expect(send_package(package).data).to(eq({'upload_status' => 'completed', 'id' => 'p1'}))
+            expect(calls.assoc(:create)).to(eq([:create, 'packages', package]))
+            expect(calls).to(include([:create, 'packages/p1/remote_transfer', {shared_folder_id: 'id_of_folder', paths: ['/file']}]))
+          end
+
+          it 'gives the password of encryption at rest' do
+            user_transfer_spec['content_protection_password'] = 'the pass phrase'
+            send_package(package)
+            expect(calls.assoc(:create)).to(eq([:create, 'packages', package.merge('ear_enabled' => true)]))
+            expect(calls.map(&:last)).to(include(hash_including(content_protection_passphrase: 'the pass phrase')))
+          end
+
+          it 'does not create a package whose files would not be encrypted' do
+            expect { send_package(package.merge('ear_enabled' => true)) }.to(raise_error(BadArgument, /requires transfer spec parameter content_protection_password/))
+            user_transfer_spec['content_protection'] = 'encrypt'
+            expect { send_package(package) }.to(raise_error(BadArgument, /requires transfer spec parameter content_protection_password/))
+            user_transfer_spec['content_protection_password'] = 'the pass phrase'
+            expect { send_package(package.merge('ear_enabled' => false)) }.to(raise_error(BadArgument, /ear_enabled must be true/))
+            expect(calls.assoc(:create)).to(be_nil)
+          end
         end
 
         describe 'packages receive' do
           it 'receives the next packages after a failure, and gives the error at the end' do
             started = []
             allow(api).to(receive(:list_entities_limit_offset_total_count).and_return([[{'id' => 'p1'}, {'id' => 'p2'}], 2]))
+            allow(api).to(receive(:recipient_query).and_return({}))
             allow(api).to(receive(:call)) { |**kwargs| {'id' => kwargs[:subpath][%r{packages/([^/]+)/}, 1]} }
             transfer = double('transfer', ts_source_paths: [])
             allow(transfer).to(receive(:start)) do |transfer_spec, **|

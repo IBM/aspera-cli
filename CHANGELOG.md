@@ -61,6 +61,7 @@ Highlights:
   * New commands on the objects of a bucket: `bucket list`, `ls` (alias `browse`), `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete`, with the names and arguments of the commands of a node. New option `recursive`, for `delete` and `rename` of a prefix that is not empty. See the manual, section "Operations, objects" of `cos`.
 * `faspex5`:
   * New commands `admin events purge policies list|show|modify` (retention policies of application events) and `admin events purge once` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
+  * New command `packages wait <ID> [uploaded|completed|downloaded|downloaded_by_all]`: waits until the package is uploaded, available to its recipients (default), or downloaded by anyone or by each recipient. See the manual, section "Faspex 5: Wait for an event of a package".
 * `node`, `aoc`:
   * Option `dynamic_key` (SSH key of the client, instead of the key shared by all Aspera clients) applies to all transfers with a token: also Gen4 (`access_keys do`, `aoc`) and `sync`. New value `auto`: a key is generated for each execution.
 * `preview`:
@@ -180,6 +181,14 @@ Highlights:
 * `faspex5`:
   * `invitations list`, `admin nodes shared_folders list` and `user list`, and `list` of `members` and `saml_groups` of `admin shared_inboxes` and `admin workgroups`: all items are listed, with the total, and `max` and `pmax` of option `query` apply. Only the first page of the server was listed.
   * Browse with `recursive` and `paging` set to `false`: each folder is listed from its first item (the first items of the second folder and next ones were missing).
+  * `packages receive` and `packages browse`: a package with several recipients was refused (`403 Forbidden`) to a user who is not the first recipient, unless admin.
+  * `packages send` with option `shared_folder`:
+    * The password of encryption at rest (`--ts.content_protection_password`) was ignored: the files were stored in clear, also in a package declared as encrypted (`ear_enabled`). It is now sent to Faspex, and encryption without password is refused before the package is created.
+    * The command waited forever when the transfer was stopped or timed out. A transfer that fails is now an error (exit code 5): only the status was displayed.
+    * An unknown shared folder, or a missing list of files, is refused before the package is created: an empty package was left on the server.
+  * `packages delete` with a list of package IDs, as documented, was refused (`must be String`): use option `bulk`, e.g. `packages delete @lines:@stdin: --bulk=yes`.
+  * `packages status` with a list of status: ends with an error if the upload ends with another status (it waited forever).
+  * A short interruption of the server no longer stops a command that waits for a package or a job.
 * `faspex5`, `aoc`:
   * `gateway`: errors have the format of Faspex 4, so that Faspex 4 clients display them.
 * `httpgw` (agent):

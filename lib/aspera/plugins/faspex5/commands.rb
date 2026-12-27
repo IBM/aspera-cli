@@ -20,6 +20,7 @@ require_relative '../../mime'
 require_relative '../../environment'
 require_relative '../../assert'
 require_relative '../../rainbow'
+require_relative '../../rest/poll_reader'
 require_relative '../xfer/transfer_agent'
 require_relative '../faspex4/gateway_options'
 require 'securerandom'
@@ -141,27 +142,80 @@ module Aspera
           end
         end
 
-        # wait for package status to be in provided list
-        def wait_package_status(id, status_list: Api::PACKAGE_TERMINATED)
+        # Wait for the end of the upload of a package, with progress
+        # @param id          [String]             Package identifier
+        # @param status_list [Array<String>, nil] Values of `upload_status` to wait for, `nil`: do not wait
+        # @param started     [Boolean]            `true`: the upload was started by this command (see `Rest::PollReader`)
+        # @return [Hash] Details of the upload
+        # @raise [Transfer::Error] The upload ended with another status
+        def wait_package_status(id, status_list: %w[completed], started: false)
+          path = "packages/#{id}/upload_details"
+          return api_v5.read(path).merge('id' => id) if status_list.nil?
           total_sent = false
-          loop do
-            status = api_v5.read("packages/#{id}/upload_details")
-            status['id'] = id
-            # user asked to not follow
-            return status if status_list.nil?
-            if status['upload_status'].eql?('submitted')
-              progress_bar&.event(:sessions_init, session_id: nil, info: status['upload_status'])
+          result = poll_package(id, path, started: started, failed: Api::UPLOAD_TERMINATED) do |details|
+            status = details['upload_status']
+            if status.eql?('submitted')
+              progress_bar&.event(:sessions_init, session_id: nil, info: status)
             elsif !total_sent
               progress_bar&.event(:session_start, session_id: id)
-              progress_bar&.event(:session_size, session_id: id, info: status['bytes_total'].to_i)
+              progress_bar&.event(:session_size, session_id: id, info: details['bytes_total'].to_i)
               total_sent = true
             else
-              progress_bar&.event(:transfer, session_id: id, info: status['bytes_written'].to_i)
+              progress_bar&.event(:transfer, session_id: id, info: details['bytes_written'].to_i)
             end
-            if status_list.include?(status['upload_status'])
-              progress_bar&.event(:session_end, session_id: id)
-              progress_bar&.event(:end, info: !status['upload_status'].eql?('failed'))
-              return status
+            status_list.include?(status)
+          end
+          result.merge('id' => id)
+        ensure
+          unless status_list.nil?
+            progress_bar&.event(:session_end, session_id: id)
+            progress_bar&.event(:end, info: result ? result['upload_status'].eql?('completed') : false)
+          end
+        end
+
+        # Wait for an event of the life of a package
+        # @param id    [String] Package identifier
+        # @param event [Symbol] One of `PACKAGE_EVENTS`
+        # @return [Hash] Package, or details of the upload for `:uploaded`
+        # @raise [Transfer::Error] The event will not happen
+        def wait_package_event(id, event)
+          return wait_package_status(id) if event.eql?(:uploaded)
+          poll_package(id, "packages/#{id}", started: false, failed: Api::PACKAGE_FAILED) do |package|
+            Rest::Parameters.instance.spinner_cb.call(package['status'])
+            case event
+            when :completed         then package['status'].eql?('completed')
+            when :downloaded        then api_v5.package_downloaded?(package)
+            when :downloaded_by_all then api_v5.package_downloaded?(package, by_all: true)
+            else Aspera.error_unexpected_value(event) { 'event' }
+            end
+          end
+        ensure
+          Rest::Parameters.instance.spinner_cb.call(action: :success)
+        end
+
+        # Read the status of a package until the block is satisfied
+        # @param id      [String]        Package identifier
+        # @param path    [String]        Path of the API that gives the status
+        # @param started [Boolean]       See `Rest::PollReader`
+        # @param failed  [Array<String>] Status after which it is useless to wait
+        # @yieldparam  data [Hash] Answer of the API
+        # @yieldreturn [Boolean] `true`: end of the wait
+        # @return [Hash] Last answer of the API
+        # @raise [Transfer::Error] The status is one of `failed`
+        def poll_package(id, path, started:, failed:)
+          reader = Rest::PollReader.new("package #{id}", started: started, max_refused_sec: 0)
+          error_since = nil
+          loop do
+            data = reader.read { api_v5.read(path) }
+            unless data.nil?
+              return data if yield(data)
+              # `status` hides some ends of the upload, e.g. `paused` for `stopped`
+              failure = data.values_at('status', 'upload_status').find { |status| failed.include?(status) }
+              # The server may try again: a session in error is a failure only if it lasts
+              now = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+              error_since = Api::TRANSIENT_UPLOAD_ERRORS.include?(data['upload_status']) ? error_since || now : nil
+              retrying = error_since && now - error_since < MAX_UPLOAD_ERROR_SEC
+              raise Aspera::Transfer::Error, "Package #{id}: #{failure}" if failure && !retrying
             end
             sleep(1.0)
           end
@@ -170,11 +224,12 @@ module Aspera
         # @param job_id [String] job identifier
         # @return [Hash] result of API call for job status
         def wait_for_job(job_id)
+          reader = Rest::PollReader.new("job #{job_id}", max_refused_sec: 0)
           result = nil
           loop do
-            result = api_v5.read("jobs/#{job_id}", {type: :formatted})
-            break unless Api::JOB_RUNNING.include?(result['status'])
-            Rest::Parameters.instance.spinner_cb.call(result['status'])
+            result = reader.read { api_v5.read("jobs/#{job_id}", {type: :formatted}) }
+            break unless result.nil? || Api::JOB_RUNNING.include?(result['status'])
+            Rest::Parameters.instance.spinner_cb.call(result&.[]('status'))
             sleep(0.5)
           end
           Rest::Parameters.instance.spinner_cb.call(action: :success)
@@ -209,19 +264,10 @@ module Aspera
           return list.select(&filter), max_items, total
         end
 
-        # Build query to get package recipients based on package info in case of shared inbox or workgroup recipient
-        # @param package_id [String] the package id to get info from
+        # @param package_id [String] Package identifier
+        # @return [Hash] Query parameters: recipient on behalf of whom a received package is read
         def recipient_query(package_id)
-          # With a public link, the recipient context is already encoded in the auth token: no extra query params needed
-          return {} if api_v5.pub_link_context
-          package_info = api_v5.read("packages/#{package_id}")
-          base_query = {}
-          first_recipient = package_info['recipients']&.first
-          if first_recipient
-            base_query['recipient_workgroup_id'] = first_recipient['id'] if WORKGROUP_TYPES.include?(first_recipient['recipient_type'])
-            base_query['recipient_user_id'] = first_recipient['id'] if first_recipient['recipient_type'].eql?('user')
-          end
-          base_query
+          api_v5.recipient_query(package_id, group_name: options.get_option(:box))
         end
 
         # @return [String] user part of the persistency id of received packages:
@@ -327,37 +373,44 @@ module Aspera
             transfer.user_transfer_spec.delete('content_protection')
             parameters['ear_enabled'] = true
           end
+          return package_send_shared(parameters, options.get_option(:shared_folder)) unless options.get_option(:shared_folder).nil?
           package = api_v5.create('packages', parameters)
-          shared_folder = options.get_option(:shared_folder)
-          if shared_folder.nil?
-            # send from local files
-            transfer_spec = api_v5.create(
-              "packages/#{package['id']}/transfer_spec/upload",
-              {paths: transfer.source_list},
-              query: {transfer_type: Api::TRANSFER_CONNECT}
-            )
-            # well, we asked a TS for connect, but we actually want a generic one
-            transfer_spec.delete('authentication')
-            return Xfer::TransferAgent.result_object_transfer(package, transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_SEND))
-          else
-            # send from remote shared folder
-            if (m = Cli::Parser.percent_selector(shared_folder))
-              shared_folder = api_v5.lookup_entity_by_field(
-                entity: 'shared_folders',
-                field: m[:field],
-                value: m[:value]
-              )['id']
-            end
-            transfer_request = {shared_folder_id: shared_folder, paths: transfer.source_list}
-            # start remote transfer and get first status
-            result = api_v5.create("packages/#{package['id']}/remote_transfer", transfer_request)
-            result['id'] = package['id']
-            unless result['status'].eql?('completed')
-              formatter.display_status("Package #{package['id']}")
-              result = wait_package_status(package['id'])
-            end
-            return Cli::Result::SingleObject.new(result)
+          # send from local files
+          transfer_spec = api_v5.create(
+            "packages/#{package['id']}/transfer_spec/upload",
+            {paths: transfer.source_list},
+            query: {transfer_type: Api::TRANSFER_CONNECT}
+          )
+          # well, we asked a TS for connect, but we actually want a generic one
+          transfer_spec.delete('authentication')
+          return Xfer::TransferAgent.result_object_transfer(package, transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_SEND))
+        end
+
+        # Send a package with files of a shared folder: the transfer is executed by the server.
+        # Everything is checked before the package is created.
+        # @param parameters    [Hash]   Package creation parameters
+        # @param shared_folder [String] Identifier or percent selector of the shared folder
+        def package_send_shared(parameters, shared_folder)
+          if (m = Cli::Parser.percent_selector(shared_folder))
+            shared_folder = api_v5.lookup_entity_by_field(entity: 'shared_folders', field: m[:field], value: m[:value])['id']
           end
+          transfer_request = {shared_folder_id: shared_folder, paths: transfer.source_list}
+          passphrase = transfer.user_transfer_spec['content_protection_password']
+          parameters['ear_enabled'] = true if passphrase && !parameters.key?('ear_enabled')
+          # Faspex accepts both cases: the files would be stored in clear, also in a package declared as encrypted
+          Aspera.assert(parameters['ear_enabled'].eql?(true) == !passphrase.nil?, type: Cli::BadArgument) do
+            passphrase ? 'ear_enabled must be true when a content protection password is given' : 'encryption at rest of files of a shared folder requires transfer spec parameter content_protection_password'
+          end
+          transfer_request[:content_protection_passphrase] = passphrase if passphrase
+          package = api_v5.create('packages', parameters)
+          # start remote transfer and get first status
+          result = api_v5.create("packages/#{package['id']}/remote_transfer", transfer_request)
+          result['id'] = package['id']
+          unless result['status'].eql?('completed')
+            formatter.display_status("Package #{package['id']}")
+            result = wait_package_status(package['id'], started: true)
+          end
+          return Cli::Result::SingleObject.new(result)
         end
 
         # Browse a folder
@@ -503,7 +556,11 @@ module Aspera
         command :bearer_token,   description: 'Show OAuth bearer token', action: ->(**) { Cli::Result::Text.new(api_v5.oauth.authorization) }
         # Package id argument; with a public link to a package, setup_package_id provides it instead
         PACKAGE_ID_ARG = [{name: :package_id, type: :identifier}].freeze
-        private_constant :PACKAGE_ID_ARG
+        # Events of command `packages wait`: end of the upload, package available to its recipients, downloaded by anyone, or by each recipient
+        PACKAGE_EVENTS = %i[uploaded completed downloaded downloaded_by_all].freeze
+        # Time during which the upload of a package may be in error, in seconds: longer than the usual retry of a transfer by a server
+        MAX_UPLOAD_ERROR_SEC = 180
+        private_constant :PACKAGE_ID_ARG, :PACKAGE_EVENTS, :MAX_UPLOAD_ERROR_SEC
         command :packages, description: 'Manage packages'
         commands_under :packages do
           command :list,   description: 'List packages',
@@ -519,7 +576,11 @@ module Aspera
           command :status, description: 'Wait for package status', setup: :setup_package_id,
             arguments: PACKAGE_ID_ARG + [{name: :status_list, type: Array, mandatory: false, default: nil}],
             action: ->(status_list:, package_id:, **) { Cli::Result::SingleObject.new(wait_package_status(package_id, status_list: status_list)) }
-          command :delete, description: 'Delete packages', setup: :setup_package_id, arguments: PACKAGE_ID_ARG
+          command :wait, description: 'Wait for an event of a package: upload, availability to recipients, or download', read_only: true, setup: :setup_package_id,
+            arguments: PACKAGE_ID_ARG + [{name: :event, allowed: PACKAGE_EVENTS, mandatory: false, default: :completed}],
+            action: ->(event:, package_id:, **) { Cli::Result::SingleObject.new(wait_package_event(package_id, event)) }
+          command :delete, description: 'Delete packages', setup: :setup_package_id,
+            arguments: [{name: :package_id, type: :identifier, bulk: true}]
           command :receive, description: 'Receive a package', setup: :setup_package_id, transfer_paths: :receive, arguments: PACKAGE_ID_ARG,
             action: ->(package_id:, **) { package_receive(package_id) }
           command(:file_processing, description: 'Show file processing status', setup: :setup_package_id, arguments: PACKAGE_ID_ARG, action: lambda do |package_id:, **|

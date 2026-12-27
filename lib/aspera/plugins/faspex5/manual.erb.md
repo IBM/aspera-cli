@@ -500,6 +500,40 @@ Other payload parameters are possible for `invite_external_collaborator` in this
 > [!TIP]
 > The shared folder can be identified by its numerical `id` or by name using the [percent selector](#percent-selector): `%<%=ph :field%>:<%=ph :value%>`. For example: `--shared-folder=3` or `--shared-folder=%name:partages`.
 
+The transfer is executed by the server: `<%=tool%>` waits for its end, and ends with an error if the transfer fails.
+
+The files are encrypted at rest when a password is given: Faspex encrypts the files with it, and parameter `ear_enabled` of the package is set.
+
+```shell
+<%=cmd%> faspex5 packages send @json:'{"title":"hello","recipients":[{"name":"<%=ph :recipient%>"}]}' --shared-folder=%name:partages /folder/file --ts.content_protection_password=<%=ph :password%>
+```
+
+> [!IMPORTANT]
+> With `ear_enabled` and no password, Faspex would store the files of the shared folder in clear: `<%=tool%>` refuses to send such a package.
+
+### Faspex 5: Wait for an event of a package
+
+Command `faspex5 packages wait <%=ph :package_id%> [<%=ph :event%>]` ends when the event happens:
+
+| Event               | Description                                                                                              |
+|---------------------|----------------------------------------------------------------------------------------------------------|
+| `uploaded`          | The files are uploaded.                                                                                  |
+| `completed`         | Default. The package is processed by the server and available to its recipients.                         |
+| `downloaded`        | Someone downloaded the whole package.                                                                    |
+| `downloaded_by_all` | Each recipient downloaded the whole package. For a shared inbox or a workgroup: at least one member did. |
+
+It ends with an error if the event cannot happen any more, e.g. the upload failed or the package is deleted.
+A short interruption of the server does not stop the command.
+
+```shell
+<%=cmd%> faspex5 packages wait <%=ph :package_id%> downloaded_by_all
+```
+
+> [!NOTE]
+> `downloaded_by_all` reads the members of the shared inboxes and workgroups that are recipients: the user needs the right to list them.
+
+To get only the current status of the upload, without waiting, use: `faspex5 packages status <%=ph :package_id%>`.
+
 ### Faspex 5: Receive all packages (cargo)
 
 To receive all packages, only once, through persistency of already received packages:
@@ -556,7 +590,7 @@ To start package purge, that is, permanently remove packages marked for deletion
 To delete all packages, one can use the following command:
 
 ```shell
-<%=cmd%> faspex5 packages list --box=ALL --format=yaml --fields=id | <%=cmd%> faspex5 packages delete @yaml:@stdin:
+<%=cmd%> faspex5 packages list --box=ALL --out.fields=id --format=csv | <%=cmd%> faspex5 packages delete @lines:@stdin: --bulk=yes
 ```
 
 > [!NOTE]
