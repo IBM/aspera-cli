@@ -8,7 +8,9 @@ require_relative '../bundle_registry'
 require_relative '../log'
 require_relative 'error'
 require_relative 'mailer'
+require_relative 'plugin_environment'
 require_relative 'secret_finder'
+require_relative 'update_checker'
 
 module Aspera
   module Cli
@@ -67,6 +69,12 @@ module Aspera
       rescue BundleRegistry::Unavailable => e
         raise Cli::Error, e.message
       end
+
+      # @return [PluginEnvironment] Plugin folders and markets, by option `plugin`
+      def plugin_environment = @plugin_environment ||= PluginEnvironment.new(self)
+
+      # @return [UpdateChecker] Checks of new versions, by option `version_check_days`
+      def update_checker = @update_checker ||= UpdateChecker.new(self)
 
       # Names of the options of the services that can be created (see `service`): a service declares its options when it is created (e.g. `transfer`).
       # Loads the code of the services.

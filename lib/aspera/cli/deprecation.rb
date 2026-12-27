@@ -44,5 +44,7 @@ module Aspera
         end
       end
     end
+    # Last released version in which the commands of `config` moved or replaced since (e.g. `config transferd`, `config ascp install`, `config preset update`) were not deprecated
+    Deprecation::CONFIG_COMMANDS_LAST = '4.28.0'
   end
 end

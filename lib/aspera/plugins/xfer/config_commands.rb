@@ -35,7 +35,7 @@ module Aspera
                 command :show,    description: 'Show ascp binary path', action: ->(**) { Cli::Result::Text.new(Ascp::Installation.instance.path(:ascp)) }
                 # Runs the local `ascp`
                 command :info,    description: 'Show ascp and transfer spec information', security: :medium
-                command :install, description: "Install the transfer SDK (#{Cli::Deprecation.new(last: Cli::Plugins::Config::DEPRECATED_LAST, message: 'use transferd install')})", security: :low,
+                command :install, description: "Install the transfer SDK (#{Cli::Deprecation.new(last: Cli::Deprecation::CONFIG_COMMANDS_LAST, message: 'use transferd install')})", security: :low,
                   arguments: [{name: :version, mandatory: false, default: nil}],
                   action: ->(version: nil, **) { transferd_plugin(command: 'config ascp install', replacement: 'transferd install').action_install(version: version) }
                 command(
@@ -80,7 +80,7 @@ module Aspera
                 command :delete,  description: 'Remove the entry of a job, whatever its status (the transfer is not cancelled)',
                   arguments: [{name: :job_id, complete: :transfer_job}]
               end
-              command :transfer, description: "Manage asynchronous transfers (#{Cli::Deprecation.new(last: Cli::Plugins::Config::DEPRECATED_LAST, message: 'use agents jobs')})",
+              command :transfer, description: "Manage asynchronous transfers (#{Cli::Deprecation.new(last: Cli::Deprecation::CONFIG_COMMANDS_LAST, message: 'use agents jobs')})",
                 setup: :deprecated_transfer_setup, mount: {plugin: self, at: %i[agents jobs], instance: :itself}
 
               # sync sub-commands
@@ -104,7 +104,7 @@ module Aspera
 
         # Setup of the deprecated `config transfer` (alias of `config agents jobs`, same plugin)
         def deprecated_transfer_setup(**)
-          Log.log.warn { "Command config transfer is #{Cli::Deprecation.new(last: Cli::Plugins::Config::DEPRECATED_LAST, message: 'use config agents jobs')}" }
+          Log.log.warn { "Command config transfer is #{Cli::Deprecation.new(last: Cli::Deprecation::CONFIG_COMMANDS_LAST, message: 'use config agents jobs')}" }
           {}
         end
 
@@ -113,7 +113,7 @@ module Aspera
         # @param replacement [String] Command to use instead
         # @return [Cli::Plugins::Base] Plugin instance
         def transferd_plugin(command:, replacement:)
-          Log.log.warn { "Command #{command} is #{Cli::Deprecation.new(last: Cli::Plugins::Config::DEPRECATED_LAST, message: "use #{replacement}")}" }
+          Log.log.warn { "Command #{command} is #{Cli::Deprecation.new(last: Cli::Deprecation::CONFIG_COMMANDS_LAST, message: "use #{replacement}")}" }
           Cli::Plugins::Factory.instance.plugin_class(:transferd).new(context: context)
         end
       end

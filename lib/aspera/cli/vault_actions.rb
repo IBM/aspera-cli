@@ -3,13 +3,77 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+require_relative 'error'
 require_relative 'result'
 require_relative '../assert'
+require_relative '../hash_ext'
+require_relative '../schema/registry'
 
 module Aspera
   module Cli
-    # Mixin for Config plugin: `config vault` actions, on the default store of `context.vault` (`VaultManager`)
+    # Mixin for Config plugin: commands `config vault`, on the default store of `context.vault` (`VaultManager`)
     module VaultActions
+      class << self
+        def included(base) = base.extend(ClassMethods)
+      end
+
+      # Class-level DSL methods added to the plugin class that includes this module.
+      module ClassMethods
+        # Declare `config vault` and its sub-commands
+        def vault_commands
+          command :vault, description: 'Manage secrets in the vault'
+          commands_under :vault do
+            command :info,     description: 'Show vault information',
+              action: ->(**) { Result::SingleObject.new(vault_required.info) }
+            command :stores,   description: 'List stores of option vault, with their type and whether it is the default one, without parameters',
+              action: ->(**) { Result::ObjectList.new(context.vault.stores) }
+            command :ids,      description: 'List secret labels in the vault',
+              action: ->(**) { Result::ObjectList.new(vault_required.ids) }
+            command :list,     description: 'List all secrets with full details',
+              action: ->(**) { Result::ObjectList.new(vault_required.all) }
+            command :overview, description: 'List labels of all secrets with their field names, without values',
+              action: ->(**) { Result::ObjectList.new(vault_required.ids.map { |i| {'label' => i[:label], 'fields' => context.vault.fields(i[:label])} }) }
+            command(
+              :field,    description: 'List field names of a secret by label, without values',
+              arguments: [{name: :label}],
+              action: ->(label:, **) { Result::ValueList.new(context.vault.fields(label), name: 'field') }
+            )
+            command(
+              :show,     description: 'Show a secret by label (or id)',
+              arguments: [{name: :label}, {name: :id, mandatory: false, default: nil}],
+              action: lambda do |label:, id: nil, **|
+                v = vault_required
+                kwargs = id && v.method(:get).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
+                Result::SingleObject.new(v.get(label: label, **kwargs))
+              end
+            )
+            command(
+              :create,   description: 'Add a new secret to the vault', security: :low,
+              arguments: [{name: :secret, type: Hash, schema: Schema::Registry::VAULT_SECRET}],
+              action: lambda do |secret:, **|
+                vault_required.set(secret.symbolize_keys)
+                Result::Status.new('Secret added')
+              end
+            )
+            command :delete, description: 'Delete a secret by label (or id)', security: :low,
+              arguments: [{name: :label}, {name: :id, mandatory: false, default: nil}]
+            command(
+              :password, description: 'Set a new password for the vault', security: :low,
+              arguments: [{name: :new_password}],
+              action: lambda do |new_password:, **|
+                Aspera.assert(vault_required.respond_to?(:change_password), 'Vault does not support password change', type: Cli::BadArgument)
+                vault_required.change_password(new_password)
+                Result::Status.new('Vault password updated')
+              end
+            )
+            command :import, description: 'Import secrets from a JSON array (supports --bulk)', security: :low,
+              arguments: [{name: :secrets, type: Array, schema: {type: 'array', items: {'$ref' => Schema::Registry::VAULT_SECRET}}}]
+            command :check, description: 'Check that a reference to a store of option vault can be read, without its value',
+              arguments: [{name: :reference, evaluate: :none}]
+          end
+        end
+      end
+
       # Import secrets from a JSON array; skips entries missing :label
       def action_vault_import(secrets:, **)
         bulk_result(secrets, command: :import, id_result: 'label') do |entry|

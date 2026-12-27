@@ -95,6 +95,9 @@ DOC_FILES = [
 # Source file that contain constants used to generate doc (version, urls)
 CONST_SOURCES = %w[info version].map { |i| Paths::LIB / "aspera/cli/#{i}.rb" }
 
+# Schemas of options, transfer spec... of the gem and of the bundles: their tables are in the manual
+SCHEMA_SOURCES = %w[aspera/**/*.schema.yaml aspera/plugins/*/schemas/*.yaml].flat_map { |glob| Paths::LIB.glob(glob) }.freeze
+
 namespace :doc do
   rule '.pdf' => '.md' do |t|
     pdf_rule(t.name, t.source)
@@ -131,7 +134,7 @@ namespace :doc do
     ASPERA_CONF_XSD.write(Aspera::Conf::Generator.new(%x{asuserdata -+}).generate)
   end
 
-  file Paths::MD_MANUAL => DOC_FILES + Paths::TOP.glob(Paths::BUNDLE_MANUAL_GLOB) + [Paths::BUILD_TOOLS, Paths::DOC_HELPER, Paths::DOC_MARKUP, Paths::MARKDOWN_FORMATTER, Paths::TSPEC_YAML_SCHEMA, Paths::ASYNC_YAML_SCHEMA, Paths::ASYNC_TABLES_YAML_SCHEMA, Paths::GEMSPEC] + CONST_SOURCES do
+  file Paths::MD_MANUAL => DOC_FILES + Paths::TOP.glob(Paths::BUNDLE_MANUAL_GLOB) + [Paths::BUILD_TOOLS, Paths::DOC_HELPER, Paths::DOC_MARKUP, Paths::MARKDOWN_FORMATTER, Paths::ASYNC_TABLES_YAML_SCHEMA, Paths::GEMSPEC] + SCHEMA_SOURCES + CONST_SOURCES do
     Aspera::Environment.force_terminal_c
     DocHelper.new([Paths::MD_MANUAL] + DOC_FILES).generate
   end

@@ -210,7 +210,7 @@ module Aspera
 
       before do
         allow(Date).to(receive(:today)) { today }
-        allow_any_instance_of(Cli::Plugins::Config).to(receive(:check_gem_version).and_return({need_update: false}))
+        allow_any_instance_of(Cli::UpdateChecker).to(receive(:gem_version).and_return({need_update: false}))
         write_bundle(plugins, 'spec_bundle_checked', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0'})
         Market::Receipt.write(File.join(plugins, 'spec_bundle_checked'), {'market' => 'public', 'version' => '1.0.0'})
       end

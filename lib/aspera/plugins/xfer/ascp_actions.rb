@@ -9,6 +9,7 @@ require_relative '../../schema/reader'
 require_relative '../../schema/documentation'
 require_relative '../../ascp/session_errors'
 require_relative '../../ascp/installation'
+require_relative '../../cli/bootstrapper'
 require_relative '../../cli/option/type'
 require_relative '../../cli/special_values'
 require_relative 'transfer_agent'
@@ -73,11 +74,11 @@ module Aspera
           return unless sdk_folder.nil? || product_selected
           @sdk_default_location = true
           Log.log.debug('SDK folder is not set, checking default')
-          sdk_dir = self.class.default_app_main_folder(app_name: TRANSFERD_APP_NAME)
+          sdk_dir = Cli::Bootstrapper.default_app_main_folder(app_name: TRANSFERD_APP_NAME)
           Log.log.debug { "Checking: #{sdk_dir}" }
           if !Dir.exist?(sdk_dir)
             Log.log.debug { "No such folder: #{sdk_dir}" }
-            former_sdk_folder = File.join(self.class.default_app_main_folder(app_name: Cli::Info::CMD_NAME), TRANSFERD_APP_NAME)
+            former_sdk_folder = File.join(Cli::Bootstrapper.default_app_main_folder(app_name: Cli::Info::CMD_NAME), TRANSFERD_APP_NAME)
             Log.log.debug { "Checking: #{former_sdk_folder}" }
             sdk_dir = former_sdk_folder if Dir.exist?(former_sdk_folder)
           end

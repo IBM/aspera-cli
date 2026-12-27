@@ -29,7 +29,7 @@ module Aspera
     # Responsibilities:
     #   - resolve context.main_folder (option :home)
     #   - populate context.persistency, context.presets, context.vault, context.http_config, context.progress_bar
-    #   - register the plugin lookup folder of the gem (other folders: option `plugin.folder`, see `Plugins::Config#add_plugin_lookup_folders`)
+    #   - register the plugin lookup folder of the gem (other folders: option `plugin.folder`, see `PluginEnvironment#add_lookup_folders`)
     #   - register @preset / @vault extended-value handlers
     #   - configure global singletons: Rest::Parameters, OAuth::Factory, SSL, Rest::ErrorAnalyzer
     #     (those of transfers are configured by the service `transfer`)
@@ -61,6 +61,21 @@ module Aspera
         # @param main_folder [String] Main folder (option `home`)
         # @return [PersistencyFolder] Persistency of the main folder (e.g. sessions of plugins, cached tokens)
         def persistency(main_folder) = PersistencyFolder.new(File.join(main_folder, PERSISTENCY_FOLDER))
+
+        # @return [String] ~/.aspera
+        def module_family_folder
+          user_home_folder = Dir.home
+          Aspera.assert(Dir.exist?(user_home_folder), type: Cli::Error) { "Home folder does not exist: #{user_home_folder}. Check your user environment." }
+          File.join(user_home_folder, ASPERA_HOME_FOLDER_NAME)
+        end
+
+        # @param app_name [String] Name of the application
+        # @return [String] ~/.aspera/<app_name>
+        def default_app_main_folder(app_name:)
+          Aspera.assert_type(app_name, String)
+          Aspera.assert(!app_name.empty?, 'app_name must not be empty')
+          File.join(module_family_folder, app_name)
+        end
       end
 
       # @param context [Context] the shared context to populate
@@ -103,7 +118,7 @@ module Aspera
         @context.options.declare(
           :home, description: 'Home folder for tool',
           on_set: @context.method(:main_folder=), complete: :folder, security: :low,
-          default: default_app_main_folder(app_name: Info::CMD_NAME)
+          default: self.class.default_app_main_folder(app_name: Info::CMD_NAME)
         )
         # Set by code before parsing: a value on the command line has the same priority, and is refused if the security level does not allow option `home`
         @context.options.set_option(:home, @main_folder, source: :code, final: true) unless @main_folder.nil?
@@ -180,20 +195,6 @@ module Aspera
         Rest::Parameters.instance.spinner_cb    = ->(title = nil, action: :spin) { @context.formatter.long_operation(title, action: action) }
         OAuth::Web.additional_info = "#{Info::CMD_NAME} v#{Cli::VERSION}"
         Rest::ErrorAnalyzer.instance.log_file = File.join(@context.main_folder, REST_EXCEPTIONS_LOG_FILENAME)
-      end
-
-      # @return [String] ~/.aspera
-      def module_family_folder
-        user_home_folder = Dir.home
-        Aspera.assert(Dir.exist?(user_home_folder), type: Cli::Error) { "Home folder does not exist: #{user_home_folder}. Check your user environment." }
-        File.join(user_home_folder, ASPERA_HOME_FOLDER_NAME)
-      end
-
-      # @return [String] ~/.aspera/<app_name>
-      def default_app_main_folder(app_name:)
-        Aspera.assert_type(app_name, String)
-        Aspera.assert(!app_name.empty?, 'app_name must not be empty')
-        File.join(module_family_folder, app_name)
       end
     end
   end

@@ -65,7 +65,7 @@ module Aspera
       # @return [Result, nil] the result of the command, or nil if nothing to execute (or already displayed by the block)
       def run_with_result
         init_agents_and_options
-        @context.config.add_plugin_lookup_folders
+        @context.plugin_environment.add_lookup_folders
         Plugins::Factory.instance.add_plugins_from_lookup_folders
         # Config is created before the plugin folders are added: modules mounted on config by their bundles, with their options
         Plugins::Config.include_mounts(Plugins::Factory.instance.registry)
@@ -76,8 +76,8 @@ module Aspera
         return result_usage if @option_help && @context.options.command_or_arg_empty?
         # Shell completion is executed on each `Tab`: no network access
         unless @context.options.next_arguments?(COMPLETION_COMMAND)
-          @context.config.periodic_check_newer_gem_version
-          @context.config.periodic_check_plugin_updates
+          @context.update_checker.check_gem
+          @context.plugin_environment.check_updates
         end
         # A plugin that cannot be loaded is not in the list of commands: give the reason, not an unknown command
         Plugins::Factory.instance.unavailable_plugins.each do |name, reason|
@@ -624,13 +624,13 @@ module Aspera
       end
 
       # A first word that is not a plugin (nor the start of one), but a plugin of a declared market: fail with the command to install it.
-      # Without network: only what is known locally (see `MarketActions#market_suggestion`).
+      # Without network: only what is known locally (see `PluginEnvironment#market_suggestion`).
       # @raise [Cli::BadArgument] With the command that installs the plugin
       def suggest_market_plugin
         word = @context.options.next_argument
         return if word.nil?
         return if (Plugins::Factory.instance.plugin_list + [COMMAND_HELP]).any? { |name| name.to_s.start_with?(word) }
-        suggestion = @context.config.market_suggestion(word)
+        suggestion = @context.plugin_environment.market_suggestion(word)
         raise Cli::BadArgument, suggestion unless suggestion.nil?
       end
 

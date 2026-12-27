@@ -147,7 +147,7 @@ The Faspex 4 plugin was removed (end of support).
 
 **Utility Plugins** (registered commands but not product-specific):
 
-- [`config.rb`](../lib/aspera/cli/plugins/config.rb) - Configuration management (includes `VaultActions`, `MarketActions`, `GemChecker`, `PresetActions`, `CompletionActions` mixins; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions`, `ConfigCommands`)
+- [`config.rb`](../lib/aspera/cli/plugins/config.rb) - Configuration management (mixins, each with its commands and their declaration: `PresetActions`, `VaultActions`, `PluginActions` with `MarketActions`, `CatalogActions`, `CompletionActions`; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions`, `ConfigCommands`)
 - [`preview/commands.rb`](../lib/aspera/plugins/preview/commands.rb) - File preview generation
 - [`mcp.rb`](../lib/aspera/cli/plugins/mcp.rb) - Model Context Protocol server (exposes `ascli` to AI assistants)
 
@@ -804,7 +804,7 @@ Each plugin declares its command tree at class level (see [Command DSL](#command
 
 Large classes are decomposed into focused mixins included by the host class:
 
-- `Config` plugin includes `VaultActions`, `MarketActions`, `GemChecker`, `PresetActions`, `CompletionActions`; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions` on it
+- `Config` plugin includes `PresetActions`, `VaultActions`, `PluginActions` (which includes `MarketActions`), `CatalogActions`, `CompletionActions`; the commands of a module are declared by a class method of its `ClassMethods` (e.g. `vault_commands`), called in the body of `Config` where they appear in the help; bundle `xfer` mounts `SyncActions`, `AscpLogsActions`, `AscpActions`, `TransferActions` on it
 - Each mixin owns a single responsibility and depends on `options`, `context`, and other accessors provided by the host
 - A mixin that declares commands adds class-level DSL methods with `extend` in its `included` hook (e.g. `SyncActions::ClassMethods#sync_admin_commands`), called inside `commands_under` like the other DSL methods
 
@@ -1208,6 +1208,7 @@ A market is a list of bundles outside the gem (GitHub repository, folder, or arc
 A bundle of a market is not loaded from the market: it is installed in a plugin folder, then found and loaded as any bundle of that folder.
 
 - Module `Market` is a library (data only, no code of a market is loaded): `Source` (reads the index and the bundles of a market, by kind of URL), `Folder` (generation and validation of the index), `Installer` (copy of a bundle and its dependencies in a plugin folder, with a receipt), `Lock` (versions installed), `Pack` (archive for a host without access to the markets).
+- `PluginEnvironment` (`Context#plugin_environment`): plugin folders and markets of option `plugin`, periodic check of updates, suggestion of a plugin of a market. Used by `Runner` and by the commands. `UpdateChecker` (`Context#update_checker`): period of the checks, version of the gem.
 - `MarketActions`, mixin of `Config`: commands `config plugins market`, `config plugins family`, and `install`, `update`, `uninstall`, `outdated`, `verify`, `export`, `import` of `config plugins`. Those that write or install code require security level `low`.
 
 ### Bundles

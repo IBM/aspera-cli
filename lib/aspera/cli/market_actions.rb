@@ -23,8 +23,6 @@ module Aspera
     # Mixin for Config plugin: `config plugins market` and `config plugins family` actions, on the markets of option `plugin` (key `market`).
     # Data only: no code of a market is loaded.
     module MarketActions
-      # Key of option `plugin` with the declared markets
-      MARKET_KEY = 'market'
       # Files of a bundle that document it, by preference
       DOCUMENTATION_FILES = %w[SKILL.md README.md].freeze
 
@@ -50,7 +48,7 @@ module Aspera
 
       # Declared markets: URL, number of plugins (the index is read), status (`ok`, or why the index cannot be read)
       def action_plugins_market_list(**)
-        rows = declared_markets.map do |name, declaration|
+        rows = plugin_environment.declared_markets.map do |name, declaration|
           row = {market: name, url: declaration['url'], ref: declaration['ref'], path: declaration['path'], trusted: declaration.fetch('trusted', false), plugins: nil, status: 'ok'}
           begin
             with_source(declaration) do |source|
@@ -80,7 +78,7 @@ module Aspera
       # and its documentation: `SKILL.md` of the bundle, else `README.md`
       def action_plugins_market_show(plugin:, **)
         market, name = market_of_plugin(plugin)
-        with_source(declared_markets[market]) do |source|
+        with_source(plugin_environment.declared_markets[market]) do |source|
           entry = source.index.fetch('plugins', []).find { |item| item['name'].eql?(name) }
           raise BadIdentifier.new("plugin of market #{market}", name) if entry.nil?
           manifest_file = "#{name}/#{BundleRegistry::MANIFEST}"
@@ -139,7 +137,7 @@ module Aspera
         raise BadArgument, "engine:#{engine}: not a version" unless Gem::Version.correct?(engine)
         raise BadArgument, 'Nothing to pack: give plugins, families with family:<FAMILY>, or lock files with lock:<FILE>' if plugins.empty? && families.empty? && locks.empty?
         with_markets do |sources, declarations|
-          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: nil, registry: nil, reserved: reserved_plugins, engine: engine)
+          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: nil, registry: nil, reserved: plugin_environment.reserved_plugins, engine: engine)
           plugins.concat(locks.flat_map { |lock| pin_lock(installer, lock, declarations) })
           steps = []
           (plugins.map { |plugin| installer.plan(plugin) } + families.map { |family| installer.family_plan(family) }).flatten.each do |step|
@@ -154,8 +152,8 @@ module Aspera
       def action_plugins_outdated(**)
         superseded = superseded_plugins(offline: false)
         with_markets(required: false) do |sources, declarations|
-          rows = installed_from_markets.map do |plugin|
-            row = installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin)
+          rows = plugin_environment.installed_from_markets.map do |plugin|
+            row = plugin_environment.installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin)
             superseded.key?(plugin.name) ? row.merge(status: "#{row[:status]}; #{superseded[plugin.name]}") : row
           end
           Result::ObjectList.new(rows, fields: %w[plugin market installed available status])
@@ -164,14 +162,14 @@ module Aspera
 
       # Install the newest compatible version of the plugins installed from markets, or of one (option `dry_run`: only the plan)
       def action_plugins_update(plugin: nil, **)
-        plugins = installed_from_markets
+        plugins = plugin_environment.installed_from_markets
         unless plugin.nil?
           plugins = plugins.select { |item| item.name.to_s.eql?(plugin) }
           raise BadIdentifier.new('plugin installed from a market', plugin) if plugins.empty?
         end
         with_markets do |sources, declarations|
           steps = plugins.flat_map do |installed|
-            installer = installer_in(File.dirname(installed.path), sources, declarations)
+            installer = plugin_environment.installer_in(File.dirname(installed.path), sources, declarations)
             status = installer.outdated(installed)
             Log.log.warn { "Plugin #{installed.name}: #{status[:status]}" } if status[:status].include?('withdrawn') || status[:status].include?('not installable')
             next [] unless status[:update]
@@ -186,7 +184,7 @@ module Aspera
 
       # Files of the plugins installed from markets changed since their installation (SHA-256 of the receipts)
       def action_plugins_verify(**)
-        rows = installed_from_markets.map do |plugin|
+        rows = plugin_environment.installed_from_markets.map do |plugin|
           changes = Market::Installer.changes(plugin)
           {plugin: plugin.name.to_s, market: (Market::Receipt.read(plugin.path) || {})['market'], status: changes.empty? ? 'ok' : changes.join(', ')}
         end
@@ -195,7 +193,7 @@ module Aspera
 
       # Lock file of the plugins installed from markets: their versions, commits and the SHA-256 of their files
       def action_plugins_export(file:, **)
-        plugins = installed_from_markets
+        plugins = plugin_environment.installed_from_markets
         File.write(file, Market::Lock.of(plugins).to_yaml)
         Result::Status.new("Wrote #{file}: #{plugins.length} plugin#{'s' unless plugins.length.eql?(1)}")
       end
@@ -205,7 +203,7 @@ module Aspera
         lock = read_lock(file)
         install_plan(folder) do |installer|
           steps = []
-          pin_lock(installer, lock, declared_markets).each do |plugin|
+          pin_lock(installer, lock, plugin_environment.declared_markets).each do |plugin|
             installer.plan(plugin).each { |step| steps.push(step) unless steps.any? { |other| other.name.eql?(step.name) } }
           end
           steps
@@ -240,35 +238,9 @@ module Aspera
         Result::ObjectList.new(rows, fields: %w[market family title plugins])
       end
 
-      # Check periodically (option `version_check_days`, as for the gem) the plugins installed from markets on the network (GitHub, archive on `https:`):
-      # a warning lists those with a newer compatible version. Plugins of local markets (folder, archive file) are not checked. A failure is a warning.
-      # @return [nil]
-      def periodic_check_plugin_updates
-        plugins = installed_from_markets
-        return if plugins.empty?
-        markets = declared_markets.select { |_, declaration| Market.remote?(declaration) }
-        plugins = plugins.select { |plugin| markets.key?((Market::Receipt.read(plugin.path) || {})['market']) }
-        return if plugins.empty? || !check_due?('plugin_updates_last_check')
-        sources = {}
-        begin
-          sources = markets.transform_values { |declaration| market_source(declaration) }
-          newer = plugins.filter_map do |plugin|
-            status = installer_in(File.dirname(plugin.path), sources, markets).outdated(plugin)
-            "#{plugin.name} #{status[:available]} (installed: #{status[:installed]})" if status[:update]
-          end
-          Log.log.warn { "Newer versions of plugins: #{newer.join(', ')}: execute: #{Info::CMD_NAME} config plugins update" } unless newer.empty?
-        rescue StandardError => e
-          # Before any command (e.g. without network): never its failure
-          Log.log.warn { "Updates of plugins not checked: #{e.class}: #{e.message}" }
-        ensure
-          sources.each_value(&:cleanup)
-        end
-        nil
-      end
-
       # Plugins renamed or moved (field `replaces` of a manifest): a plugin installed from a market whose name a plugin of the markets replaces
       # (`<NAME>` in the same market, or `<MARKET>/<NAME>`), a local or installed plugin whose name a built-in plugin replaces
-      # @param offline [Boolean] `true`: the markets are read without network (see `market_suggestion`)
+      # @param offline [Boolean] `true`: the markets are read without network (see `PluginEnvironment#market_suggestion`)
       # @return [Hash{Symbol => String}] Why each plugin is superseded, with how to remove it, by name
       def superseded_plugins(offline:)
         factory = Plugins::Factory.instance
@@ -285,8 +257,8 @@ module Aspera
           [plugin, receipt['market']] unless receipt.nil?
         end
         return result if installed.empty?
-        indexes = declared_markets.filter_map do |name, declaration|
-          source = market_source(declaration, offline: offline)
+        indexes = plugin_environment.declared_markets.filter_map do |name, declaration|
+          source = plugin_environment.market_source(declaration, offline: offline)
           [name, source.index]
         rescue Aspera::Error => e
           Log.log.debug { "Market #{name} not read: #{e.message}" }
@@ -310,25 +282,10 @@ module Aspera
         result
       end
 
-      # Suggestion for the first word of a command that is not a plugin: a plugin of a declared market, read without network
-      # (local folders and archives, answers of a GitHub API in the cache); a market that cannot be read so is skipped.
-      # @param word [String] First word of the command
-      # @return [String, nil] How to install the plugin, `nil` if no market has it
-      def market_suggestion(word)
-        found = declared_markets.filter_map do |name, declaration|
-          source = market_source(declaration, offline: true)
-          name if source.index.fetch('plugins', []).any? { |plugin| plugin['name'].eql?(word) }
-        rescue Aspera::Error => e
-          Log.log.debug { "Market #{name} not read without network: #{e.message}" }
-          nil
-        ensure
-          source&.cleanup
-        end
-        return if found.empty?
-        "plugin #{word} is not installed, it is in market#{'s' if found.length > 1} #{found.join(', ')}: #{Info::CMD_NAME} config plugins install #{found.length.eql?(1) ? found.first : '<MARKET>'}/#{word}"
-      end
-
       private
+
+      # @return [PluginEnvironment] Plugin folders and markets of option `plugin`
+      def plugin_environment = context.plugin_environment
 
       # Make a plan of installation with the markets of option `plugin`, then install it (unless option `dry_run`)
       # @param folder [String, nil] Plugin folder, `nil`: folder `plugins` of the configuration folder
@@ -336,10 +293,10 @@ module Aspera
       # @yieldreturn [Array<Market::Installer::Step>] Plan
       # @return [Result::ObjectList] Plugins of the plan, with their action
       def install_plan(folder)
-        folder = File.expand_path(folder || home_plugins_folder)
-        Log.log.warn { "Folder #{folder} is not in option plugin.folder: its plugins are not used" } unless plugin_folders.any? { |configured| File.expand_path(configured).eql?(folder) }
+        folder = File.expand_path(folder || plugin_environment.home_folder)
+        Log.log.warn { "Folder #{folder} is not in option plugin.folder: its plugins are not used" } unless plugin_environment.folders.any? { |configured| File.expand_path(configured).eql?(folder) }
         with_markets do |sources, declarations|
-          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: Plugins::Factory.instance.registry, reserved: reserved_plugins)
+          installer = Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: Plugins::Factory.instance.registry, reserved: plugin_environment.reserved_plugins)
           steps = yield(installer)
           steps = installer.install(steps) unless options.get_option(:dry_run)
           # A plugin installed that replaces another one (renamed, moved): how to remove the former
@@ -374,9 +331,9 @@ module Aspera
       # @return [Object] Result of the block
       # @raise [BadArgument] If no market is declared
       def with_markets(required: true)
-        declarations = declared_markets
+        declarations = plugin_environment.declared_markets
         raise BadArgument, 'No market declared: option plugin, key market' if required && declarations.empty?
-        sources = declarations.transform_values { |declaration| market_source(declaration) }
+        sources = declarations.transform_values { |declaration| plugin_environment.market_source(declaration) }
         begin
           yield(sources, declarations)
         rescue ParameterError, Cli::Error
@@ -386,26 +343,6 @@ module Aspera
         ensure
           sources.each_value(&:cleanup)
         end
-      end
-
-      # @param folder       [String] Plugin folder
-      # @param sources      [Hash]   Sources of the markets
-      # @param declarations [Hash]   Declarations of the markets
-      # @return [Market::Installer] Installer in the folder
-      def installer_in(folder, sources, declarations)
-        Market::Installer.new(markets: sources, declarations: declarations, folder: folder, registry: Plugins::Factory.instance.registry, reserved: reserved_plugins)
-      end
-
-      # @return [Array<BundleRegistry::Plugin>] Registered bundles installed from a market (with a receipt), by name
-      def installed_from_markets
-        registry = Plugins::Factory.instance.registry
-        registry.names.map { |name| registry[name] }.select { |plugin| plugin.bundle? && !Market::Receipt.read(plugin.path).nil? }
-      end
-
-      # @return [Array<Symbol>] Names of the plugins of the gem, used or replaced: refused for an installation
-      def reserved_plugins
-        factory = Plugins::Factory.instance
-        (factory.registry.names.map { |name| factory.registry[name] } + factory.registry.replaced).select { |item| factory.builtin?(item) }.map(&:name).uniq
       end
 
       # @param plugin [BundleRegistry::Plugin] Registered plugin
@@ -473,28 +410,12 @@ module Aspera
         end
       end
 
-      # @return [Hash{String => Hash}] Declarations of the markets of option `plugin`, by name
-      def declared_markets
-        markets = (options.get_option(:plugin) || {}).transform_keys(&:to_s)[MARKET_KEY] || {}
-        markets.to_h { |name, declaration| [name.to_s, declaration.transform_keys(&:to_s)] }
-      end
-
-      # @param declaration [Hash]    Declaration of a market
-      # @param offline     [Boolean] `true`: no network, answers of the cache only
-      # @return [Market::Folder, Market::Archive, Market::Github] Source of the market
-      def market_source(declaration, offline: false)
-        source = Market.source(declaration, cache: persistency, offline: offline)
-        # The token of the market goes to the API of GitHub, not to the URL of the repository
-        Security.instance.service_url(source.api_url, from: source.url) if source.is_a?(Market::Github)
-        source
-      end
-
       # @param declaration [Hash] Declaration of a market
       # @yieldparam source [Market::Folder, Market::Archive, Market::Github] Source of the market, cleaned up after the block
       # @return [Object] Result of the block
       # @raise [Cli::Error] If the market cannot be read
       def with_source(declaration)
-        source = market_source(declaration)
+        source = plugin_environment.market_source(declaration)
         yield(source)
       rescue ParameterError, Cli::Error
         raise
@@ -510,7 +431,7 @@ module Aspera
       # @yieldreturn [Array<Hash>] Rows of the market
       # @return [Array<Hash>] Rows of the markets: for all markets, a market that cannot be read is skipped with a warning
       def each_market(market)
-        markets = declared_markets
+        markets = plugin_environment.declared_markets
         unless market.nil?
           unless markets.key?(market)
             # A name has no `/`, `:` nor `.`: else a URL or a path, not declared, so without token
@@ -533,7 +454,7 @@ module Aspera
       # @raise [BadArgument] If the market is not declared, or the plugin is in several markets
       # @raise [BadIdentifier] If no market has the plugin
       def market_of_plugin(text)
-        markets = declared_markets
+        markets = plugin_environment.declared_markets
         market, name = text.split(BundleRegistry::MARKET_SEPARATOR, 2)
         unless name.nil?
           raise BadArgument, "No market #{market}, declared: #{markets.keys.join(', ')}" unless markets.key?(market)

@@ -17,6 +17,27 @@ module Aspera
   module Cli
     # Mixin for Config plugin: shell completion scripts, and the words they propose
     module CompletionActions
+      class << self
+        def included(base) = base.extend(ClassMethods)
+      end
+
+      # Class-level DSL methods added to the plugin class that includes this module.
+      module ClassMethods
+        # Declare the sub-commands of `config completion`
+        def completion_commands
+          commands_under :completion do
+            command :words, description: 'List words that can follow the given words',
+              arguments: [{name: :words, multiple: true, mandatory: false, evaluate: :none}]
+            command :candidates, description: 'Complete the last word, with descriptions and a directive for the shell (used by completion scripts)',
+              arguments: [{name: :words, multiple: true, mandatory: false, evaluate: :none}]
+            COMPLETION_SHELLS.each_key do |shell|
+              command shell, description: "Generate #{shell} completion script, to evaluate in shell",
+                action: ->(**) { completion_script(shell) }
+            end
+          end
+        end
+      end
+
       # Shells with a completion script in COMPLETION_FOLDER: shell => extension of script
       COMPLETION_SHELLS = {bash: 'bash', zsh: 'zsh', fish: 'fish', powershell: 'ps1'}.freeze
       COMPLETION_FOLDER = File.expand_path('completion', __dir__)

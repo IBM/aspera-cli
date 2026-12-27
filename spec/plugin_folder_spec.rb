@@ -9,7 +9,7 @@
 require_relative 'spec_helper'
 require_relative '../lib/aspera/bundle_registry'
 require_relative '../lib/aspera/cli/context'
-require_relative '../lib/aspera/cli/plugins/config'
+require_relative '../lib/aspera/cli/plugin_environment'
 require_relative '../lib/aspera/cli/plugins/factory'
 require_relative '../lib/aspera/cli/special_values'
 require_relative '../lib/aspera/log'
@@ -22,8 +22,8 @@ require 'rbconfig'
 module Aspera
   module Cli
     module Plugins
-      RSpec.describe(Config) do
-        subject(:config) { described_class.allocate }
+      RSpec.describe(PluginEnvironment) do
+        subject(:environment) { described_class.new(instance_double(Context, main_folder: home, options: options)) }
 
         let(:factory) { Factory.send(:new, registry: BundleRegistry.send(:new, builtin: false)) }
         let(:home) { Dir.mktmpdir }
@@ -33,7 +33,6 @@ module Aspera
 
         before do
           allow(Factory).to(receive(:instance).and_return(factory))
-          allow(config).to(receive_messages(context: instance_double(Context, main_folder: home), options: options))
           FileUtils.mkdir_p(home_plugins)
           File.write(File.join(home_plugins, 'mine.rb'), "# plugin mine\n")
           File.write(File.join(other, 'theirs.rb'), "# plugin theirs\n")
@@ -48,7 +47,7 @@ module Aspera
         # @return [Array<Symbol>] Plugins found
         def plugins_with(value)
           allow(options).to(receive(:get_option).with(:plugin).and_return(value.nil? ? nil : {'folder' => value}))
-          config.add_plugin_lookup_folders
+          environment.add_lookup_folders
           factory.add_plugins_from_lookup_folders
           factory.plugin_list
         end

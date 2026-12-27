@@ -3,22 +3,21 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+require_relative '../catalog_actions'
 require_relative '../completion_actions'
 require_relative '../deprecation'
 require_relative '../error'
-require_relative '../gem_checker'
 require_relative '../http'
-require_relative '../market_actions'
 require_relative '../info'
 require_relative '../option/type'
 require_relative '../parser'
-require_relative '../plugin_skeleton'
+require_relative '../plugin_actions'
+require_relative '../plugin_environment'
 require_relative '../preset_actions'
 require_relative '../preset_manager'
 require_relative '../result'
 require_relative '../security'
 require_relative '../special_values'
-require_relative '../terminal_formatter'
 require_relative '../vault_actions'
 require_relative '../version'
 require_relative '../wizard'
@@ -48,9 +47,9 @@ module Aspera
       # Manage the CLI config file
       class Config < Base
         include VaultActions
-        include MarketActions
-        include GemChecker
+        include PluginActions
         include PresetActions
+        include CatalogActions
         include CompletionActions
 
         class << self
@@ -64,20 +63,6 @@ module Aspera
           def gem_src_root
             # Module.nesting[2] is Cli::Plugins
             File.expand_path(Module.nesting[2].to_s.gsub('::', '/').gsub(%r{[^/]+}, '..'), gem_plugins_folder)
-          end
-
-          # @return [String] product family folder (~/.aspera)
-          def module_family_folder
-            user_home_folder = Dir.home
-            Aspera.assert(Dir.exist?(user_home_folder), type: Cli::Error) { "Home folder does not exist: #{user_home_folder}. Check your user environment." }
-            return File.join(user_home_folder, ASPERA_HOME_FOLDER_NAME)
-          end
-
-          # @return [String] Product config folder (~/.aspera/<name>)
-          def default_app_main_folder(app_name:)
-            Aspera.assert_type(app_name, String)
-            Aspera.assert(!app_name.empty?, 'app_name must not be empty')
-            return File.join(module_family_folder, app_name)
           end
 
           # Commands `wizard` (the plugin detected) and `options` (the plugin given) create an instance of any plugin, besides the mounted ones.
@@ -96,8 +81,6 @@ module Aspera
         end
 
         DEFAULT_CHECK_NEW_VERSION_DAYS = 7
-        # Last released version with `config transferd`, `config ascp install` and `config transfer` not deprecated
-        DEPRECATED_LAST = '4.28.0'
         private_constant :DEFAULT_CHECK_NEW_VERSION_DAYS
 
         def initialize(**_)
@@ -110,34 +93,7 @@ module Aspera
           set_sdk_dir if respond_to?(:set_sdk_dir)
         end
 
-        command :preset, description: 'Manage configuration presets'
-        commands_under :preset do
-          command :list,     description: 'List all presets', action: ->(**) { Result::ValueList.new(presets.config_presets.keys, name: 'name') }
-          command :overview, description: 'Show all options from all presets'
-          command :lookup,   description: 'Find preset matching URL and username',
-            arguments: [{name: :criteria, type: Hash, schema: Schema::Registry::PRESET_LOOKUP_CRITERIA}]
-          command :secure,   description: 'Move secrets to vault', security: :low,
-            arguments: [{name: :config_name, mandatory: false, complete: :preset}]
-          command :show,       description: 'Show a preset',
-            arguments: [{name: :name, type: :identifier, complete: :preset}]
-          command :delete,     description: 'Delete a preset', security: :low,
-            arguments: [{name: :name, type: :identifier, complete: :preset}]
-          command :get,        description: 'Show a single parameter of a preset',
-            arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :param_name, complete: :preset_parameter}]
-          command :unset,      description: "Remove a parameter from a preset (#{Deprecation.new(last: DEPRECATED_LAST, message: 'use set <name> <param> @none:')})", security: :low,
-            arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :param_name, complete: :preset_parameter}]
-          command :set, description: 'Merge into presets: <Hash> of presets, <name> <Hash>, or <name> <param> <value> (@none: removes)', security: :low,
-            arguments: [{name: :name, type: [String, Hash], complete: :preset},
-                        {name: :param_name, type: [String, Hash], mandatory: false, omit_absent: true, complete: :preset_parameter},
-                        {name: :param_value, type: nil, mandatory: false, omit_absent: true, evaluate: :smart, value_of: :param_name}]
-          command :initialize, description: "Initialize a preset with a value (#{Deprecation.new(last: DEPRECATED_LAST, message: 'use delete, then set <name> <Hash>')})", security: :low,
-            arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :preset, type: Hash}]
-          command :update,     description: "Update a preset with option values (#{Deprecation.new(last: DEPRECATED_LAST, message: 'use set <name> <Hash>')})", security: :low,
-            arguments: [{name: :name, type: :identifier, complete: :preset}]
-          command :ask,        description: 'Ask for option values interactively', security: :low,
-            arguments: [{name: :name, type: :identifier, complete: :preset},
-                        {name: :option_names, multiple: true, interactive: true}]
-        end
+        preset_commands
         command(
           # Runs a program (the editor) on the host
           :open, description: 'Open the configuration file in the default editor', security: :low,
@@ -243,58 +199,9 @@ module Aspera
             Result::ValueList.new(proxy_list, name: 'proxy')
           end
         )
-        command :check_update, description: 'Check if a newer version of the gem is available', action: ->(**) { Result::SingleObject.new(check_gem_version) }
+        command :check_update, description: 'Check if a newer version of the gem is available', action: ->(**) { Result::SingleObject.new(context.update_checker.gem_version) }
         command :initdemo, description: 'Initialize the demo server preset', security: :low
-        command :vault, description: 'Manage secrets in the vault'
-        commands_under :vault do
-          command :info,     description: 'Show vault information',
-            action: ->(**) { Result::SingleObject.new(vault_required.info) }
-          command :stores,   description: 'List stores of option vault, with their type and whether it is the default one, without parameters',
-            action: ->(**) { Result::ObjectList.new(context.vault.stores) }
-          command :ids,      description: 'List secret labels in the vault',
-            action: ->(**) { Result::ObjectList.new(vault_required.ids) }
-          command :list,     description: 'List all secrets with full details',
-            action: ->(**) { Result::ObjectList.new(vault_required.all) }
-          command :overview, description: 'List labels of all secrets with their field names, without values',
-            action: ->(**) { Result::ObjectList.new(vault_required.ids.map { |i| {'label' => i[:label], 'fields' => context.vault.fields(i[:label])} }) }
-          command(
-            :field,    description: 'List field names of a secret by label, without values',
-            arguments: [{name: :label}],
-            action: ->(label:, **) { Result::ValueList.new(context.vault.fields(label), name: 'field') }
-          )
-          command(
-            :show,     description: 'Show a secret by label (or id)',
-            arguments: [{name: :label}, {name: :id, mandatory: false, default: nil}],
-            action: lambda do |label:, id: nil, **|
-              v = vault_required
-              kwargs = id && v.method(:get).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
-              Result::SingleObject.new(v.get(label: label, **kwargs))
-            end
-          )
-          command(
-            :create,   description: 'Add a new secret to the vault', security: :low,
-            arguments: [{name: :secret, type: Hash, schema: Schema::Registry::VAULT_SECRET}],
-            action: lambda do |secret:, **|
-              vault_required.set(secret.symbolize_keys)
-              Result::Status.new('Secret added')
-            end
-          )
-          command :delete, description: 'Delete a secret by label (or id)', security: :low,
-            arguments: [{name: :label}, {name: :id, mandatory: false, default: nil}]
-          command(
-            :password, description: 'Set a new password for the vault', security: :low,
-            arguments: [{name: :new_password}],
-            action: lambda do |new_password:, **|
-              Aspera.assert(vault_required.respond_to?(:change_password), 'Vault does not support password change', type: Cli::BadArgument)
-              vault_required.change_password(new_password)
-              Result::Status.new('Vault password updated')
-            end
-          )
-          command :import, description: 'Import secrets from a JSON array (supports --bulk)', security: :low,
-            arguments: [{name: :secrets, type: Array, schema: {type: 'array', items: {'$ref' => Schema::Registry::VAULT_SECRET}}}]
-          command :check, description: 'Check that a reference to a store of option vault can be read, without its value',
-            arguments: [{name: :reference, evaluate: :none}]
-        end
+        vault_commands
         command :commands, description: 'List all available commands, of all plugins or only the given one, optionally under a command path',
           arguments: [{name: :plugin_name, mandatory: false, default: nil},
                       {name: :command_path, multiple: true, mandatory: false, default: nil}]
@@ -309,29 +216,17 @@ module Aspera
           command(
             :chain, description: 'Show the full certificate chain as PEM',
             arguments: [{name: :remote_url}],
-            action: lambda do |remote_url:, **|
-              remote_chain = Rest.remote_certificate_chain(remote_url, as_string: false)
-              Aspera.assert(remote_chain&.first, type: Cli::Error) { "No certificate found for #{remote_url}" }
-              Result::Text.new(remote_chain.map(&:to_pem).join("\n"))
-            end
+            action: ->(remote_url:, **) { Result::Text.new(remote_certificate_chain(remote_url).map(&:to_pem).join("\n")) }
           )
           command(
             :only, description: 'Show only the server certificate as PEM',
             arguments: [{name: :remote_url}],
-            action: lambda do |remote_url:, **|
-              remote_chain = Rest.remote_certificate_chain(remote_url, as_string: false)
-              Aspera.assert(remote_chain&.first, type: Cli::Error) { "No certificate found for #{remote_url}" }
-              Result::Text.new(remote_chain.first.to_pem)
-            end
+            action: ->(remote_url:, **) { Result::Text.new(remote_certificate_chain(remote_url).first.to_pem) }
           )
           command(
             :name, description: 'Show the CN of the server certificate',
             arguments: [{name: :remote_url}],
-            action: lambda do |remote_url:, **|
-              remote_chain = Rest.remote_certificate_chain(remote_url, as_string: false)
-              Aspera.assert(remote_chain&.first, type: Cli::Error) { "No certificate found for #{remote_url}" }
-              Result::Text.new(remote_chain.first.subject.to_a.find { |name, _, _| name == 'CN' }[1])
-            end
+            action: ->(remote_url:, **) { Result::Text.new(remote_certificate_chain(remote_url).first.subject.to_a.find { |name, _, _| name == 'CN' }[1]) }
           )
         end
 
@@ -354,63 +249,7 @@ module Aspera
             arguments: [{name: :token_id, type: :identifier}]
         end
 
-        # plugins sub-commands
-        commands_under :plugins do
-          command :list, description: 'List all plugins, with their version, source (builtin, local or market), market and status'
-          command :show, description: 'Show the details of a plugin: source, version, form, capabilities, dependencies, gems, security level',
-            arguments: [{name: :name}]
-          command :create, description: 'Create the skeleton of a new plugin bundle: manifest, commands, spec', security: :low,
-            arguments: [
-              {name: :name},
-              {name: :folder, mandatory: false, complete: :folder, access: :write}
-            ]
-          commands_under :market, description: 'Markets of plugins (option plugin, key market)' do
-            command :list, description: 'List the declared markets: URL, number of plugins, status'
-            command :browse, description: 'List the plugins of a market, or of all declared markets: version, title, families, compatibility, version installed',
-              arguments: [{name: :market, description: 'Name of a declared market, or URL or path of a market (security level low)', mandatory: false, default: nil}]
-            command :show, description: 'Show the manifest of a plugin of a market, its compatibility, the version installed, and its documentation (SKILL.md, else README.md)',
-              arguments: [{name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'}]
-            command :search, description: 'Find the plugins of the declared markets whose name, title, description or keywords contain all the words',
-              arguments: [{name: :words, multiple: true}]
-            command :pack, description: 'Write a pack of plugins for a host without access to the markets: plugins, family:<FAMILY>, and their dependencies; engine:<VERSION>: plugin API of the target', security: :low,
-              arguments: [
-                {name: :file, description: 'Pack to write (.tgz)', complete: :file, access: :write},
-                {name: :items, description: '<PLUGIN>, <MARKET>/<PLUGIN>, family:<FAMILY>, lock:<FILE>, engine:<VERSION>', multiple: true}
-              ]
-            command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
-              arguments: [
-                {name: :folder, complete: :folder, access: :write},
-                {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
-              ]
-          end
-          command :outdated, description: 'Plugins installed from markets: newer version in their market, installed version withdrawn'
-          command :update, description: 'Install the newest compatible version of the plugins installed from markets, or of one (option dry_run: only show them)', security: :low,
-            arguments: [{name: :plugin, mandatory: false, default: nil}]
-          command :verify, description: 'Plugins installed from markets: files changed since their installation (SHA-256 of the receipt)'
-          command :export, description: 'Write a lock file of the plugins installed from markets: version, commit, SHA-256 of their files',
-            arguments: [{name: :file, complete: :file, access: :write}]
-          command :import, description: 'Install the plugins of a lock file, in its versions, their files checked (option dry_run: only show them)', security: :low,
-            arguments: [
-              {name: :file, complete: :file, access: :read},
-              {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
-            ]
-          command :uninstall, description: 'Remove a plugin installed from a market, if no plugin needs it; lists what it leaves (presets, vault entries, cache)', security: :low,
-            arguments: [{name: :plugin}]
-          command :install, description: 'Install a plugin of a market, and its dependencies (option dry_run: only show them)', security: :low,
-            arguments: [
-              {name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'},
-              {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
-            ]
-          commands_under :family, description: 'Families of plugins of the markets' do
-            command :list, description: 'List the families of a market, or of all declared markets, with their plugins',
-              arguments: [{name: :market, mandatory: false, default: nil}]
-            command :install, description: 'Install the plugins of a family and their dependencies: all or nothing (option dry_run: only show them)', security: :low,
-              arguments: [
-                {name: :family, description: '<MARKET>/<FAMILY>, or <FAMILY> if a single market declares it'},
-                {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
-              ]
-          end
-        end
+        plugins_commands
 
         # Commands of the modules that bundles mount on config (manifest `mounts`), here: bundle `xfer` adds `ascp`, `agents`, `transfer`, and `sync` (before `gem`),
         # then bundle `transferd` adds the deprecated `transferd`
@@ -457,43 +296,7 @@ module Aspera
           command :web, description: 'Test web browser interaction', action: ->(**) {}
         end
 
-        # completion sub-commands
-        commands_under :completion do
-          command :words, description: 'List words that can follow the given words',
-            arguments: [{name: :words, multiple: true, mandatory: false, evaluate: :none}]
-          command :candidates, description: 'Complete the last word, with descriptions and a directive for the shell (used by completion scripts)',
-            arguments: [{name: :words, multiple: true, mandatory: false, evaluate: :none}]
-          COMPLETION_SHELLS.each_key do |shell|
-            command shell, description: "Generate #{shell} completion script, to evaluate in shell",
-              action: ->(**) { completion_script(shell) }
-          end
-        end
-
-        attr_reader :gem_url
-
-        # Add the folders of option `plugin.folder` to the plugin lookup: `DEF` is the folder `plugins` of the configuration folder,
-        # and the gem folder of the configuration folder to the gem path (see `GemFolder`), at security level `low` only, as these plugins.
-        # Called once options are final, before plugins are looked up: the last folder has priority.
-        # @return [nil]
-        def add_plugin_lookup_folders
-          home_plugins = home_plugins_folder
-          # Before 4.30, this folder was always used: plugins there would silently stop working
-          unused_home = !plugin_folders.include?(home_plugins) && Dir.glob(["*#{Environment::RB_EXT}", "*/#{BundleRegistry::MANIFEST}"], base: home_plugins).any?
-          Log.log.warn { "Plugins of #{home_plugins} are not used: add #{SpecialValues::DEF} to option plugin.folder" } if unused_home
-          plugin_folders.each { |f| Plugins::Factory.instance.add_lookup_folder(f, security: :low) }
-          # Gems of the plugins: code, as the plugins of these folders
-          GemFolder.add(context.main_folder) if Security.instance.allowed?(:low)
-          nil
-        end
-
-        # @return [String] Folder `plugins` of the configuration folder (`DEF` of option `plugin.folder`)
-        def home_plugins_folder = File.join(context.main_folder, ASPERA_PLUGINS_FOLDERNAME)
-
-        # @return [Array<String>] Folders of option `plugin.folder` (a single folder may be given as a String), `DEF` replaced by `home_plugins_folder`
-        def plugin_folders
-          folders = Array((options.get_option(:plugin) || {}).transform_keys(&:to_s).fetch(PLUGIN_FOLDER_KEY, [SpecialValues::DEF]))
-          folders.map { |folder| folder.eql?(SpecialValues::DEF) ? home_plugins_folder : folder }
-        end
+        completion_commands
 
         # `on_set` callback of the deprecated option `plugin_folder`: its value is the key `folder` of option `plugin`,
         # with less priority than a value of option `plugin` from any source (a configuration with the former option, and the new one on the command line)
@@ -501,7 +304,7 @@ module Aspera
         def plugin_folder_converted(value)
           # Not the initial value of the option (a list option without default is empty, set while it is declared): only a value given by the user
           return if value.nil? || !options.option_declared?(:plugin_folder) || options.option_def(:plugin_folder).source.eql?(:default)
-          options.set_option(:plugin, {PLUGIN_FOLDER_KEY => value}, source: :plugin_preset, warn_deprecation: false, configured: true)
+          options.set_option(:plugin, {PluginEnvironment::FOLDER_KEY => value}, source: :plugin_preset, warn_deprecation: false, configured: true)
         end
 
         # `on_set` callback of option `preset`
@@ -597,71 +400,18 @@ module Aspera
           Result::Status.new("Saved to: #{file_dest}")
         end
 
+        # @param url [String] URL of a server
+        # @return [Array<OpenSSL::X509::Certificate>] Certificates given by the server, its own one first
+        def remote_certificate_chain(url)
+          chain = Rest.remote_certificate_chain(url, as_string: false)
+          Aspera.assert(chain&.first, type: Cli::Error) { "No certificate found for #{url}" }
+          chain
+        end
+
         def action_tokens_show(token_id:, **)
           data = OAuth::Factory.instance.get_token_info(token_id)
           Aspera.assert(!data.nil?, type: Cli::Error) { 'Unknown identifier' }
           Result::SingleObject.new(data)
-        end
-
-        def action_plugins_list(**)
-          factory = Plugins::Factory.instance
-          replaced = factory.replaced_plugins.group_by(&:name)
-          # Plugins renamed or moved: from the markets known without network, and the built-in plugins
-          superseded = superseded_plugins(offline: true)
-          result = factory.listed_plugins.flat_map do |name|
-            plugin = factory.registry[name]
-            status = factory.status(name)
-            # A bundle without commands (e.g. a dependency) has no class to load: no detect, no wizard
-            loaded =
-              if status.eql?('available') && plugin.commands?
-                begin
-                  factory.usable_class(name, options)
-                rescue Cli::Error => e
-                  # Broken code, or option declared by the engine with another definition: the reason replaces the status
-                  status = e.message
-                  nil
-                end
-              end
-            status = "#{status}; #{superseded[name]}" if superseded.key?(name)
-            row = {
-              plugin:  name,
-              version: plugin.version,
-              source:  factory.source_of(plugin),
-              market:  factory.market_of(plugin),
-              status:  status,
-              detect:  loaded.nil? ? nil : TerminalFormatter.tick(loaded.respond_to?(:detect)),
-              wizard:  loaded.nil? ? nil : TerminalFormatter.tick(loaded.method_defined?(:wizard)),
-              path:    plugin.path
-            }
-            # Plugins of the same name in folders with less priority (e.g. built-in): listed, never loaded
-            [row] + replaced.fetch(name, []).map do |other|
-              {
-                plugin: name, version: other.version, source: factory.source_of(other), market: factory.market_of(other), status: "replaced by #{File.dirname(plugin.path)}",
-                detect: nil, wizard: nil, path: other.path
-              }
-            end
-          end
-          Result::ObjectList.new(result, fields: %w[plugin version source market status detect wizard])
-        end
-
-        def action_plugins_show(name:, **)
-          Result::SingleObject.new(Plugins::Factory.instance.describe(name.to_sym))
-        end
-
-        def action_plugins_create(name:, folder: nil, **)
-          plugin_name = name.downcase
-          # The name is inserted in Ruby code and in file names
-          Aspera.assert(plugin_name.match?(/\A[a-z][a-z0-9_]*\z/), type: BadArgument) { "plugin name must be lowercase letters, digits and underscores: #{name}" }
-          bundle_folder = File.join(folder || home_plugins_folder, plugin_name)
-          raise BadArgument, "Already exists: #{bundle_folder}" if File.exist?(bundle_folder)
-          files = PluginSkeleton.files(plugin_name)
-          files.each do |path, content|
-            file = File.join(bundle_folder, path)
-            # Not writable by the group or others, whatever the umask: else the plugin is not used
-            FileUtils.mkdir_p(File.dirname(file), mode: 0o755)
-            File.write(file, content, perm: 0o644)
-          end
-          Result::Status.new("Created #{bundle_folder}: #{files.keys.join(', ')}")
         end
 
         def action_initdemo(**)
@@ -690,105 +440,8 @@ module Aspera
           Result::Status.new('Done')
         end
 
-        def action_commands(plugin_name: nil, command_path: nil, **)
-          plugin_names = Plugins::Factory.instance.plugin_list
-          unless plugin_name.nil?
-            Aspera.assert_values(plugin_name.to_sym, plugin_names, type: Cli::BadArgument)
-            plugin_names = [plugin_name.to_sym]
-          end
-          words = Array(command_path).map(&:to_sym)
-          Aspera.assert(words.empty? || plugin_names.length.eql?(1), type: Cli::BadArgument) { 'command path requires a plugin name' }
-          expand_mounts = options.get_option(:expand_mounts)
-          commands = plugin_names.flat_map do |name|
-            begin
-              reg = Plugins::Factory.instance.plugin_class(name).command_registry
-            rescue Cli::Error => e
-              # Named plugin: the error; else the plugin is left out
-              raise if plugin_name
-              Log.log.warn(e.message)
-              next []
-            end
-            prefix = listed_command_path(name, reg, words)
-            paths = prefix.empty? || reg.children_of(prefix).any? ? reg.leaf_paths(prefix, expand_mounts: expand_mounts) : [prefix]
-            # Commands refused by security level are not proposed
-            paths = paths.select { |path| path.each_index.all? { |i| Security.instance.allowed?(reg[path[0, i + 1]]&.security) } }
-            paths.map do |path|
-              mount = expand_mounts ? nil : reg.mount_at(path)
-              description = reg[path]&.description.to_s
-              if mount
-                target = mount.plugin.plugin_name
-                description = "#{description} (see: #{command_syntax(target, mount.registry, mount.at)})"
-              end
-              {
-                syntax:      command_syntax(name, reg, path) + (mount ? ' <command...>' : ''),
-                description: description
-              }
-            end
-          end
-          Result::ObjectList.new(commands, fields: %w[syntax description])
-        end
-
-        # Command path to list, from words that may include positional arguments, as on a command line.
-        # e.g. `faspex5 packages receive ALL` lists `faspex5 packages receive`.
-        # @param name  [Symbol]          plugin name
-        # @param reg   [Command::Registry] registry of plugin
-        # @param words [Array<Symbol>]   sub-commands (or aliases), possibly mixed with their arguments
-        # @return [Array<Symbol>] command path
-        # @raise [Cli::BadArgument] if a word is neither a sub-command nor an expected argument
-        def listed_command_path(name, reg, words)
-          path, unknown = reg.command_path(words)
-          unless unknown.nil?
-            allowed = reg.children_of(path).keys
-            raise Cli::BadArgument, Parser.multi_choice_assert_msg("no such command: #{[name, *path, unknown].join(' ')}#{Parser.did_you_mean(unknown.to_s, allowed)}", allowed)
-          end
-          path
-        end
-
-        # Build syntax by interleaving each path segment with the arguments declared on that node
-        # @param name [String, Symbol]       plugin name
-        # @param reg  [Command::Registry]      registry of plugin
-        # @param path [Array<Symbol>]        command path
-        # @return [String] e.g. `node access_keys do <access_key_id> ls <path>`
-        def command_syntax(name, reg, path)
-          tokens = [name.to_s]
-          path.each_index do |i|
-            tokens << path[i].to_s
-            reg.arguments_at(path[0, i + 1]).each { |a| tokens << a.syntax }
-          end
-          tokens.join(' ')
-        end
-
-        def action_options(plugin_name:, **)
-          # Instantiate the plugin so that it registers all its options in context.options
-          Plugins::Factory.instance.create(plugin_name.to_sym, context: context)
-          rows = context.options.declared_options.flat_map do |sym, opt|
-            row = {
-              'option'      => "--#{sym.to_s.tr('_', '-')}",
-              'description' => opt.description.to_s
-            }
-            row['allowed']     = opt.allowed_info unless opt.allowed_info.nil?
-            row['deprecated']  = opt.deprecation.after if opt.deprecation
-            row['replacement'] = opt.deprecation.message if opt.deprecation
-            # Keys of a `Hash` option, as in help, not for a deprecated option
-            keys = opt.deprecation ? [] : context.options.help_keys(sym).map { |key| {'option' => key[:name], 'description' => key[:description], 'allowed' => key[:allowed]}.compact }
-            [row, *keys]
-          end
-          Result::ObjectList.new(rows, fields: %w[option description allowed deprecated replacement])
-        end
-
-        # Folder in $HOME for application files (~/.aspera)
-        ASPERA_HOME_FOLDER_NAME = '.aspera'
-        # Default config file name
-        DEFAULT_CONFIG_FILENAME = 'config.yaml'
-        CONF_GLOBAL_SYM = :config
-        # Folder containing custom plugins in user's config folder
-        ASPERA_PLUGINS_FOLDERNAME = 'plugins'
-        # Key of option `plugin` with the plugin folders
-        PLUGIN_FOLDER_KEY = 'folder'
-        PERSISTENCY_FOLDER = 'persist_store'
         # Persistency identifier of the hosts of login pages that the user accepted for `web_login`
         WEB_LOGIN_HOSTS_ID = 'web_login_hosts'
-        REST_EXCEPTIONS_LOG_FILENAME = 'rest_exceptions.log'
         ASPERA = 'aspera'
         SERVER_COMMAND = 'server'
         DEMO_SERVER = 'demo'
@@ -802,25 +455,14 @@ module Aspera
 
           This email was sent to test #{Info::CMD_NAME}.
         END_OF_TEMPLATE
-        # Special extended values
-        EXTEND_PRESET = :preset
-        EXTEND_VAULT = :vault
         COFFEE_IMAGE_URL = 'https://enjoyjava.com/wp-content/uploads/2018/01/How-to-make-strong-coffee.jpg'
-        private_constant :ASPERA_HOME_FOLDER_NAME,
-          :DEFAULT_CONFIG_FILENAME,
-          :CONF_GLOBAL_SYM,
-          :ASPERA_PLUGINS_FOLDERNAME,
-          :PERSISTENCY_FOLDER,
-          :WEB_LOGIN_HOSTS_ID,
-          :REST_EXCEPTIONS_LOG_FILENAME,
+        private_constant :WEB_LOGIN_HOSTS_ID,
           :ASPERA,
           :SERVER_COMMAND,
           :DEMO_SERVER,
           :DEMO_PRESET,
           :DEMO_SERVER_HOST_KEYS,
           :EMAIL_TEST_TEMPLATE,
-          :EXTEND_PRESET,
-          :EXTEND_VAULT,
           :COFFEE_IMAGE_URL
       end
     end

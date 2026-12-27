@@ -18,6 +18,45 @@ module Aspera
   module Cli
     # Mixin for Config plugin: preset CRUD actions
     module PresetActions
+      class << self
+        def included(base) = base.extend(ClassMethods)
+      end
+
+      # Class-level DSL methods added to the plugin class that includes this module.
+      module ClassMethods
+        # Declare `config preset` and its sub-commands
+        def preset_commands
+          command :preset, description: 'Manage configuration presets'
+          commands_under :preset do
+            command :list,     description: 'List all presets', action: ->(**) { Result::ValueList.new(presets.config_presets.keys, name: 'name') }
+            command :overview, description: 'Show all options from all presets'
+            command :lookup,   description: 'Find preset matching URL and username',
+              arguments: [{name: :criteria, type: Hash, schema: Schema::Registry::PRESET_LOOKUP_CRITERIA}]
+            command :secure,   description: 'Move secrets to vault', security: :low,
+              arguments: [{name: :config_name, mandatory: false, complete: :preset}]
+            command :show,       description: 'Show a preset',
+              arguments: [{name: :name, type: :identifier, complete: :preset}]
+            command :delete,     description: 'Delete a preset', security: :low,
+              arguments: [{name: :name, type: :identifier, complete: :preset}]
+            command :get,        description: 'Show a single parameter of a preset',
+              arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :param_name, complete: :preset_parameter}]
+            command :unset,      description: "Remove a parameter from a preset (#{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: 'use set <name> <param> @none:')})", security: :low,
+              arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :param_name, complete: :preset_parameter}]
+            command :set, description: 'Merge into presets: <Hash> of presets, <name> <Hash>, or <name> <param> <value> (@none: removes)', security: :low,
+              arguments: [{name: :name, type: [String, Hash], complete: :preset},
+                          {name: :param_name, type: [String, Hash], mandatory: false, omit_absent: true, complete: :preset_parameter},
+                          {name: :param_value, type: nil, mandatory: false, omit_absent: true, evaluate: :smart, value_of: :param_name}]
+            command :initialize, description: "Initialize a preset with a value (#{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: 'use delete, then set <name> <Hash>')})", security: :low,
+              arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :preset, type: Hash}]
+            command :update,     description: "Update a preset with option values (#{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: 'use set <name> <Hash>')})", security: :low,
+              arguments: [{name: :name, type: :identifier, complete: :preset}]
+            command :ask,        description: 'Ask for option values interactively', security: :low,
+              arguments: [{name: :name, type: :identifier, complete: :preset},
+                          {name: :option_names, multiple: true, interactive: true}]
+          end
+        end
+      end
+
       # Used to identify the global default preset keyword
       GLOBAL_DEFAULT_KEYWORD = 'GLOBAL'
       # Display columns for preset overview
@@ -25,7 +64,6 @@ module Aspera
       # Keys of the criteria for preset lookup
       LOOKUP_KEYS = %w[url username].freeze
       # Last released version without deprecation of preset commands `update`, `initialize` and `unset`
-      PRESET_DEPRECATED_LAST = '4.28.0'
       # Default of an argument not given (`omit_absent`), different from `nil` (`@none:`)
       NOT_GIVEN = Object.new.freeze
 
@@ -169,7 +207,7 @@ module Aspera
       end
 
       def action_preset_unset(name:, param_name:, **)
-        Log.log.warn { "Command preset unset is #{Deprecation.new(last: PRESET_DEPRECATED_LAST, message: "use: #{Info::CMD_NAME} config preset set #{shell_word(name)} #{shell_word(param_name)} @none:")}" }
+        Log.log.warn { "Command preset unset is #{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: "use: #{Info::CMD_NAME} config preset set #{shell_word(name)} #{shell_word(param_name)} @none:")}" }
         name = preset_name(name)
         cp = presets.config_presets
         raise Cli::BadArgument, "no such preset: #{name}" unless cp.key?(name)
@@ -210,7 +248,7 @@ module Aspera
       end
 
       def action_preset_initialize(name:, preset:, **)
-        Log.log.warn { "Command preset initialize is #{Deprecation.new(last: PRESET_DEPRECATED_LAST, message: "use: #{Info::CMD_NAME} config preset delete #{shell_word(name)}, then: #{Info::CMD_NAME} config preset set #{shell_word(name)} <Hash>")}" }
+        Log.log.warn { "Command preset initialize is #{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: "use: #{Info::CMD_NAME} config preset delete #{shell_word(name)}, then: #{Info::CMD_NAME} config preset set #{shell_word(name)} <Hash>")}" }
         name = preset_name(name, create: true)
         cp = presets.config_presets
         Log.log.warn { "configuration already exists: #{name}, overwriting" } if cp.key?(name)
@@ -223,7 +261,7 @@ module Aspera
       # Deprecated: options placed after `update` are merged into the preset.
       def action_preset_update(name:, **)
         values = options.unprocessed_options_with_value(after_command: true)
-        Log.log.warn { "Command preset update is #{Deprecation.new(last: PRESET_DEPRECATED_LAST, message: "use: #{set_command_hint(name, values)}")}" }
+        Log.log.warn { "Command preset update is #{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: "use: #{set_command_hint(name, values)}")}" }
         merge_preset(name, values)
         Result::Status.new("Updated: #{preset_name(name)}")
       end
