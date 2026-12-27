@@ -100,6 +100,7 @@ Highlights:
   * Option `notify_to` (now `notify.to`): the email sent after a transfer shows the transfer spec without its secrets (e.g. `remote_password`, `token`): they were in clear in the message.
   * Shell completion: an option that takes a value is completed with `=` and no space (e.g. `--format=`): it was followed by a space.
   * Web servers started by `ascli` (e.g. `mcp server` over HTTP, the post-processing of `faspex5`, the node emulator) with HTTPS: a request refused with an error (e.g. 404 for an unknown path) could get `Connection reset by peer` instead of the error: the body of the request is now read before the connection is closed.
+  * Keys `max` and `pmax` of option `query`: they work in the same way for all lists read by pages: `0` lists nothing, without request, and a value that is not a number is refused. The spinner shows the number of items read, and the total when the server gives it.
 * Logs: secrets that were in clear at level `debug` or `trace2`, with the content of HTTP responses, are hidden:
   * A secret of a response received in several parts (`trace2`).
   * A token in a URL of a response (body or header `Location`), e.g. a signed download link.
@@ -170,12 +171,16 @@ Highlights:
   * `packages receive` with the metadata file of a package (key `inf` of option `package_folder`): the identifier of a package returned by the server must be a plain file name, else the file could be written outside of the destination folder.
 * `console`:
   * `transfer current list`: a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC (it was midnight in local time).
+* `faspex5`:
+  * `invitations list`, `admin nodes shared_folders list` and `user list`, and `list` of `members` and `saml_groups` of `admin shared_inboxes` and `admin workgroups`: all items are listed, with the total, and `max` and `pmax` of option `query` apply. Only the first page of the server was listed.
+  * Browse with `recursive` and `paging` set to `false`: each folder is listed from its first item (the first items of the second folder and next ones were missing).
 * `faspex5`, `aoc`:
   * `gateway`: errors have the format of Faspex 4, so that Faspex 4 clients display them.
 * `httpgw` (agent):
   * The name of the package used as name of the zip file must be a plain file name.
 * `node`:
   * `access_keys do <ID> permission list`: when a page of the list cannot be read, the command fails with the error (the permissions already read were displayed with a warning and exit code 0).
+  * `browse` (Gen3) with `recursive`: all items of a folder with several pages are listed (the items of the previous folders were counted, and the end of the list was missing).
 * `orchestrator`:
   * An error of the API is reported also with HTTP code 200 (default of Orchestrator), it was shown as a result. The reason why a work order is not started or failed is given (`status_details`, was empty).
 * `preview`:

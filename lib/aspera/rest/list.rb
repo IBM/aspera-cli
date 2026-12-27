@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'parameters'
+require_relative 'paging'
 require_relative '../mime'
 require_relative '../assert'
 require_relative '../log'
@@ -50,80 +51,54 @@ module Aspera
         end
       end
 
-      # Get a (full or partial) list of all entities of a given type.
-      # Using query: `offset` + `limit`
-      # And response `total_count`
-      # @param entity    [String,Symbol] API endpoint of entity to list
-      # @param items_key [String]        Key in the result to get the list of items (Default: same as `entity`)
-      # @param query     [Hash,nil]      Additional query parameters
-      # @return [Array<(Array<Hash>, Integer)>] items, total_count
-      def list_entities_limit_offset_total_count(
-        entity:,
-        operation: 'GET',
-        items_key: nil,
-        query: nil
-      )
-        entity = entity.to_s if entity.is_a?(Symbol)
-        items_key = entity.split('/').last if items_key.nil?
-        query = {} if query.nil?
-        Aspera.assert_type(entity, String)
-        Aspera.assert_type(items_key, String)
-        Aspera.assert_type(query, Hash)
-        Log.log.debug { "list_entities t=#{entity} k=#{items_key}" }
-        Log.dump(:query, query)
-        result = []
-        offset = 0
-        # Special parameters are not sent to the API (the caller's query is not modified)
-        query = query.dup
-        max_items = query.delete(MAX_ITEMS)&.to_i
-        remain_pages = query.delete(MAX_PAGES)&.to_i
-        # Merge default parameters
-        query = {'limit'=> PER_PAGE_DEFAULT}.merge(query)
-        total_count = nil
-        call_args = {
-          operation: operation,
-          subpath:   entity,
-          query:     query,
-          headers:   {'Accept' => Mime::JSON}
-        }
-        loop do
-          query['offset'] = offset
-          page_result = call(**call_args)
-          page_items = page_result[items_key]
-          Aspera.assert_type(page_items, Array)
-          result.concat(page_items)
-          # Reach the limit set by user ?
-          if !max_items.nil? && (result.length >= max_items)
-            result = result.slice(0, max_items)
-            break
-          end
-          total_count ||= page_result['total_count']
-          # An empty page ends the list, even if the total count is not reached (e.g. items deleted meanwhile)
-          break if page_items.empty?
-          # Without total count, a partial page is the last one
-          break if total_count.nil? ? page_items.length < query['limit'].to_i : result.length >= total_count
-          remain_pages -= 1 unless remain_pages.nil?
-          break if !remain_pages.nil? && remain_pages <= 0
-          offset += page_items.length
-          Parameters.instance.spinner_cb.call("#{result.length} / #{total_count || '?'}")
+      # Read the pages of a list, with a spinner.
+      # @param paging    [Paging::Page, Paging::Offset, Paging::Token] Paging protocol of the API
+      # @param query     [Hash, nil]   Query of the first page, not modified. Not sent to the API: `max` (number of items) and `pmax` (number of pages)
+      # @param items_key [String, nil] Key of the items in the data, `nil`: the data is the list of items
+      # @param into      [Array, nil]  Receives the items of each page, also if a next page fails, `nil`: not kept (the block processes them)
+      # @param finish    [Boolean]     `false`: the caller stops the spinner (several lists)
+      # @yieldparam  query [Hash] Query of one page
+      # @yieldreturn [Array(Object, Object)] Data and HTTP response, i.e. `ret: :both` of `Rest::Client#call`
+      # @return [Array(Array, Integer)] Items, and total number of items on the server, `nil` if unknown
+      # @raise [ParameterError] If `max` or `pmax` is not a number
+      def read_pages(paging, query: nil, items_key: nil, into: [], finish: true)
+        query = query.to_h.dup
+        max_items, max_pages = [MAX_ITEMS, MAX_PAGES].map { |key| extract_max(query, key) || Float::INFINITY }
+        spinner = Parameters.instance.spinner_cb
+        count = pages = 0
+        total = nil
+        action = :success
+        until query.nil? || count >= max_items || pages >= max_pages
+          spinner.call([count, total].compact.join(' / '))
+          data, http = yield(query)
+          items = items_key.nil? ? data : data[items_key]
+          Aspera.assert_type(items, Array) { 'list of items' }
+          into&.concat(items)
+          count += items.length
+          pages += 1
+          total ||= paging.total(data, http)
+          query = paging.next_query(query, items: items, count: count, total: total, data: data, http: http)
         end
-        Parameters.instance.spinner_cb.call(action: :success)
-        return result, total_count
+        into&.pop(count - max_items) if count > max_items
+        return into, total
+      rescue StandardError
+        action = :fail
+        raise
+      ensure
+        # Also when the block leaves the method (`return`, `break`)
+        spinner&.call(action: action) if finish || action.eql?(:fail)
       end
 
-      # Lookup an entity id from its name.
-      # Uses query `q` if `query` is `:default` and `field` is `name`.
-      # @param entity    [String] Type of entity to lookup, by default it is the path, and it is also the field name in result
-      # @param value     [String] Value to lookup
-      # @param field     [String] Field to match, by default it is `'name'`
-      # @param items_key [String] Key in the result to get the list of items (override entity)
-      # @param query     [Hash]   Additional query parameters (Default: `:default`)
-      def lookup_entity_by_field(entity:, value:, field: 'name', items_key: nil, query: :default)
-        if query.eql?(:default)
-          Aspera.assert_values(field, ['name']) { 'Default query field' }
-          query = {'q'=> value}
-        end
-        lookup_entity_generic(field: field, value: value, entity: entity) { list_entities_limit_offset_total_count(entity: entity, items_key: items_key, query: query).first }
+      # Remove a maximum from a query: a caller that filters the items applies it after the filter
+      # @param query [Hash]   Modified
+      # @param key   [String] Special query parameter
+      # @return [Integer, nil] Maximum, `nil` if not given
+      # @raise [ParameterError] If it is not a number
+      def extract_max(query, key = MAX_ITEMS)
+        value = query.delete(key)
+        value.nil? ? nil : Integer(value)
+      rescue ArgumentError, TypeError
+        raise ParameterError, "query: #{key} must be an integer: #{value}"
       end
 
       # Lookup entity by field and value.
@@ -144,9 +119,47 @@ module Aspera
         raise EntityNotFound, "#{entity} with #{field}=#{value}: #{found.empty? ? 'not found' : "found #{found.length}"}"
       end
 
-      PER_PAGE_DEFAULT = 1000
-      private_constant :PER_PAGE_DEFAULT
-      module_function :lookup_entity_generic
+      # List and lookup for an API with parameters `offset` and `limit`, and the total number of items in the answer.
+      # A client that includes it declares this protocol: `Cli::Plugins::Base#entity_list` reads all pages.
+      module LimitOffset
+        # Default number of items per page
+        PER_PAGE_DEFAULT = 1000
+        private_constant :PER_PAGE_DEFAULT
+
+        # Get a (full or partial) list of all entities of a given type.
+        # @param entity    [String,Symbol] API endpoint of entity to list
+        # @param items_key [String]        Key in the result to get the list of items (Default: same as `entity`)
+        # @param query     [Hash,nil]      Additional query parameters
+        # @return [Array<(Array<Hash>, Integer)>] items, total_count
+        def list_entities_limit_offset_total_count(
+          entity:,
+          operation: 'GET',
+          items_key: nil,
+          query: nil
+        )
+          entity = entity.to_s
+          List.read_pages(Paging::Offset.new, query: {'limit' => PER_PAGE_DEFAULT, **query.to_h, 'offset' => 0}, items_key: items_key || entity.split('/').last) do |page_query|
+            call(operation: operation, subpath: entity, query: page_query, headers: {'Accept' => Mime::JSON}, ret: :both)
+          end
+        end
+
+        # Lookup an entity id from its name.
+        # Uses query `q` if `query` is `:default` and `field` is `name`.
+        # @param entity    [String] Type of entity to lookup, by default it is the path, and it is also the field name in result
+        # @param value     [String] Value to lookup
+        # @param field     [String] Field to match, by default it is `'name'`
+        # @param items_key [String] Key in the result to get the list of items (override entity)
+        # @param query     [Hash]   Additional query parameters (Default: `:default`)
+        def lookup_entity_by_field(entity:, value:, field: 'name', items_key: nil, query: :default)
+          if query.eql?(:default)
+            Aspera.assert_values(field, ['name']) { 'Default query field' }
+            query = {'q'=> value}
+          end
+          List.lookup_entity_generic(field: field, value: value, entity: entity) { list_entities_limit_offset_total_count(entity: entity, items_key: items_key, query: query).first }
+        end
+      end
+
+      module_function :read_pages, :extract_max, :lookup_entity_generic
     end
   end
 end

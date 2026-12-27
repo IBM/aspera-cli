@@ -55,6 +55,22 @@ module Aspera
           instance.execute_action
         end
 
+        describe 'recipient given by its name or email' do
+          it 'is looked up in contacts' do
+            # `instance_double` refuses a method that the API client does not have
+            allow(api).to(receive(:lookup_with_q).and_return({'name' => 'user@example.com', 'type' => 'user'}))
+            context = Context.new
+            context.man_header = false
+            context.options = Parser.new('test', [])
+            instance = described_class.new(context: context)
+            api_double = api
+            instance.define_singleton_method(:api_v5) { api_double }
+            parameters = {'recipients' => ['user@example.com']}
+            instance.send(:normalize_recipients, parameters, :recipients)
+            expect(parameters).to(eq({'recipients' => [{name: 'user@example.com', recipient_type: 'user'}]}))
+          end
+        end
+
         describe 'shared_folders browse' do
           before do
             responses[[:read, 'shared_folders']] = {
@@ -90,6 +106,25 @@ module Aspera
           it 'lists the next files to process' do
             expect(execute('admin', 'file_processing', 'next').data).to(eq([{'id' => 'f1'}]))
             expect(calls).to(eq([[:list, {entity: 'file_processing', operation: 'POST', items_key: 'files'}]]))
+          end
+
+          it 'lists the resources, with the parameters of their configuration' do
+            result = execute('admin', 'metadata_profiles', 'list', '--query=@json:{"max":1}')
+            expect(result.total).to(eq(1))
+            expect(calls).to(eq([[:list, {entity: 'configuration/metadata_profiles', items_key: 'profiles', query: {'max' => 1}}]]))
+            calls.clear
+            expect(execute('admin', 'shared_inboxes', 'members', 's1', 'list').total).to(eq(1))
+            expect(calls).to(eq([[:list, {entity: 'shared_inboxes/s1/members', items_key: 'members', query: nil}]]))
+            calls.clear
+            result = execute('admin', 'jobs', 'list')
+            expect(result.fields).to(eq(%w[id job_name job_type status]))
+            expect(calls).to(eq([[:list, {entity: 'jobs', items_key: nil, query: nil}]]))
+            expect(execute('admin', 'events', 'purge', 'policies', 'list').data).to(eq([{'id' => 'f1'}]))
+          end
+
+          it 'lists the types of email notifications, without request' do
+            expect(execute('admin', 'email_notifications', 'list').data).to(eq(Aspera::Plugins::Faspex5::Api::EMAIL_NOTIF_LIST))
+            expect(calls).to(be_empty)
           end
 
           it 'modifies a member of a shared inbox' do
@@ -153,7 +188,7 @@ module Aspera
           def pages(*pages)
             allow(api).to(receive(:call)) do |**kwargs|
               # copy: the query is modified between calls
-              browse_calls.push({subpath: kwargs[:subpath], query: kwargs[:query].dup})
+              browse_calls.push({subpath: kwargs[:subpath], query: kwargs[:query].dup, body: kwargs[:body]})
               pages.shift
             end
           end
@@ -168,15 +203,40 @@ module Aspera
             expect(browse_calls.first[:subpath]).to(eq('nodes/n1/browse/page'))
           end
 
+          it 'browses folders recursively, up to the maximum number of items' do
+            pages(
+              [{'items' => [{'path' => '/a', 'type' => 'directory'}, {'path' => '/b', 'type' => 'file'}]}, {}],
+              [{'items' => [{'path' => '/a/c', 'type' => 'file'}, {'path' => '/a/d', 'type' => 'file'}]}, {}]
+            )
+            result = execute('admin', 'nodes', 'browse', 'n1', '/', '--query=@json:{"recursive":true,"max":3}')
+            expect(result.data.map { |item| item['path'] }).to(eq(%w[/a /b /a/c]))
+            expect(browse_calls.map { |call| call[:body]['path'] }).to(eq(%w[/ /a]))
+          end
+
+          it 'reads the page after an empty page with a token' do
+            pages([{'items' => []}, {Aspera::Plugins::Faspex5::Api::HEADER_X_NEXT_ITER_TOKEN => 'next'}], [{'items' => [{'path' => '/b'}]}, {}])
+            expect(execute('admin', 'nodes', 'browse', 'n1', '/', '--query=@json:{"filters":{"basenames":["b"]}}').data).to(eq([{'path' => '/b'}]))
+            expect(browse_calls.last[:body]['filters']).to(eq({'basenames' => ['b']}))
+          end
+
           it 'browses with offset and limit without paging' do
             pages(
-              [{'items' => [{'path' => '/a'}], 'item_count' => 1, 'total_count' => 1}, {}],
-              [{'items' => [], 'item_count' => 0}, {}]
+              [{'items' => [{'path' => '/a'}], 'item_count' => 1, 'total_count' => 2}, {}],
+              [{'items' => [{'path' => '/b'}], 'item_count' => 1, 'total_count' => 2}, {}]
             )
             result = execute('admin', 'nodes', 'browse', 'n1', '/', '--query=@json:{"paging":false}')
-            expect(result.data).to(eq([{'path' => '/a'}]))
-            expect(result.total).to(eq(1))
+            expect(result.data).to(eq([{'path' => '/a'}, {'path' => '/b'}]))
+            expect(result.total).to(eq(2))
             expect(browse_calls.map { |call| call[:query] }).to(eq([{'offset' => 0, 'limit' => 500}, {'offset' => 1, 'limit' => 500}]))
+          end
+
+          it 'starts at the first item of each folder without paging' do
+            pages(
+              [{'items' => [{'path' => '/a', 'type' => 'directory'}], 'total_count' => 1}, {}],
+              [{'items' => [{'path' => '/a/b', 'type' => 'file'}], 'total_count' => 1}, {}]
+            )
+            expect(execute('admin', 'nodes', 'browse', 'n1', '/', '--query=@json:{"paging":false,"recursive":true}').data.length).to(eq(2))
+            expect(browse_calls.map { |call| call[:query]['offset'] }).to(eq([0, 0]))
           end
         end
       end

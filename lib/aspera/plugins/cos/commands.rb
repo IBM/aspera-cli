@@ -74,7 +74,7 @@ module Aspera
         def action_ls(path:, **)
           key = clean_key(path)
           query = (options.get_option(:query) || {}).dup
-          max_items = query.delete(Rest::List::MAX_ITEMS)&.to_i
+          max_items = Rest::List.extract_max(query)
           recursive = query.delete('recursive') || options.get_option(:recursive)
           Aspera.assert(query.empty?, type: Cli::BadArgument) { "unknown query: #{query.keys.join(', ')} (use recursive, max)" }
           if !key.empty? && !key.end_with?('/')

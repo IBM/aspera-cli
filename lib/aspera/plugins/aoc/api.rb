@@ -218,47 +218,6 @@ module Aspera
             }
           end
 
-          # Call `block` with same query using paging and response information.
-          # Block must return a 2 element `Array` with data and http response
-          # @param query    [Hash] Additional query parameters
-          # @return [Hash] Items and total number of items
-          # @option return [Array<Hash>] :items The list of items
-          # @option return [Integer] :total The total number of items
-          def call_paging(query: {})
-            Aspera.assert_type(query, Hash) { 'query' }
-            Aspera.assert(block_given?, 'block required for call_paging')
-            # set default large page if user does not specify own parameters. AoC Caps to 1000 anyway
-            query['per_page'] = 1000 unless query.key?('per_page')
-            max_items = query.delete(Rest::List::MAX_ITEMS)
-            max_pages = query.delete(Rest::List::MAX_PAGES)
-            item_list = []
-            total_count = nil
-            current_page = query['page']
-            current_page = 1 if current_page.nil?
-            page_count = 0
-            loop do
-              new_query = query.clone
-              new_query['page'] = current_page
-              result_data, result_http = yield(new_query)
-              Aspera.assert(result_http, 'expected HTTP result from paging block')
-              total_count = result_http[HEADER_X_TOTAL_COUNT]&.to_i
-              page_count += 1
-              current_page += 1
-              add_items = result_data
-              break if add_items.nil?
-              break if add_items.empty?
-              # append new items to full list
-              item_list += add_items
-              break if !max_items.nil? && item_list.count >= max_items
-              break if !max_pages.nil? && page_count >= max_pages
-              break if total_count&.<=(item_list.count)
-              Rest::Parameters.instance.spinner_cb.call("#{item_list.count} / #{total_count}") unless total_count.eql?(item_list.count.to_s)
-            end
-            Rest::Parameters.instance.spinner_cb.call(action: :success)
-            item_list = item_list[0..max_items - 1] if !max_items.nil? && item_list.count > max_items
-            return {items: item_list, total: total_count}
-          end
-
           # @param id [String] Identifier or workspace
           # @return [Hash] suitable for permission filtering
           def workspace_access(id)
@@ -387,13 +346,18 @@ module Aspera
           super(**base_args)
         end
 
-        # Read using the query and paging
+        # Read all pages of a list
         # @param subpath [String] Entity path
         # @param query [nil, Hash] Additional query
-        # @return [Hash] {items: , total: }
+        # @return [Array(Array<Hash>, Integer)] Items, total number of items
         def read_with_paging(subpath, query = nil)
-          return self.class.call_paging(query: query) do |paged_query|
-            read(subpath, query: paged_query, ret: :both)
+          query = query.to_h
+          # Large pages if the user does not specify the size: AoC caps to 1000 anyway
+          query = query.merge('per_page' => query.fetch('per_page', 1000), 'page' => query['page'] || 1)
+          Rest::List.read_pages(Rest::Paging::Page.new(total_header: HEADER_X_TOTAL_COUNT), query: query) do |page_query|
+            data, http = read(subpath, query: page_query, ret: :both)
+            # No content: no item
+            [data || [], http]
           end
         end
 

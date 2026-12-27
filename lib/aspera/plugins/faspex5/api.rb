@@ -69,6 +69,7 @@ module Aspera
       # Aspera Faspex 5 API Client
       class Api < Rest::Client
         include Rest::List
+        include Rest::List::LimitOffset
 
         # endpoint for authentication API
         PATH_AUTH = 'auth'

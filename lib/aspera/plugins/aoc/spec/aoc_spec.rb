@@ -23,6 +23,51 @@ RSpec.describe(Aspera::Plugins::Aoc::Api) do
     end
   end
 
+  describe '#read_with_paging' do
+    let(:api) { described_class.allocate }
+    let(:queries) { [] }
+
+    # @param pages [Array<Array>] Items of each page, then `nil`
+    # @param total [Integer, nil] Total number of items, in a header
+    def pages(*pages, total: nil)
+      allow(api).to(receive(:read)) do |_path, query:, ret:|
+        expect(ret).to(eq(:both))
+        queries.push(query.dup)
+        [pages.shift, {'X-Total-Count' => total&.to_s}.compact]
+      end
+    end
+
+    # @return [Array(Array, Integer)] Items, total
+    def result(query) = api.read_with_paging('users', query)
+
+    it 'reads pages until the total number of items, with the default page size' do
+      pages([1, 2], [3], total: 3)
+      expect(result({'q' => 'x'})).to(eq([[1, 2, 3], 3]))
+      expect(queries).to(eq([1, 2].map { |page| {'q' => 'x', 'per_page' => 1000, 'page' => page} }))
+      expect(queries.first.keys).to(eq(%w[q per_page page]))
+    end
+
+    it 'starts at the page of the user' do
+      pages([5], [], total: 5)
+      expect(result({'page' => 3, 'per_page' => 2})).to(eq([[5], 5]))
+      expect(queries).to(eq([{'page' => 3, 'per_page' => 2}, {'page' => 4, 'per_page' => 2}]))
+    end
+
+    it 'stops at the maximum number of items or pages, not sent to the API' do
+      pages([1, 2], [3, 4], total: 10)
+      expect(result({'max' => 3})).to(eq([[1, 2, 3], 10]))
+      expect(queries.length).to(eq(2))
+      expect(queries.first.keys).not_to(include('max'))
+      pages([1, 2], [3, 4], total: 10)
+      expect(result({'pmax' => 1})).to(eq([[1, 2], 10]))
+    end
+
+    it 'accepts an answer without content' do
+      pages
+      expect(result({})).to(eq([[], nil]))
+    end
+  end
+
   describe '#update_package_metadata_for_api' do
     # @param metadata [Object] Metadata given by the user
     # @return [Object] Metadata for the API

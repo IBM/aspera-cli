@@ -357,8 +357,8 @@ module Aspera
           query = query_read_delete(default: default_query, schema: qs_path)
           # caller may add specific modifications or checks to query
           yield(query) if block_given?
-          result = aoc_api.read_with_paging(resource_class_path, with_base_query(base_query, query).compact)
-          return Cli::Result::ObjectList.new(result[:items], fields: fields, total: result[:total])
+          items, total = aoc_api.read_with_paging(resource_class_path, with_base_query(base_query, query).compact)
+          return Cli::Result::ObjectList.new(items, fields: fields, total: total)
         end
 
         # Query of a command: the parameters that it sets (e.g. the identifier of its argument) cannot be changed by the query of the user
@@ -400,15 +400,15 @@ module Aspera
         # The special `max` key is extracted *before* the API call and returned separately,
         # so callers that apply a post-API filter (e.g. once_only) can enforce the limit
         # after filtering rather than before.
-        # @return [Array(Hash, Integer, nil)] [{items:,total:} paging result, max (or nil)]
+        # @return [Array(Array<Hash>, Integer, Integer)] Packages, total number of packages, max (or `nil`)
         def list_all_packages_with_query
           query = query_read_delete(default: {}, schema: Schema::Registry.query_params(AOC_SCHEMA, 'packages'))
           Aspera.assert_type(query, Hash, type: Cli::BadArgument) { 'query' }
           PACKAGE_RECEIVED_BASE_QUERY.each { |k, v| query[k] = v unless query.key?(k) }
           resolve_dropbox_name_default_ws_id(query)
           # Extract `max` before paging so callers can apply it after post-API filtering
-          max_items = query.delete(Rest::List::MAX_ITEMS)&.to_i
-          return aoc_api.read_with_paging('packages', query.compact), max_items
+          max_items = Rest::List.extract_max(query)
+          return *aoc_api.read_with_paging('packages', query.compact), max_items
         end
 
         # Arguments of the node-to-node `transfer` command (files, admin node do, shared folder node)
@@ -1097,14 +1097,14 @@ module Aspera
           when Cli::SpecialValues::INIT
             all_packages, = list_all_packages_with_query
             Aspera.assert(skip_ids_persistency, 'INIT requires option once_only', type: Cli::BadArgument)
-            skip_ids_persistency.data.clear.concat(all_packages[:items].map { |e| e['id'] })
+            skip_ids_persistency.data.clear.concat(all_packages.map { |e| e['id'] })
             skip_ids_persistency.save
             return Cli::Result::Status.new("Initialized skip for #{skip_ids_persistency.data.count} package(s)")
           when Cli::SpecialValues::ALL
-            all_packages, max_items = list_all_packages_with_query
-            reject_packages_from_persistency(all_packages[:items], skip_ids_persistency)
-            all_packages[:items] = all_packages[:items][0, max_items] if max_items
-            ids_to_download = all_packages[:items].map { |e| e['id'] }
+            all_packages, _total, max_items = list_all_packages_with_query
+            reject_packages_from_persistency(all_packages, skip_ids_persistency)
+            all_packages = all_packages[0, max_items] if max_items
+            ids_to_download = all_packages.map { |e| e['id'] }
             formatter.display_status("Found #{ids_to_download.length} package(s).")
           else
             ids_to_download = Array(ids_to_download)
@@ -1145,13 +1145,13 @@ module Aspera
 
         # packages > list
         def action_packages_list(**)
-          result, max_items = list_all_packages_with_query
+          packages, total, max_items = list_all_packages_with_query
           skip_ids_persistency = package_persistency
-          reject_packages_from_persistency(result[:items], skip_ids_persistency)
-          result[:items] = result[:items][0, max_items] if max_items
+          reject_packages_from_persistency(packages, skip_ids_persistency)
+          packages = packages[0, max_items] if max_items
           display_fields = PACKAGE_LIST_DEFAULT_FIELDS
           display_fields += ['workspace_id'] if aoc_api.workspace_info[:id].nil?
-          Cli::Result::ObjectList.new(result[:items], fields: display_fields, total: result[:total])
+          Cli::Result::ObjectList.new(packages, fields: display_fields, total: total)
         end
 
         # packages > delete
@@ -1271,17 +1271,15 @@ module Aspera
         def short_link_fetch_list(shared_data:, **ctx)
           ws_shared_data = workspace_id_hash(shared_data.dup)
           list_params = short_link_list_params(shared_data: ws_shared_data, **ctx)
-          {
-            short_list:     aoc_api.read_with_paging('short_links', list_params.merge(query_read_delete(default: {}, schema: SHORT_LINK_QUERY_SCHEMA)).compact),
-            ws_shared_data: ws_shared_data
-          }
+          short_list, total = aoc_api.read_with_paging('short_links', list_params.merge(query_read_delete(default: {}, schema: SHORT_LINK_QUERY_SCHEMA)).compact)
+          {short_list: short_list, short_list_total: total, ws_shared_data: ws_shared_data}
         end
 
         # Shared implementation for short_link > delete
         def short_link_delete(ws_shared_data:, short_list:, link_type:, short_link_id: nil, **ctx)
           one_id = short_link_id
           if link_type.eql?(:public)
-            found = short_list[:items].find { |item| item['id'].eql?(one_id) }
+            found = short_list.find { |item| item['id'].eql?(one_id) }
             raise Cli::BadIdentifier.new('Short link', one_id) if found.nil?
             short_link_permission(:delete, found['resource_id'], nil, **ctx) if ctx.key?(:shared_apifid)
           end
@@ -1291,14 +1289,14 @@ module Aspera
         end
 
         # Shared implementation for short_link > list
-        def short_link_list(short_list:, **)
-          Cli::Result::ObjectList.new(short_list[:items], fields: Cli::Formatter.all_but('data'), total: short_list[:total])
+        def short_link_list(short_list:, short_list_total:, **)
+          Cli::Result::ObjectList.new(short_list, fields: Cli::Formatter.all_but('data'), total: short_list_total)
         end
 
         # Shared implementation for short_link > show
         def short_link_show(short_list:, short_link_id: nil, **)
           one_id = short_link_id
-          found = short_list[:items].find { |item| item['id'].eql?(one_id) }
+          found = short_list.find { |item| item['id'].eql?(one_id) }
           raise Cli::BadIdentifier.new('Short link', one_id) if found.nil?
           Cli::Result::SingleObject.new(found, fields: Cli::Formatter.all_but('data'))
         end
@@ -1319,7 +1317,7 @@ module Aspera
             modify_payload[:password_enabled] = false
           end
           if (access_levels = custom_data.delete('access_levels'))
-            found = short_list[:items].find { |item| item['id'].eql?(one_id) }
+            found = short_list.find { |item| item['id'].eql?(one_id) }
             raise Cli::BadIdentifier.new('Short link', one_id) if found.nil?
             short_link_permission(:update, found['resource_id'], access_levels, **ctx) if ctx.key?(:shared_apifid)
           end
@@ -1441,7 +1439,7 @@ module Aspera
           define_method(:"lookup_aoc_#{res}_id") do |field, value, **|
             path = aoc_res_path(res)
             next aoc_api.lookup_with_q(path, value: value)['id'] unless ADMIN_OBJECT_CONFIG.dig(res, :q).eql?(false)
-            Rest::List.lookup_entity_generic(field: field, value: value, entity: path) { aoc_api.read_with_paging(path, {})[:items] }['id']
+            Rest::List.lookup_entity_generic(field: field, value: value, entity: path) { aoc_api.read_with_paging(path, {}).first }['id']
           end
         end
 
@@ -1546,17 +1544,15 @@ module Aspera
         def workflow_instance_find(instance_id)
           instance_id = instance_id.to_s
           is_uuid = instance_id.include?('-')
-          limit = 1000
-          offset = 0
-          loop do
-            query = {'limit' => limit, 'offset' => offset, 'sort' => '-state_change_time'}
-            query['q'] = instance_id if is_uuid
-            page = @automation_api.read('workflow_instances', query)
+          query = {'limit' => 1000, 'offset' => 0, 'sort' => '-state_change_time'}
+          query = query.merge('q' => instance_id, Rest::List::MAX_PAGES => 1) if is_uuid
+          Rest::List.read_pages(Rest::Paging::Offset.new, query: query, items_key: 'workflow_instances', into: nil) do |page_query|
+            page = @automation_api.read('workflow_instances', page_query)
             found = page['workflow_instances'].find { |job| job[is_uuid ? 'instance_id' : 'id'].eql?(instance_id) }
             return found unless found.nil?
-            offset += limit
-            raise Cli::BadIdentifier.new('Workflow instance', instance_id) if is_uuid || offset >= page['total_count'].to_i
+            [page, nil]
           end
+          raise Cli::BadIdentifier.new('Workflow instance', instance_id)
         end
 
         def workflow_details(workflow_id)
@@ -1789,7 +1785,7 @@ module Aspera
         def setup_admin_workspace_shared_folder(workspace_id:, **)
           resource_instance_path = "#{aoc_res_path(:workspace)}/#{workspace_id}"
           query = query_read_delete(default: Api.workspace_access(workspace_id).merge({'admin' => true}))
-          shared_folders = aoc_api.read_with_paging("#{resource_instance_path}/permissions", query)[:items]
+          shared_folders = aoc_api.read_with_paging("#{resource_instance_path}/permissions", query).first
           {ws_res_id: workspace_id, shared_folders: shared_folders}
         end
 

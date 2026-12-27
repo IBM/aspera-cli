@@ -90,6 +90,17 @@ module Aspera
         HEADER_X_NEXT_ITER_TOKEN = 'X-Aspera-Next-Iteration-Token'
         HEADER_X_TOTAL_COUNT = 'X-Total-Count'
         HEADER_ACCEPT_VERSION = 'Accept-Version'
+        # Paging of API v4: token of the next page in a header
+        NEXT_TOKEN_HEADER = Rest::Paging::Token.new { |_data, http| http[HEADER_X_NEXT_ITER_TOKEN] }
+        # Paging of `ops/transfers`: token of the next page in the URL of header `Link` (RFC 8288), an empty page is the last one
+        NEXT_TOKEN_LINK = Rest::Paging::Token.new do |data, http|
+          next_url = LinkHeader.parse(http['Link']).find_href(rel: 'next') unless data.empty?
+          Rest.query_to_h(URI.parse(next_url).query.to_s)['iteration_token'] unless next_url.nil?
+        rescue URI::InvalidURIError => e
+          Log.log.warn { "Invalid URI in Link header: #{next_url} - #{e.message}" }
+          nil
+        end
+        private_constant :NEXT_TOKEN_HEADER, :NEXT_TOKEN_LINK
         # / in cloud
         PATH_SEPARATOR = '/'
 
@@ -303,7 +314,7 @@ module Aspera
         def read_folder_content(file_id, query = nil, exception: true, path: nil)
           folder_items = []
           begin
-            query ||= {}
+            query = query.to_h.dup
             headers = self.class.add_cache_control
             use_v4 = self.class.api_options[:accept_v4]
             return read("files/#{file_id}/files", query, headers: headers) unless use_v4 || query.key?('page') || query.key?('per_page')
@@ -315,26 +326,13 @@ module Aspera
               query['page'] = 1 unless query.key?('page')
               query['per_page'] = 1000 unless query.key?('per_page')
             end
-            loop do
-              Rest::Parameters.instance.spinner_cb.call(folder_items.count)
-              data, http = read("files/#{file_id}/files", query, headers: headers, ret: :both)
-              folder_items.concat(data)
-              if use_v4
-                iteration_token = http[HEADER_X_NEXT_ITER_TOKEN]
-                break if iteration_token.nil? || iteration_token.empty?
-                query['iteration_token'] = iteration_token
-              else
-                # Last page: empty, or shorter than requested
-                break if data.empty? || (query.key?('per_page') && data.length < query['per_page'].to_i)
-                query['page'] = query['page'].to_i + 1
-              end
+            Rest::List.read_pages(use_v4 ? NEXT_TOKEN_HEADER : Rest::Paging::Page.new, query: query, into: folder_items) do |page_query|
+              read("files/#{file_id}/files", page_query, headers: headers, ret: :both)
             end
           rescue StandardError => e
             raise e if exception
             Log.log.warn { "#{path || file_id}: #{e.class} #{e.message}" }
             Log.log.debug { (['Backtrace:'] + e.backtrace).join("\n") }
-          ensure
-            Rest::Parameters.instance.spinner_cb.call(folder_items.count, action: :success)
           end
           folder_items
         end
@@ -554,86 +552,33 @@ module Aspera
           return transfer_spec
         end
 
-        # Executes `GET` call in loop using `iteration_token` (`/ops/transfers`)
-        # @param iteration [Array]   a single element array with the iteration token or nil
-        # @param call_args [Hash]    additional arguments to pass to `Rest::Client#call`
-        # @return [Array] list of items returned by the API call
+        # Read all pages of a list, with the token of the next page in header `Link` (`/ops/transfers`)
+        # @param iteration [Array, nil] Its single element, or nothing, is the token of the first page, replaced with the one of the last page read
+        # @param call_args [Hash]       additional arguments to pass to `Rest::Client#call`
+        # @return [Array(Array, nil)] Items, and no total: the API does not tell
         def read_with_paging(subpath, query = nil, iteration: nil, **call_args)
           Aspera.assert_type(iteration, Array, NilClass) { 'iteration' }
-          Aspera.assert_type(query, Hash, NilClass) { 'query' }
-          Aspera.assert(!call_args.key?(:query), ':query must not be in call_args (use query parameter)')
-          query = {} if query.nil?
-          query[:iteration_token] = iteration[0] unless iteration.nil? || iteration[0].nil?
-          max = query.delete(Rest::List::MAX_ITEMS)
-          # Return empty list immediately if max is 0
-          return [] if max&.zero?
-          item_list = []
-          loop do
-            data, http = read(subpath, query, **call_args, ret: :both)
-            Aspera.assert_type(data, Array) { "Expected data to be an Array, got: #{data.class}" }
-            # no data
-            break if data.empty?
-            item_list.concat(data)
-            # Check if we reached the max limit
-            if max&.<=(item_list.length)
-              item_list = item_list.slice(0, max)
-              break
-            end
-            # Update progress spinner
-            Rest::Parameters.instance.spinner_cb.call(item_list.length)
-            # Parse Link header according to RFC 8288 to extract next iteration token
-            next_url = LinkHeader.parse(http['Link']).find_href(rel: 'next')
-            next_iteration_token = nil
-            if next_url
-              begin
-                parsed_uri = URI.parse(next_url)
-                query_params = Rest.query_to_h(parsed_uri.query) if parsed_uri.query
-                next_iteration_token = query_params['iteration_token'] if query_params
-              rescue URI::InvalidURIError => e
-                Log.log.warn { "Invalid URI in Link header: #{next_url} - #{e.message}" }
-              end
-            end
-            # Stop if no next token
-            break if next_iteration_token.nil?
-            # Stop if same token as current (infinite loop protection)
-            break if next_iteration_token.eql?(query[:iteration_token])
-            # Update token for next iteration
-            query[:iteration_token] = next_iteration_token
+          query = query.to_h
+          query = query.merge('iteration_token' => iteration.first) unless iteration&.first.nil?
+          Rest::List.read_pages(NEXT_TOKEN_LINK, query: query) do |page_query|
+            result = read(subpath, page_query, **call_args, ret: :both)
+            iteration[0] = page_query['iteration_token'] unless iteration.nil?
+            result
           end
-          # Signal completion
-          Rest::Parameters.instance.spinner_cb.call(action: :success)
-          # save iteration token if needed
-          iteration[0] = query[:iteration_token] unless iteration.nil?
-          item_list
         end
 
-        # Read resource content with pagination (page, per_page)
+        # Read all pages of a list, with a page number (`/permissions`)
         #
         # @param subpath [String] API Path
         # @param query [Hash, nil] Optional query parameters for the API request
-        # @param kwargs [Hash] Other parameters for Rest::Client#read
-        #
-        # @return [Array<Hash>] List of folder entries (files, folders, links)
+        # @return [Array(Array<Hash>, Integer)] Items, total number of items
         # @raise [Rest::CallError] If a page cannot be read: no partial list is returned
-        def read_with_pages(subpath, query = nil, **kwargs)
-          items = []
-          query ||= {}
-          query['per_page'] ||= 500
-          query['page'] ||= 1
-          suffix = nil
-          loop do
-            Rest::Parameters.instance.spinner_cb.call("#{items.count}#{suffix}")
-            data, http = read(subpath, query, **kwargs, ret: :both)
-            items.concat(data)
-            break if data.length < query['per_page']
-            suffix ||= "/#{http[HEADER_X_TOTAL_COUNT]}" if http[HEADER_X_TOTAL_COUNT]
-            query['page'] += 1
+        def read_with_pages(subpath, query = nil)
+          query = query.to_h
+          query = query.merge('per_page' => query['per_page'] || 500, 'page' => query['page'] || 1)
+          Rest::List.read_pages(Rest::Paging::Page.new(total_header: HEADER_X_TOTAL_COUNT), query: query) do |page_query|
+            read(subpath, page_query, ret: :both)
           end
-          Rest::Parameters.instance.spinner_cb.call(items.count, action: :success)
-          items
-        rescue StandardError
-          Rest::Parameters.instance.spinner_cb.call(action: :fail)
-          raise
         end
 
         private

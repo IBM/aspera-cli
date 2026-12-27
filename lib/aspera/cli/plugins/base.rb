@@ -854,7 +854,7 @@ module Aspera
         # resolved upstream via an Argument(type: :identifier) on the command,
         # NOT read from the CLI queue inside the method.
 
-        # List all instances of an entity.
+        # List all instances of an entity: all pages if the API client declares its paging (`Rest::List::LimitOffset`), else one request.
         # @param api             [Aspera::Rest::Client]  REST API object
         # @param entity          [String]        API sub-path
         # @param display_fields  [Array, nil]    Fields to display
@@ -863,7 +863,12 @@ module Aspera
         # @param query_component [String, nil]   Registry key for --query=help schema
         def entity_list(api:, entity:, display_fields: nil, items_key: nil, list_query: nil, query_component: nil, **)
           qs_path = query_component ? Schema::Registry.query_params(query_component, entity) : nil
-          data, http = api.read(entity, query_read_delete(default: list_query, schema: qs_path), ret: :both)
+          query = query_read_delete(default: list_query, schema: qs_path)
+          if api.respond_to?(:list_entities_limit_offset_total_count)
+            data, total = api.list_entities_limit_offset_total_count(entity: entity, items_key: items_key, query: query)
+            return Result::ObjectList.new(data, total: total, fields: display_fields)
+          end
+          data, http = api.read(entity, query, ret: :both)
           return Result::Empty.new if http.code == '204'
           if !data.is_a?(Hash)
             # already the list

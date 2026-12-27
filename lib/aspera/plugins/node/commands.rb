@@ -215,12 +215,11 @@ module Aspera
         # Gen3 API
         # @param path [String] starting path
         def browse_gen3(path)
-          folders_to_process = path
-          folders_to_process = [folders_to_process]
+          folders_to_process = [path]
           # not a URL query: merged into the POST body of files/browse
           query = options.get_option(:query) || {}
           # special parameter: max number of entries in result
-          max_items = query.delete(Rest::List::MAX_ITEMS)
+          max_items = Rest::List.extract_max(query)
           # special parameter: recursive browsing
           recursive = query.delete('recursive')
           # special parameter: only return one entry for the path, even if folder
@@ -231,34 +230,21 @@ module Aspera
           query['count'] ||= 1000
           Aspera.assert(!(recursive && single_call), type: Cli::BadArgument) { 'options `recursive` and `skip` cannot be used together' }
           all_items = []
-          until folders_to_process.empty?
-            path = folders_to_process.shift
-            query['path'] = path
-            offset = 0
-            total_count = nil
-            loop do
-              # example: send_result={'items'=>[{'file'=>"filename1","permissions"=>[{'name'=>'read'},{'name'=>'write'}]}]}
-              response = api_node.create('files/browse', query)
+          until folders_to_process.empty? || all_items.length.eql?(max_items)
+            folder_query = query.merge('path' => folders_to_process.shift, Rest::List::MAX_ITEMS => max_items && (max_items - all_items.length))
+            items, = Rest::List.read_pages(Rest::Paging::Offset.new('skip', 'count'), query: folder_query, items_key: 'items', finish: false) do |page_query|
+              # example: response={'items'=>[{'file'=>"filename1","permissions"=>[{'name'=>'read'},{'name'=>'write'}]}]}
+              response = api_node.create('files/browse', page_query)
               # 'file','symbolic_link'
               return Cli::Result::SingleObject.new(response['self']) if !Commands.gen3_entry_folder?(response['self']) || only_path
-              items = response['items']
-              total_count ||= response['total_count']
-              all_items.concat(items)
               if single_call
-                formatter.display_item_count(response['item_count'], total_count)
-                break
+                formatter.display_item_count(response['item_count'], response['total_count'])
+                return Cli::Result::ObjectList.new(response['items'])
               end
-              folders_to_process.concat(items.select { |i| Commands.gen3_entry_folder?(i) }.map { |i| i['path'] }) if recursive
-              if !max_items.nil? && (all_items.count >= max_items)
-                all_items = all_items.slice(0, max_items) if all_items.count > max_items
-                break
-              end
-              break if all_items.count >= total_count
-              offset += items.count
-              query['skip'] = offset
-              Rest::Parameters.instance.spinner_cb.call(all_items.count)
+              [response, nil]
             end
-            query.delete('skip')
+            all_items.concat(items)
+            folders_to_process.concat(items.select { |i| Commands.gen3_entry_folder?(i) }.map { |i| i['path'] }) if recursive
           end
           return Cli::Result::ObjectList.new(all_items)
         ensure
@@ -950,7 +936,8 @@ module Aspera
           # Specify file to get permissions for unless not specified (then, get all permissions)
           list_query['file_id'] = apifid.file_id unless apifid.file_id.to_s.empty?
           list_query['inherited'] = false if list_query.key?('file_id') && !list_query.key?('inherited')
-          Cli::Result::ObjectList.new(apifid.node_api.read_with_pages('permissions', list_query))
+          permissions, = apifid.node_api.read_with_pages('permissions', list_query)
+          Cli::Result::ObjectList.new(permissions)
         end
 
         def action_access_keys_do_permission_delete(permission_id:, apifid:, **)
@@ -1056,7 +1043,7 @@ module Aspera
           else
             Aspera.assert(!transfer_filter.key?('reset'), 'reset only with once_only', type: Cli::BadArgument)
           end
-          transfers_data = api_node.read_with_paging('ops/transfers', transfer_filter, iteration: iteration_persistency&.data)
+          transfers_data, = api_node.read_with_paging('ops/transfers', transfer_filter, iteration: iteration_persistency&.data)
           iteration_persistency&.save
           Cli::Result::ObjectList.new(transfers_data, fields: %w[id status start_spec.direction start_spec.remote_user start_spec.remote_host start_spec.destination_path])
         end
@@ -1235,7 +1222,7 @@ module Aspera
           }
           loop do
             timestamp = Time.now
-            transfers_data = api_node.read_with_paging('ops/transfers', {active_only: true})
+            transfers_data, = api_node.read_with_paging('ops/transfers', {active_only: true})
             datapoint[:asInt] = transfers_data.length
             datapoint[:timeUnixNano] = timestamp.to_i * 1_000_000_000 + timestamp.nsec
             Log.log.info("#{datapoint[:asInt]} active transfers")

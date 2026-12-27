@@ -43,7 +43,7 @@ module Aspera
           allow(api).to(receive_messages(current_user_info: user_info, workspace_info: {id: 'w1', name: 'ws'}, default_workspace?: true, private_link: nil))
           allow(api).to(receive(:read_with_paging)) do |path, query|
             calls.push([:aoc, :read_with_paging, path, query])
-            responses.fetch([:read_with_paging, path]) { {items: [{'id' => 'i1'}], total: 1} }
+            responses.fetch([:read_with_paging, path]) { [[{'id' => 'i1'}], 1] }
           end
           api
         end
@@ -266,7 +266,7 @@ module Aspera
 
           # AoC fails with 500 on parameter `q` for this resource: the name is searched in the whole list
           it 'finds a SAML configuration by name without parameter q' do
-            responses[[:read_with_paging, 'saml_configurations']] = {items: [{'id' => 's1', 'name' => 'sso'}, {'id' => 's2', 'name' => 'sso2'}], total: 2}
+            responses[[:read_with_paging, 'saml_configurations']] = [[{'id' => 's1', 'name' => 'sso'}, {'id' => 's2', 'name' => 'sso2'}], 2]
             execute('admin', 'saml_configuration', 'show', '%name:sso')
             expect(calls).to(eq([[:aoc, :read_with_paging, 'saml_configurations', {}], [:aoc, :read, 'saml_configurations/s1', nil]]))
           end
@@ -295,7 +295,7 @@ module Aspera
 
         describe 'admin workspace shared_folder member list' do
           before do
-            allow(aoc_api).to(receive(:read_with_paging).and_return({items: [{'id' => 'sf1', 'node_id' => 'n1', 'file_id' => 'f1'}], total: 1}))
+            allow(aoc_api).to(receive(:read_with_paging).and_return([[{'id' => 'sf1', 'node_id' => 'n1', 'file_id' => 'f1'}], 1]))
           end
 
           it 'shows members, or the error when a member cannot be read' do
@@ -397,7 +397,7 @@ module Aspera
           before do
             allow(aoc_api).to(receive_messages(home: {node_id: 'n1', file_id: 'f1'}, node_api_from: home_node_api))
             allow(home_node_api).to(receive(:resolve_api_fid).with('f1', '/folder').and_return(double(node_api: shared_node_api, file_id: 'f2')))
-            responses[[:read_with_paging, 'short_links']] = {items: [{'id' => 's1', 'resource_id' => 'r1'}], total: 1}
+            responses[[:read_with_paging, 'short_links']] = [[{'id' => 's1', 'resource_id' => 'r1'}], 1]
           end
 
           it 'creates a public link to a shared inbox with a password' do
@@ -467,7 +467,7 @@ module Aspera
           end
 
           it 'pushes from a shared folder of a workspace' do
-            responses[[:read_with_paging, 'workspaces/w1/permissions']] = {items: [{'id' => 'sf1', 'node_id' => 'n1', 'file_id' => 'f1'}], total: 1}
+            responses[[:read_with_paging, 'workspaces/w1/permissions']] = [[{'id' => 'sf1', 'node_id' => 'n1', 'file_id' => 'f1'}], 1]
             folders(client: '/src', server: '/dest', root: 'f1')
             execute('admin', 'workspace', 'shared_folder', 'w1', 'node', 'sf1', 'transfer', 'push', '/src', transfer: transfer)
             expect(aoc_api).to(have_received(:node_api_from).with(hash_including(node_id: 'n1', scope: Node::Api::Scope::ADMIN)))

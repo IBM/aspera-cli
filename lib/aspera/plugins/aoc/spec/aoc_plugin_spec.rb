@@ -100,9 +100,15 @@ module Aspera
             end
 
             it 'browses pages to find a numeric identifier' do
-              pages([{'id' => '1'}], [{'id' => '42', 'status' => 'done'}])
+              pages([{'id' => '1'}] * 1000, [{'id' => '42', 'status' => 'done'}])
               expect(execute('automation', 'instances', 'show', '42', automation_api: api).data).to(eq({'id' => '42', 'status' => 'done'}))
               expect(queries.map { |query| query['offset'] }).to(eq([0, 1000]))
+            end
+
+            it 'reports an unknown identifier after the last page' do
+              pages([{'id' => '1'}] * 1000, [{'id' => '2'}] * 1000)
+              expect { execute('automation', 'instances', 'show', '42', automation_api: api) }.to(raise_error(Cli::BadIdentifier))
+              expect(queries.length).to(eq(2))
             end
 
             it 'searches a UUID in one call' do

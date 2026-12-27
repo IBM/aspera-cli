@@ -13,7 +13,7 @@ module Aspera
       # API returning the given pages, in order, then empty pages
       let(:api_class) do
         Class.new do
-          include List
+          include List::LimitOffset
 
           attr_reader :queries
 
@@ -24,13 +24,77 @@ module Aspera
 
           def call(query:, **)
             @queries.push(query.dup)
-            @pages.shift || {'items' => [], 'total_count' => 0}
+            [@pages.shift || {'items' => [], 'total_count' => 0}, nil]
           end
         end
       end
 
       def page(items, total_count = nil)
         {'items' => items, 'total_count' => total_count}.compact
+      end
+
+      describe '.read_pages' do
+        let(:queries) { [] }
+        # Calls of the spinner: title, or action
+        let(:spinner) { [] }
+
+        before do
+          allow(Parameters.instance).to(receive(:spinner_cb).and_return(->(title = nil, action: :spin) { spinner.push(action.eql?(:spin) ? title : action) }))
+        end
+
+        # @param pages [Array<Array(Object, Object)>] Data and response of each page, then an error
+        # @return [Array(Array, Integer)] Items, total
+        def read(paging, *pages, **kwargs)
+          described_class.read_pages(paging, **kwargs) do |query|
+            queries.push(query)
+            pages.shift || raise('no more page')
+          end
+        end
+
+        it 'increments the page number until the total of the header' do
+          expect(read(Paging::Page.new(total_header: 'total'), [[1, 2], {'total' => '3'}], [[3], {'total' => '3'}], query: {'page' => '1', 'per_page' => 2})).to(eq([[1, 2, 3], 3]))
+          expect(queries).to(eq([{'page' => '1', 'per_page' => 2}, {'page' => 2, 'per_page' => 2}]))
+          expect(spinner).to(eq(['0', '2 / 3', :success]))
+        end
+
+        it 'increments the page number until a partial page without total' do
+          expect(read(Paging::Page.new, [[1, 2], {}], [[3], {}], query: {'page' => 1, 'per_page' => '2'})).to(eq([[1, 2, 3], nil]))
+        end
+
+        it 'increments the offset by the number of items' do
+          data = [[1, 2], [3]].map { |items| [{'list' => items, 'total_count' => 3}, nil] }
+          expect(read(Paging::Offset.new('skip', 'count'), *data, query: {'count' => 5}, items_key: 'list')).to(eq([[1, 2, 3], 3]))
+          expect(queries).to(eq([{'count' => 5}, {'count' => 5, 'skip' => 2}]))
+        end
+
+        it 'sends the token until there is none, or the same one' do
+          paging = Paging::Token.new('next') { |_data, http| http['token'] }
+          expect(read(paging, [[], {'token' => 'a'}], [[1], {'token' => ''}])).to(eq([[1], nil]))
+          expect(queries).to(eq([{}, {'next' => 'a'}]))
+          expect(read(paging, [[1], {'token' => 'a'}], [[2], {'token' => 'a'}])).to(eq([[1, 2], nil]))
+        end
+
+        it 'makes no request when a maximum is 0' do
+          expect(read(Paging::Page.new, query: {'max' => 0})).to(eq([[], nil]))
+          expect(read(Paging::Page.new, query: {'pmax' => '0'})).to(eq([[], nil]))
+        end
+
+        it 'refuses a maximum that is not a number' do
+          expect { read(Paging::Page.new, query: {'max' => 'x'}) }.to(raise_error(ParameterError, 'query: max must be an integer: x'))
+        end
+
+        it 'raises the error of a page, with the items already read in the given list' do
+          items = []
+          expect { read(Paging::Page.new, [[1], {}], query: {'page' => 1, 'per_page' => 1}, into: items, finish: false) }.to(raise_error('no more page'))
+          expect(items).to(eq([1]))
+          expect(spinner).to(eq(%w[0 1] + [:fail]))
+        end
+
+        it 'does not keep the items without list, and stops the spinner when the block leaves the method' do
+          expect(read(Paging::Page.new, [[1], {}], query: {'page' => 1, 'per_page' => 2}, into: nil)).to(eq([nil, nil]))
+          described_class.read_pages(Paging::Page.new) { break }
+          expect(spinner).to(eq(['0', :success] * 2))
+        end
       end
 
       describe '#list_entities_limit_offset_total_count' do

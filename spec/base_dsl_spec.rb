@@ -929,6 +929,14 @@ module Aspera
             expect(result).to(be_a(Result::ObjectList))
           end
 
+          it 'entity_list reads all pages if the API client declares its paging' do
+            paged_api = Class.new(Rest::Client) { include Rest::List::LimitOffset }.new(base_url: 'https://localhost')
+            allow(paged_api).to(receive(:call)) { |query:, **| [{'things' => [{'id' => query['offset']}], 'total_count' => 2}, nil] }
+            result = Base.new(context: context).entity_list(api: paged_api, entity: 'a/things')
+            expect(result.data).to(eq([{'id' => 0}, {'id' => 1}]))
+            expect(result.total).to(eq(2))
+          end
+
           it 'entity_list returns Empty when HTTP 204' do
             inst = Base.new(context: context)
             resp = instance_double(Net::HTTPResponse, code: '204', '[]': 'application/json')

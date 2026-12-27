@@ -51,6 +51,40 @@ module Aspera
           it 'stops at the maximum number of items' do
             pages(10)
             expect(execute('browse', '/', '--query=@json:{"max":3}').data.length).to(eq(3))
+            expect { execute('browse', '/', '--query=@json:{"max":"x"}') }.to(raise_error(ParameterError, /max must be an integer/))
+          end
+
+          # Folders of `tree`: their items
+          let(:tree) { {'/' => %w[/d1 /f1], '/d1' => %w[/d1/a /d1/b /d1/c]} }
+
+          # Pages of 2 items, of the folders of `tree`
+          # @return [Array<Hash>] Bodies of the requests
+          def tree_pages
+            calls = []
+            allow(api).to(receive(:create).with('files/browse', anything)) do |_path, query|
+              calls.push(query.slice('path', 'skip', 'count'))
+              names = tree.fetch(query['path'])
+              items = names.drop(query['skip'] || 0).first(2).map { |path| {'path' => path, 'type' => tree.key?(path) ? 'directory' : 'file'} }
+              {'self' => folder, 'total_count' => names.length, 'item_count' => items.length, 'items' => items}
+            end
+            calls
+          end
+
+          it 'browses folders recursively' do
+            calls = tree_pages
+            expect(execute('browse', '/', '--query=@json:{"recursive":true}').data.map { |item| item['path'] }).to(eq(%w[/d1 /f1 /d1/a /d1/b /d1/c]))
+            expect(calls).to(eq([{'path' => '/', 'count' => 1000}, {'path' => '/d1', 'count' => 1000}, {'path' => '/d1', 'count' => 1000, 'skip' => 2}]))
+          end
+
+          it 'stops at the maximum number of items of all folders' do
+            tree_pages
+            expect(execute('browse', '/', '--query=@json:{"recursive":true,"max":3}').data.map { |item| item['path'] }).to(eq(%w[/d1 /f1 /d1/a]))
+          end
+
+          it 'gives the folder itself with self, in one call' do
+            calls = tree_pages
+            expect(execute('browse', '/', '--query=@json:{"self":true}').data).to(eq(folder))
+            expect(calls.length).to(eq(1))
           end
 
           it 'makes a single call with skip, and displays the count' do
@@ -110,7 +144,7 @@ module Aspera
           before { allow(Rest::Client).to(receive(:new).and_return(otel)) }
 
           it 'sends the number of active transfers once' do
-            allow(api).to(receive(:read_with_paging).with('ops/transfers', {active_only: true}).and_return([{}, {}]))
+            allow(api).to(receive(:read_with_paging).with('ops/transfers', {active_only: true}).and_return([[{}, {}], nil]))
             allow(Log.log).to(receive(:info))
             execute('telemetry', '@json:{"url":"https://otel.example.com","key":"<API_KEY>","interval":0.0}')
             expect(Rest::Client).to(have_received(:new).with(hash_including(base_url: 'https://otel.example.com/v1')))
@@ -120,7 +154,7 @@ module Aspera
           end
 
           it 'accepts an integer interval, as documented' do
-            allow(api).to(receive(:read_with_paging).and_return([]))
+            allow(api).to(receive(:read_with_paging).and_return([[], nil]))
             allow(Log.log).to(receive(:info))
             expect { execute('telemetry', '@json:{"url":"https://otel.example.com","key":"<API_KEY>","interval":0}') }.not_to(raise_error)
           end

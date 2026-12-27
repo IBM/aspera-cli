@@ -204,7 +204,7 @@ module Aspera
           user_query = query_read_delete(schema: Schema::Registry.query_params(API_SCHEMA, 'packages'))
           merged_query = user_query.nil? ? query.dup : query.merge(user_query)
           # Extract `max` before the API call so callers can apply it after post-API filtering
-          max_items = merged_query.delete(Rest::List::MAX_ITEMS)&.to_i
+          max_items = Rest::List.extract_max(merged_query)
           list, total = api_v5.list_entities_limit_offset_total_count(entity: entity, query: merged_query)
           return list.select(&filter), max_items, total
         end
@@ -370,48 +370,36 @@ module Aspera
           Aspera.assert_type(filters, Hash, type: Cli::BadArgument) { 'filters' }
           filters['basenames'] ||= []
           Aspera.assert_type(filters, Hash, type: Cli::BadArgument) { 'filters' }
-          max_items = query.delete(Rest::List::MAX_ITEMS)
+          max_items = Rest::List.extract_max(query)
           recursive = query.delete('recursive')
-          use_paging = query.delete('paging') { true }
-          if use_paging
+          if query.delete('paging') { true }
             browse_endpoint = "#{browse_endpoint}/page"
             query['per_page'] ||= 500
+            paging = Rest::Paging::Token.new { |_data, http| http[Api::HEADER_X_NEXT_ITER_TOKEN] }
           else
             query['offset'] ||= 0
             query['limit'] ||= 500
+            paging = Rest::Paging::Offset.new
           end
           all_items = []
           total_count = nil
-          until folders_to_process.empty?
+          until folders_to_process.empty? || all_items.length.eql?(max_items)
             path = folders_to_process.shift
-            loop do
-              data, http = api_v5.call(
+            folder_query = query.merge(Rest::List::MAX_ITEMS => max_items && (max_items - all_items.length))
+            items, folder_total = Rest::List.read_pages(paging, query: folder_query, items_key: 'items', finish: false) do |page_query|
+              api_v5.call(
                 operation:    'POST',
                 subpath:      browse_endpoint,
-                query:        query,
+                query:        page_query,
                 content_type: Mime::JSON,
                 body:         {'path' => path, 'filters' => filters},
                 headers:      {'Accept' => Mime::JSON},
                 ret:          :both
               )
-              all_items.concat(data['items'])
-              if !max_items.nil? && (all_items.count >= max_items)
-                all_items = all_items.slice(0, max_items) if all_items.count > max_items
-                break
-              end
-              folders_to_process.concat(data['items'].select { |i| i['type'].eql?('directory') }.map { |i| i['path'] }) if recursive
-              if use_paging
-                iteration_token = http[Api::HEADER_X_NEXT_ITER_TOKEN]
-                break if iteration_token.nil? || iteration_token.empty?
-                query['iteration_token'] = iteration_token
-              else
-                total_count = data['total_count'] if total_count.nil?
-                break if data['item_count'].eql?(0)
-                query['offset'] += data['item_count']
-              end
-              Rest::Parameters.instance.spinner_cb.call(all_items.count)
             end
-            query.delete('iteration_token')
+            total_count ||= folder_total
+            all_items.concat(items)
+            folders_to_process.concat(items.select { |i| i['type'].eql?('directory') }.map { |i| i['path'] }) if recursive
           end
           Rest::Parameters.instance.spinner_cb.call(action: :success)
           return Cli::Result::ObjectList.new(all_items, total: total_count)
@@ -430,11 +418,16 @@ module Aspera
           alternate_addresses: {entity: 'configuration/alternate_addresses', query_component: API_SCHEMA, body_component: API_SCHEMA},
           contacts:            {query_component: API_SCHEMA},
           distribution_lists:  {entity: 'account/distribution_lists', delete_style: 'ids', query_component: API_SCHEMA, body_component: API_SCHEMA},
-          email_notifications: {id_as_arg: 'type', query_component: API_SCHEMA},
+          email_notifications: {
+            commands:       Operations::ALL - %i[list],
+            # Not in the API: fixed list
+            extra_commands: {list: {description: 'List email notifications', action: ->(**) { Cli::Result::ValueList.new(Api::EMAIL_NOTIF_LIST, name: 'email_id') }}},
+            id_as_arg:      'type'
+          },
           # Retention policy of application events, one per event type: `%event_type:<type>` looks up in the full list
           events_purge_policies: {
             command_path:    %i[events purge policies],
-            commands:        %i[show modify],
+            commands:        %i[list show modify],
             display_fields:  %w[id event_type active duration],
             res_id_query:    {},
             query_component: API_SCHEMA,
@@ -484,29 +477,6 @@ module Aspera
           end
         end
 
-        # Resolve a RESOURCE_CONFIG value that may be a Proc (evaluated in instance context).
-        def resource_config_value(cfg, key)
-          v = cfg[key]
-          v.is_a?(Proc) ? instance_exec(&v) : v
-        end
-
-        # Build args hash from RESOURCE_CONFIG for use with entity_list/show/create/modify/delete.
-        def res_exec_args(res_sym)
-          cfg = RESOURCE_CONFIG.fetch(res_sym, {})
-          {
-            api:             resource_config_value(cfg, :api) || api_v5,
-            entity:          resource_config_value(cfg, :entity) || res_sym.to_s,
-            items_key:       resource_config_value(cfg, :items_key),
-            delete_style:    resource_config_value(cfg, :delete_style),
-            id_as_arg:       resource_config_value(cfg, :id_as_arg) || false,
-            display_fields:  resource_config_value(cfg, :display_fields),
-            list_query:      resource_config_value(cfg, :list_query),
-            is_singleton:    resource_config_value(cfg, :is_singleton) || false,
-            query_component: resource_config_value(cfg, :query_component),
-            body_component:  resource_config_value(cfg, :body_component)
-          }.compact
-        end
-
         # admin > nodes — lookup node id by field/value
         def lookup_node_id(field, value, **)
           api_v5.lookup_entity_by_field(entity: 'nodes', field: field, value: value)['id']
@@ -515,10 +485,7 @@ module Aspera
         # Lookup id for a RESOURCE_CONFIG resource by field/value.
         def res_lookup_id(res_sym, field, value)
           cfg = RESOURCE_CONFIG.fetch(res_sym, {})
-          entity      = resource_config_value(cfg, :entity) || res_sym.to_s
-          items_key   = resource_config_value(cfg, :items_key)
-          res_id_query = resource_config_value(cfg, :res_id_query) || :default
-          api_v5.lookup_entity_by_field(entity: entity, value: value, field: field, items_key: items_key, query: res_id_query)['id']
+          api_v5.lookup_entity_by_field(entity: cfg[:entity] || res_sym.to_s, value: value, field: field, items_key: cfg[:items_key], query: cfg[:res_id_query] || :default)['id']
         end
 
         # Dynamically define lookup methods for admin resources (used by crud_commands)
@@ -629,11 +596,7 @@ module Aspera
             end
           )
           Api::ADMIN_RESOURCES.each do |res|
-            cfg          = RESOURCE_CONFIG.fetch(res, {})
-            extra        = cfg[:extra_commands] || {}
-            is_singleton = cfg[:is_singleton] || false
-            entity_path  = cfg[:entity] || res.to_s
-            crud_ops     = ((cfg[:commands] || Operations::ALL) - %i[list]) & Operations::ALL
+            cfg = RESOURCE_CONFIG.fetch(res, {})
 
             *parent, name = admin_command_path(res)
 
@@ -641,28 +604,23 @@ module Aspera
               command name, description: "Manage #{entity_noun(res, singular: false)}"
             end
             commands_under [*parent, name] do
-              # List is handled with Faspex 5 pagination (item_list_with_total)
-              unless is_singleton
-                list_kwargs = {description: operation_description(:list, entity_noun(entity_path))}
-                list_kwargs[:query_schema] = Schema::Registry.query_params(cfg[:query_component], entity_path) if cfg[:query_component]
-                command :list, **list_kwargs
-              end
-
-              # Standard CRUD operations handled via crud_commands
               crud_commands(
-                api:            -> { res_exec_args(res)[:api] },
-                entity:         entity_path,
-                operations:     crud_ops,
-                lookup:         :"lookup_admin_#{res}_id",
-                is_singleton:   is_singleton,
-                body_component: cfg[:body_component],
-                display_fields: cfg[:display_fields],
-                delete_style:   cfg[:delete_style],
-                id_as_arg:      cfg[:id_as_arg] || false
+                api:             cfg[:api] || :api_v5,
+                entity:          cfg[:entity] || res.to_s,
+                operations:      cfg[:commands] || Operations::ALL,
+                lookup:          :"lookup_admin_#{res}_id",
+                is_singleton:    cfg[:is_singleton] || false,
+                query_component: cfg[:query_component],
+                body_component:  cfg[:body_component],
+                items_key:       cfg[:items_key],
+                list_query:      cfg[:list_query],
+                display_fields:  cfg[:display_fields],
+                delete_style:    cfg[:delete_style],
+                id_as_arg:       cfg[:id_as_arg] || false
               )
 
               # Extra commands (e.g. browse, reset_password, next)
-              extra.each do |extra_name, attrs|
+              cfg[:extra_commands]&.each do |extra_name, attrs|
                 command extra_name, **attrs
               end
             end
@@ -799,23 +757,6 @@ module Aspera
           )
         end
 
-        # admin > <resource> > list
-        Api::ADMIN_RESOURCES.each do |res|
-          define_action_method([:admin, *admin_command_path(res), :list]) do |**|
-            args = res_exec_args(res)
-            # Special case: email_notifications list returns a fixed value list
-            next Cli::Result::ValueList.new(Api::EMAIL_NOTIF_LIST, name: 'email_id') if res.eql?(:email_notifications)
-            data, total = args[:api].list_entities_limit_offset_total_count(
-              entity: args[:entity], items_key: args[:items_key],
-              query: query_read_delete(
-                default: args[:list_query],
-                schema:  args[:query_component] ? Schema::Registry.query_params(args[:query_component], args[:entity]) : nil
-              )
-            )
-            Cli::Result::ObjectList.new(data, total: total, fields: args[:display_fields])
-          end
-        end
-
         def action_admin_smtp_test(recipient:, **)
           recipient = {test_email_recipient: recipient} if recipient.is_a?(String)
           creation = api_v5.create('configuration/smtp/test', recipient)
@@ -836,8 +777,7 @@ module Aspera
 
         # admin > file_processing > next
         def action_admin_file_processing_next(**)
-          args = res_exec_args(:file_processing)
-          result, count = api_v5.list_entities_limit_offset_total_count(entity: args[:entity], operation: 'POST', items_key: 'files')
+          result, count = api_v5.list_entities_limit_offset_total_count(entity: 'file_processing', operation: 'POST', items_key: 'files')
           Cli::Result::ObjectList.new(result, total: count)
         end
 

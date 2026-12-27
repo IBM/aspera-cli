@@ -23,6 +23,18 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
   # Logged warnings
   let(:warnings) { [] }
 
+  # Queries received by `read`, see `pages`
+  let(:queries) { [] }
+
+  # @param pages [Array<Array(Array, Hash)>] Items and headers of each response of `read`, then an exception
+  def pages(*pages)
+    allow(api).to(receive(:read)) do |_path, query, **_kwargs|
+      queries.push(query.dup)
+      raise Aspera::Rest::CallError, 'gone' if pages.empty?
+      pages.shift
+    end
+  end
+
   # Class level options are restored after each test
   around do |example|
     options = described_class.api_options.dup
@@ -131,6 +143,32 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
       expect(queries).to(eq([{'page' => 3, 'per_page' => 1000}]))
     end
 
+    it 'reads pages of API v3 until an empty page when per_page is null' do
+      described_class.api_options = {accept_v4: false}
+      pages([[{'name' => 'a'}], {}], [[], {}])
+      expect(api.read_folder_content('f1', {'per_page' => nil}).length).to(eq(1))
+      expect(queries.map { |query| query['page'] }).to(eq([1, 2]))
+    end
+
+    it 'reads the page after an empty page with a token' do
+      pages([[], {described_class::HEADER_X_NEXT_ITER_TOKEN => 'tok'}], [[{'name' => 'b'}], {described_class::HEADER_X_NEXT_ITER_TOKEN => ''}])
+      expect(api.read_folder_content('f1')).to(eq([{'name' => 'b'}]))
+    end
+
+    it 'does not modify the query: the next folder starts at its first page' do
+      query = {'per_page' => 1}
+      pages([[{'name' => 'a'}], {described_class::HEADER_X_NEXT_ITER_TOKEN => 'tok'}], [[], {}], [[{'name' => 'b'}], {}])
+      %w[f1 f2].each { |id| api.read_folder_content(id, query) }
+      expect(queries.map { |sent| sent['iteration_token'] }).to(eq([nil, 'tok', nil]))
+      expect(query).to(eq({'per_page' => 1}))
+    end
+
+    it 'keeps the pages already read when a page fails and exception is false' do
+      pages([[{'name' => 'a'}], {described_class::HEADER_X_NEXT_ITER_TOKEN => 'tok'}])
+      expect(api.read_folder_content('f1', exception: false)).to(eq([{'name' => 'a'}]))
+      expect(warnings).to(include('f1: Aspera::Rest::CallError gone'))
+    end
+
     it 'logs instead of raising when exception is false' do
       described_class.api_options = {accept_v4: false}
       allow(api).to(receive(:read).and_raise(Aspera::Rest::CallError, 'denied'))
@@ -170,12 +208,38 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
 
     it 'stops at the maximum number of items' do
       allow(api).to(receive(:read).and_return([[1, 2, 3], link('t1')]))
-      expect(api.read_with_paging('ops/transfers', {Aspera::Rest::List::MAX_ITEMS => 2})).to(eq([1, 2]))
+      expect(api.read_with_paging('ops/transfers', {Aspera::Rest::List::MAX_ITEMS => 2}).first).to(eq([1, 2]))
+    end
+
+    it 'makes no request when the maximum is 0' do
+      pages
+      expect(api.read_with_paging('ops/transfers', {'max' => 0}).first).to(eq([]))
+      expect(queries).to(be_empty)
+    end
+
+    it 'saves the token of the last request' do
+      pages([[1], link('t1')], [[2], link('t2')], [[], link('t3')])
+      iteration = ['t0']
+      expect(api.read_with_paging('ops/transfers', {active_only: true}, iteration: iteration).first).to(eq([1, 2]))
+      expect(queries.map { |query| query.transform_keys(&:to_s) }).to(eq(%w[t0 t1 t2].map { |token| {'active_only' => true, 'iteration_token' => token} }))
+      expect(iteration).to(eq(['t2']))
+    end
+
+    it 'saves the token of the last request also when it stops at the maximum' do
+      pages([[1], link('t1')], [[2, 3], link('t2')])
+      iteration = []
+      expect(api.read_with_paging('ops/transfers', {'max' => 2}, iteration: iteration).first).to(eq([1, 2]))
+      expect(iteration).to(eq(['t1']))
+    end
+
+    it 'stops when the token does not change' do
+      pages([[1], link('t1')], [[2], link('t1')])
+      expect(api.read_with_paging('ops/transfers').first).to(eq([1, 2]))
     end
 
     it 'warns on an invalid URI in the Link header' do
       allow(api).to(receive(:read).and_return([[1], {'Link' => '<https://node .example.com/x?iteration_token=t1>; rel="next"'}]))
-      expect(api.read_with_paging('ops/transfers')).to(eq([1]))
+      expect(api.read_with_paging('ops/transfers').first).to(eq([1]))
       expect(warnings).to(include(/Invalid URI in Link header/))
     end
   end
@@ -184,7 +248,14 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
     it 'reads pages until a partial page' do
       pages = [[[1, 2], {described_class::HEADER_X_TOTAL_COUNT => '3'}], [[3], {}]]
       allow(api).to(receive(:read)) { pages.shift }
-      expect(api.read_with_pages('users', {'per_page' => 2})).to(eq([1, 2, 3]))
+      expect(api.read_with_pages('users', {'per_page' => 2}).first).to(eq([1, 2, 3]))
+    end
+
+    it 'sends the default page size, and reads until a partial page without total' do
+      pages([[1] * 500, {}], [[2], {}])
+      expect(api.read_with_pages('permissions', {'inherited' => false}).first.length).to(eq(501))
+      expect(queries).to(eq([1, 2].map { |page| {'inherited' => false, 'per_page' => 500, 'page' => page} }))
+      expect(queries.first.keys).to(eq(%w[inherited per_page page]))
     end
 
     it 'raises the error of a page: no partial list, and the spinner is stopped' do

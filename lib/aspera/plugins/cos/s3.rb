@@ -6,6 +6,7 @@
 require_relative '../../assert'
 require_relative '../../rest'
 require_relative '../../rest/error_analyzer'
+require_relative '../../rest/list'
 require 'base64'
 require 'cgi/escape'
 require 'digest'
@@ -27,7 +28,12 @@ module Aspera
         # Fields of the object `Error` of an S3 answer, that are not details of the error
         ERROR_FIELDS = %w[Code Message].freeze
         XML_TYPE = 'application/xml'
-        private_constant :FORCE_ARRAY, :XML_TYPE
+        # Paging of the list of objects
+        NEXT_PAGE = Rest::Paging::Token.new('continuation-token') do |_objects, result|
+          next unless result['IsTruncated'].eql?('true')
+          result['NextContinuationToken'].tap { |token| Aspera.assert(!token.nil?) { 'truncated list without continuation token' } }
+        end
+        private_constant :FORCE_ARRAY, :XML_TYPE, :NEXT_PAGE
 
         class << self
           # Parse an XML answer of the S3 API
@@ -83,19 +89,12 @@ module Aspera
         # @yieldparam page [Hash] `objects` (`Key`, `Size`, `LastModified`) and `prefixes` (names of the common prefixes)
         # @return [void]
         def list_objects(bucket, prefix: '', delimiter: nil)
-          token = nil
-          loop do
-            query = {'list-type' => '2', 'prefix' => prefix}
-            query['delimiter'] = delimiter unless delimiter.nil?
-            query['continuation-token'] = token unless token.nil?
-            result = self.class.parse_xml(request('GET', bucket, query: query))
-            yield({
-              'objects'  => result.fetch('Contents', []),
-              'prefixes' => result.fetch('CommonPrefixes', []).map { |p| p['Prefix'] }
-            })
-            break unless result['IsTruncated'].eql?('true')
-            token = result['NextContinuationToken']
-            Aspera.assert(!token.nil?) { 'truncated list without continuation token' }
+          query = {'list-type' => '2', 'prefix' => prefix, 'delimiter' => delimiter}.compact
+          Rest::List.read_pages(NEXT_PAGE, query: query, into: nil) do |page_query|
+            result = self.class.parse_xml(request('GET', bucket, query: page_query))
+            objects = result.fetch('Contents', [])
+            yield({'objects' => objects, 'prefixes' => result.fetch('CommonPrefixes', []).map { |p| p['Prefix'] }})
+            [objects, result]
           end
           nil
         end
