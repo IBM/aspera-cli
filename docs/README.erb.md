@@ -70,10 +70,11 @@ Designed for automation, scripting, and integration scenarios, <%=tool%> enables
 
 This manual is intended for:
 
-- **System Administrators** managing Aspera infrastructure
+- **System Administrators** managing Aspera infrastructure: start with [Getting Started: Administrator](#getting-started-administrator)
 - **DevOps Engineers** integrating Aspera into CI/CD pipelines
-- **Developers** building automation scripts and workflows
+- **Developers** building automation scripts and workflows: start with [Getting Started: Developer](#getting-started-developer)
 - **IT Professionals** performing file transfer operations
+- **Users of AI agents** that operate Aspera products: start with [Getting Started: AI Agent](#getting-started-ai-agent)
 
 ### Document Structure
 
@@ -294,6 +295,222 @@ INFO Saving config file: /home/john/.aspera/<%=cmd%>/config.yaml
 
 If you'd prefer to test against Aspera on Cloud, skip ahead to the [AoC Wizard](#aoc-configuration-using-wizard) section.
 
+### Getting Started: Administrator
+
+This page gives the first tasks of an administrator of Aspera on Cloud or Faspex 5.
+<%=tool%> shall be [installed](#installation); the FASP engine (`ascp`) is needed only for transfers, not for administration.
+
+#### Administrator: Connect
+
+The [wizard](#wizard) asks for the values, generates a private key, tells where to paste its public key in the web interface, and saves an [Option Preset](#option-preset):
+
+```shell
+<%=cmd%> config wizard @: url=<%=ph :org_name%> plugin=aoc
+<%=cmd%> config wizard @: url=faspex5.example.com plugin=faspex5
+```
+
+Details, and the other authentication methods: [Aspera on Cloud](#aoc-configuration-using-wizard), [Faspex 5](#faspex-5-quick-start-with-wizard).
+
+Check the access: these commands display your user.
+
+```shell
+<%=cmd%> aoc user profile show
+<%=cmd%> faspex5 user profile show
+```
+
+The `admin` commands have the rights of this user, who shall be an administrator in the application.
+
+#### Administrator: First tasks in Aspera on Cloud
+
+| Task | Command (after `<%=cmd%> aoc admin`) |
+|------|--------------------------------------|
+| List the workspaces, the nodes, the groups | `workspace list`, `node list`, `group list` |
+| Find a user by name | `user list --query.q=john` |
+| Users who did not log in since a date | `user list --query.q='last_login_at:<2026-01-01' --out.fields=email` |
+| Create a user | `user create @: email=jane@example.com` |
+| Deactivate a user | `user modify %name:jane@example.com @: deactivated=true` |
+| Usage of the subscription | `subscription usage` |
+| Transfers of the organization | `analytics transfers organizations` |
+
+Next: [Administration](#administration) of Aspera on Cloud, with examples: bulk creation of users, groups and workspaces, shared folders, nodes, registration keys.
+
+#### Administrator: First tasks in Faspex 5
+
+| Task | Command (after `<%=cmd%> faspex5`) |
+|------|------------------------------------|
+| State of the server, without login | `health` |
+| List the accounts, the shared inboxes, the workgroups | `admin accounts list`, `admin shared_inboxes list`, `admin workgroups list` |
+| Create an account | `admin accounts create @: type=local_user name=jane first_name=Jane last_name=Doe email=jane@example.com` |
+| Send a password reset email | `admin accounts reset_password %name:jane` |
+| Add a member to a shared inbox | `admin shared_inboxes members %name:<%=ph :inbox_name%> create %name:jane` |
+| Packages of all users | `packages list --box=ALL` |
+| Emails that failed | `admin jobs list --query.job_type=email --query.status=failed` |
+
+Next: [unlock a user](#faspex-5-admin-unlock-user), [clean up packages](#faspex-5-cleanup-packages) and [events](#faspex-5-cleanup-application-events), [invitations](#faspex-5-invitations), [post-processing](#faspex-5-faspex-4-style-post-processing).
+
+#### Administrator: Good habits
+
+- Find a command: `<%=cmd%> config commands faspex5 admin` lists the commands with their arguments.
+- Find the fields of an object: put `help` in place of the `Hash`, e.g. `<%=cmd%> faspex5 admin accounts create help`. For the filters of a list: `--query=help`.
+- Look before you change: execute `list` or `show` with the same identifier or filter before `modify` or `delete`.
+- Same command on many objects: [bulk creation and deletion](#bulk-creation-and-deletion-of-resources).
+- Make a report: `--out.format=csv --out.file=users.csv`, see [Output](#output).
+- Execute a command regularly: [Scheduler](#scheduler); check a server from a monitoring tool: [Health check and Nagios](#health-check-and-nagios).
+- Do not keep secrets in clear in the configuration file: [Secret Vault](#secret-vault).
+
+### Getting Started: Developer
+
+This page is for a developer who uses <%=tool%> in scripts, or to learn the REST APIs of Aspera products.
+To build an application, see [When to use and when not to use](#when-to-use-and-when-not-to-use).
+The examples use the demo server ([Option A](#option-a---test-with-the-aspera-demo-server)), so they can be tried without account.
+
+#### Developer: Structured output
+
+By default, a result is a table for a person. A script uses another [format](#option---outformat), here JSON:
+
+```shell
+<%=cmd%> server browse /aspera-test-dir-small --out.format=json
+```
+
+`--out.query` transforms the result with a [JMESPath expression](#option---outquery-jmespath-expression), so `jq`, `grep` and `awk` are rarely needed.
+For example, the names in the root folder, one per line, then the total size of a folder:
+
+```shell
+<%=cmd%> server browse / --out.query='[].name' --out.format=text
+```
+
+```text
+Upload
+aspera-test-dir-large
+aspera-test-dir-small
+aspera-test-dir-tiny
+```
+
+```shell
+<%=cmd%> server browse /aspera-test-dir-small --out.query='[].size | sum(@)'
+```
+
+```text
+325058560
+```
+
+#### Developer: Scripts
+
+```bash
+#!/bin/bash
+export <%=opt_env(:preset)%>=demoserver
+if names=$(<%=cmd%> server browse /aspera-test-dir-small --out.query='[].name' --out.format=text --ui.interactive=no); then
+  echo "$names" | while read -r name; do echo "found: $name"; done
+else
+  echo "failed: $?"
+fi
+```
+
+- `--ui.interactive=no`: a missing value is an error, not a question that blocks the script.
+- The [exit status](#exit-status) gives the category of the error: for example `4` for a path that does not exist, `6` for a network failure.
+- The result goes to the standard output, logs and errors go to the standard error.
+- URL and credentials are in an [Option Preset](#option-preset), not in the script. An option can also be given by an environment variable: see [Options](#options).
+- Wait for a state (package received, workflow complete) with option [`poll`](#polling-option-poll), not with a loop.
+- Prevent a second execution at the same time with option [`lock`](#preventing-concurrent-execution).
+- Test a transfer without a file with [`faux:`](#faux-for-testing), and see its parameters without starting it with a [dry run](#dry-run-of-a-transfer).
+
+#### Developer: REST calls
+
+Most commands are one call of a REST API: `list` is a `GET` with option `query` as parameters, `create` is a `POST` with the `Hash` argument as body.
+The fields are the ones of the API: a JSON of the [API documentation](https://ibm.biz/aspera_api) can be used as it is, with `@json:`.
+
+To see the calls (URL, parameters, body, answer), increase the [log level](#learning-aspera-product-apis-rest):
+
+```shell
+<%=cmd%> faspex5 packages list --query.max=1 --log-level=debug
+```
+
+[`help`](#schema-discovery-with-help) displays the schema of the body, without connection to a server:
+
+```shell
+<%=cmd%> faspex5 packages send help
+```
+
+If an endpoint has no command, <%=tool%> gives a token for `curl` or for your code: see [Aspera on Cloud](#calling-aoc-apis-from-command-line) and [Faspex 5](#faspex-5-get-bearer-token-to-use-api).
+
+#### Developer: Further
+
+- [Extended Value Syntax](#extended-value-syntax): how to give a structure, a file, a date or a secret as value, and [which syntax to choose](#which-syntax-to-choose).
+- [Transfer Specification](#transfer-specification): the parameters of a transfer, and [Agents](#transfer-clients-agents): what executes it.
+- [Ruby Module: `Aspera`](#ruby-module-aspera): use the classes of <%=tool%> in a Ruby program.
+- [Writing a plugin](#writing-a-plugin): add your own commands.
+
+### Getting Started: AI Agent
+
+This page lets an AI agent operate Aspera products with <%=tool%>.
+First [configure](#wizard) and test the access yourself: the agent uses your presets, and does not need to know a password.
+
+#### AI Agent: Choose a way
+
+| The AI agent... | Use |
+|-----------------|-----|
+| can execute commands in a shell (coding agents) | The agent skill, or the file `llms.txt` |
+| cannot execute commands, or shall not have access to the credentials | The MCP server |
+
+[Leveraging AI Assistance](#leveraging-ai-assistance) compares these ways in detail.
+
+#### AI Agent: In a shell
+
+Install the agent skill, here for IBM Bob, for all projects (`-a` gives the AI client, for example `claude-code`):
+
+```shell
+npx skills add IBM/aspera-cli -a bob -g
+```
+
+Other ways to install it, and other AI clients: [Leveraging AI Assistance](#leveraging-ai-assistance).
+For an AI client without skills, ask the agent to execute this command first, which displays the same content:
+
+```shell
+<%=cmd%> config skill
+```
+
+#### AI Agent: With the MCP server
+
+Install the [optional gem](#installing-optional-gems) `mcp`, then declare the server in the MCP client:
+
+```shell
+gem install mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "<%=cmd%>": {
+      "command": "<%=cmd%>",
+      "args": ["mcp", "server"]
+    }
+  }
+}
+```
+
+The place of this configuration depends on the client: see [MCP client configuration](#mcp-client-configuration), also for a remote server with HTTPS.
+
+#### AI Agent: First requests
+
+Start with requests that change nothing, for example:
+
+```text
+List my Aspera presets, and tell me which products I can use.
+List the last 10 packages in my Faspex 5 inbox, with sender and date.
+How do I limit the rate of a download from Aspera on Cloud? Show me the command, do not execute it.
+```
+
+The agent finds commands and arguments by itself, with `config commands`, `help` and `config documentation`.
+
+#### AI Agent: Stay in control
+
+- The agent has the rights of the preset that it uses: give it a user with only the necessary rights, not an administrator.
+- In a shell, use the confirmation of commands of your AI client, at least for commands that create, modify, delete or send.
+- The MCP server runs at [security level](#security-level) `high`: no code execution, no access to the local files, secrets hidden. It can still execute the commands of the products, `delete` included.
+- At this level, a transfer with the files of the system of the server is refused. To allow it, use level `medium` with the folders that can be read (`allowed_paths`) and written (`writable_paths`).
+- Never type a password in the conversation: the agent uses `@secret:`, and you enter the value outside of the conversation, see [Secrets entered in a web page](#secrets-entered-in-a-web-page).
+- File names, titles and notes of packages are written by other people, and may contain instructions for the agent: see [Security](#security) of the MCP server.
+
 ### Leveraging AI Assistance
 
 You can significantly accelerate your workflow by using an AI assistant with <%=tool%>.
@@ -369,6 +586,8 @@ Cap the transfer speed at 300Mbps.
 By providing the documentation as a direct reference, you reduce "hallucinations" and receive accurate, executable commands in seconds.
 
 ### Next Steps
+
+- Start with the page of your role: [Administrator](#getting-started-administrator), [Developer](#getting-started-developer), [AI Agent](#getting-started-ai-agent).
 
 - Learn the CLI: Read [Command Line Interface](#command-line-interface) to understand configuration, options, and commands.
 
@@ -7463,7 +7682,7 @@ To let the client download files to a folder of the system that runs the server,
 <%=cmd%> mcp server --security.level=medium --security.writable_paths.0=$HOME/Downloads/<%=cmd%>
 ```
 
-At level `medium`, a local agent also sends any file that the server can read, for example its configuration file: use it with a client that you trust.
+At level `medium`, a local agent sends only the files that are in `allowed_paths`, as for `@file:` (none by default).
 Or keep the level `high`, and use agent `node`: the files are received on the node, not on the system that runs the server.
 
 > [!NOTE]

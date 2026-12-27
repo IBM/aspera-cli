@@ -59,6 +59,14 @@ ascli server download /aspera-test-dir-small/10MB.1
 
 Watch it first: [IBM Aspera in 60 seconds](https://youtu.be/TBf1W1mmX0A) (video, 1 min 23 s), more demos on the [Aspera CLI YouTube channel](https://www.youtube.com/@AsperaCLI).
 
+## Getting started by audience
+
+| You are... | Start here |
+| ---------- | ---------- |
+| An **administrator** of Aspera on Cloud or Faspex 5 | [Connect, then the first tasks: users, packages, usage](https://github.com/IBM/aspera-cli/blob/main/docs/README.md#getting-started-administrator) |
+| A **developer** | [JSON output, scripts, REST calls](https://github.com/IBM/aspera-cli/blob/main/docs/README.md#getting-started-developer) |
+| Using an **AI agent** | [Agent skill or MCP server, first requests, control](https://github.com/IBM/aspera-cli/blob/main/docs/README.md#getting-started-ai-agent) |
+
 ## Examples
 
 ```bash
