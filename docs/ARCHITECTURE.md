@@ -129,7 +129,7 @@ The plugin architecture enables modular command implementation for different Asp
 
 **Product Plugins** (registered and exposed as top-level commands):
 
-- [`aoc/commands.rb`](../lib/aspera/plugins/aoc/commands.rb) - Aspera on Cloud
+- [`aoc/commands.rb`](../lib/aspera/plugins/aoc/commands.rb) - Aspera on Cloud. Large groups of commands are in modules that it includes, each one declares its commands with a class method: [`commands/packages.rb`](../lib/aspera/plugins/aoc/commands/packages.rb), [`commands/short_links.rb`](../lib/aspera/plugins/aoc/commands/short_links.rb), [`commands/workflows.rb`](../lib/aspera/plugins/aoc/commands/workflows.rb) (the operations on workflows are in class [`Aoc::Automation`](../lib/aspera/plugins/aoc/automation.rb), without CLI)
 - [`ats/commands.rb`](../lib/aspera/plugins/ats/commands.rb) - Aspera Transfer Service
 - [`faspex5/commands.rb`](../lib/aspera/plugins/faspex5/commands.rb) - Faspex 5
 - [`shares/commands.rb`](../lib/aspera/plugins/shares/commands.rb) - Aspera Shares
@@ -416,7 +416,7 @@ end
 | `faspex5 admin nodes shared_folders user` | `sf_id` | [`setup_admin_nodes_shared_folders_user`](../lib/aspera/plugins/faspex5/commands.rb) → `user_path:` |
 | `node access_keys do` | `access_key_id` | [`setup_access_key_do`](../lib/aspera/plugins/node/commands.rb) → `do_root_file_id:` |
 | `node access_keys do <id> permission` | `path` | [`setup_access_key_do_permission`](../lib/aspera/plugins/node/commands.rb) → `apifid:` |
-| `aoc packages shared_inboxes short_link` | `link_type`, `dropbox_id` | [`setup_packages_short_link`](../lib/aspera/plugins/aoc/commands.rb) → `shared_data:`, … |
+| `aoc packages shared_inboxes short_link` | `link_type`, `dropbox_id` | [`setup_packages_short_link`](../lib/aspera/plugins/aoc/commands/short_links.rb) → `shared_data:`, … |
 
 ---
 

@@ -5,14 +5,12 @@
 
 # Unit tests for the import of an AoC Automation workflow — no server needed.
 
-require_relative '../../../cli/context'
-require_relative '../../../cli/parser'
-require_relative '../commands'
+require_relative '../automation'
 
 module Aspera
   module Plugins
     module Aoc
-      RSpec.describe(Commands) do
+      RSpec.describe(Automation) do
         # Fake Automation API: records calls and enforces the rule of the real API,
         # an action is accepted only if its step is already in the `step_order` of the workflow.
         let(:api_class) do
@@ -87,27 +85,16 @@ module Aspera
           }
         end
 
-        # @param api [Object] fake Automation API
-        # @return [Aoc] plugin that uses the fake API
-        def plugin(api)
-          context = Cli::Context.new
-          context.man_header = false
-          context.options = Cli::Parser.new('test', [])
-          instance = described_class.new(context: context)
-          instance.instance_variable_set(:@automation_api, api)
-          instance
-        end
-
-        describe '#workflow_import_data' do
+        describe '#import' do
           it 'adds each step to the workflow before creating its actions' do
             api = api_class.new
-            plugin(api).send(:workflow_import_data, manifest)
+            described_class.new(api).import(manifest)
             expect(api.workflow['step_order']).to(eq(%w[101 103]))
           end
 
           it 'replaces references in all strings of the action data, not only in substitution templates' do
             api = api_class.new
-            plugin(api).send(:workflow_import_data, manifest)
+            described_class.new(api).import(manifest)
             data = api.calls.reverse.find { |c| c[0] == :create && c[1] == 'actions' }[2]['data']
             expect(data['message']).to(eq('Got {{{step_id_101.action_id_102.filename}}}'))
             expect(data['substitutions'].first['template']).to(eq('{{{step_id_101.action_id_102.filename}}}'))
@@ -115,13 +102,13 @@ module Aspera
 
           it 'deletes the partial workflow when a call fails, and raises the error' do
             api = api_class.new(fail_on_action: 'email_notification')
-            expect { plugin(api).send(:workflow_import_data, manifest) }.to(raise_error(RuntimeError, 'rejected action'))
+            expect { described_class.new(api).import(manifest) }.to(raise_error(RuntimeError, 'rejected action'))
             expect(api.calls.last).to(eq([:delete, 'workflows/1']))
           end
         end
 
         describe '#remap_references' do
-          let(:remap) { ->(data, steps, actions) { plugin(nil).send(:remap_references, data, steps, actions) } }
+          let(:remap) { ->(data, steps, actions) { described_class.new(nil).send(:remap_references, data, steps, actions) } }
 
           it 'replaces identifiers once, even if a new identifier is also an old reference' do
             result = remap.call('{{{step_id_1.action_id_2.out}}}', {'1' => '2'}, {'2' => '1'})

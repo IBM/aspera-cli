@@ -22,6 +22,9 @@ using Rainbow
 module Aspera
   module Plugins
     module Aoc
+      # Key of the schema of the AoC API (see `plugin.yaml`)
+      AOC_SCHEMA = 'aoc'
+
       # Aspera on Cloud API client
       class Api < Rest::Client
         include Rest::List

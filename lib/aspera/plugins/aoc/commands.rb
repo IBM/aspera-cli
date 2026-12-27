@@ -9,14 +9,15 @@ require_relative '../../cli/hints'
 require_relative '../../cli/mailer'
 require_relative '../node/commands'
 require_relative '../ats/commands'
-require_relative '../../cli/special_values'
 require_relative '../../environment'
 require_relative '../../cli/wizard'
 require_relative '../node/agent'
-require_relative '../../transfer/result'
 require_relative '../../transfer/spec'
 require_relative 'api'
 require_relative 'admin_resources'
+require_relative 'commands/short_links'
+require_relative 'commands/packages'
+require_relative 'commands/workflows'
 require_relative '../node/api'
 require_relative '../../persistency_action_once'
 require_relative '../../id_generator'
@@ -25,7 +26,6 @@ require_relative 'graphql'
 require_relative '../../rainbow'
 require_relative '../xfer/transfer_agent'
 require_relative '../faspex4/gateway_options'
-require 'securerandom'
 require 'date'
 using Rainbow
 
@@ -33,24 +33,17 @@ module Aspera
   module Plugins
     module Aoc
       class Commands < Cli::Plugins::Base
-        # Keys of the schemas of the bundle (see `plugin.yaml`): AoC API, AoC Automation API, options
-        AOC_SCHEMA = 'aoc'
-        AUTOMATION_SCHEMA = 'automation'
+        include ShortLinks
+        include Packages
+        include Workflows
+
+        # Key of the schema of options (see `plugin.yaml`)
         PACKAGE_FOLDER_OPTIONS = 'aoc_opts:components.schemas.PackageFolderOptions'
         # default redirect for AoC web auth
         REDIRECT_LOCALHOST = 'http://localhost:12345'
         # admin objects that can be manipulated (see admin_resources.rb)
         ADMIN_OBJECTS = AdminResources::OBJECTS
-        # query to list fully received packages
-        PACKAGE_RECEIVED_BASE_QUERY = {
-          'archived'    => false,
-          'has_content' => true,
-          'received'    => true,
-          'completed'   => true
-        }.freeze
-        PACKAGE_LIST_DEFAULT_FIELDS = %w[id name created_at files_completed bytes_transferred].freeze
-
-        private_constant :REDIRECT_LOCALHOST, :ADMIN_OBJECTS, :PACKAGE_RECEIVED_BASE_QUERY, :PACKAGE_LIST_DEFAULT_FIELDS
+        private_constant :REDIRECT_LOCALHOST, :ADMIN_OBJECTS
         application_name 'Aspera on Cloud'
 
         class << self
@@ -72,40 +65,6 @@ module Aspera
               version: Api.saas_url?(base_url) ? 'SaaS' : 'Self-managed',
               url:     base_url
             }
-          end
-
-          # Get folder path that does not exist
-          # @param base   [String]  Base folder path
-          # @param always [Boolean] `true` always add number, `false` only if base folder already exists
-          # @return [String] Folder path that does not exist, with possible .<number> extension
-          def next_available_folder(base, always: false)
-            counter = always ? 1 : 0
-            loop do
-              result = counter.zero? ? base : "#{base}.#{counter}"
-              return result unless Dir.exist?(result)
-              counter += 1
-            end
-          end
-
-          # Get folder path that does not exist
-          # If it exists, an extension is added
-          # or a sequential number if extension == :seq
-          # @param package_info       [Hash]   Package information
-          # @param destination_folder [String] Base folder
-          # @param fld                [Array]  List of fields of package
-          # @return [String] Folder path in destination folder
-          def unique_folder(package_info, destination_folder, fld: nil, seq: false, opt: false)
-            Aspera.assert_array_all(fld, String, type: Cli::BadArgument) { 'fld' }
-            Aspera.assert_values(fld.length, [1, 2], type: Cli::BadArgument) { 'fld length' }
-            # Existence is checked in the destination folder
-            folder = File.join(destination_folder, Environment.instance.sanitized_filename(package_info[fld[0]].to_s))
-            if seq
-              folder = next_available_folder(folder, always: !opt)
-            elsif fld[1] && (Dir.exist?(folder) || !opt)
-              # NOTE: it might already exist
-              folder = "#{folder}.#{Environment.instance.sanitized_filename(package_info[fld[1]].to_s)}"
-            end
-            folder
           end
 
           # @return [String] AoC REST path for an admin resource type
@@ -141,49 +100,6 @@ module Aspera
               modify_schema:   (Schema::Registry.req_body(AOC_SCHEMA, "#{schema_path}#{'/{id}' unless cfg[:singleton]}.put") if in_schema),
               query_component: AOC_SCHEMA
             }
-          end
-
-          # Optional `Hash` argument of short link create and modify, merged into the request body
-          # @param endpoint [String] endpoint of the request body schema, e.g. `short_links.post`
-          # @return [Hash] argument declaration
-          def short_link_argument(endpoint)
-            {
-              name: :short_link, type: Hash, mandatory: false, default: {},
-              description: 'Merged into the request body, and: `password` (link password), `access_levels` (shared folder only)',
-              schema: Schema::Registry.req_body(AOC_SCHEMA, endpoint)
-            }
-          end
-
-          # DSL class method: declare the 5 short link leaf commands under the given node.
-          # The node itself is declared by the caller, with its arguments and setup.
-          # @param parent [Symbol, Array<Symbol>] path relative to current scope, e.g. :short_link
-          def short_link_commands(parent)
-            commands_under(parent) do
-              command(
-                :create, description: operation_description(:create, 'short link'),
-                arguments: [short_link_argument('short_links.post')],
-                action: ->(short_link: {}, **ctx) { short_link_create(short_link, **ctx) }
-              )
-              command(
-                :modify, description: operation_description(:modify, 'short link'),
-                arguments: [{name: :short_link_id, type: :identifier}, short_link_argument('short_links/{id}.put')],
-                action: ->(short_link: {}, **ctx) { short_link_modify(short_link, **short_link_fetch_list(**ctx), **ctx) }
-              )
-              command(
-                :list, description: operation_description(:list, 'short link'), query_schema: SHORT_LINK_QUERY_SCHEMA,
-                action: ->(**ctx) { short_link_list(**short_link_fetch_list(**ctx)) }
-              )
-              command(
-                :show, description: operation_description(:show, 'short link'),
-                arguments: [{name: :short_link_id, type: :identifier}],
-                action: ->(**ctx) { short_link_show(**short_link_fetch_list(**ctx), **ctx) }
-              )
-              command(
-                :delete, description: operation_description(:delete, 'short link'),
-                arguments: [{name: :short_link_id, type: :identifier}],
-                action: ->(**ctx) { short_link_delete(**short_link_fetch_list(**ctx), **ctx) }
-              )
-            end
           end
         end
 
@@ -383,44 +299,14 @@ module Aspera
           result
         end
 
-        # Translates `dropbox_name` to `dropbox_id` and fills current workspace_id
-        def resolve_dropbox_name_default_ws_id(query)
-          if query.key?('dropbox_name')
-            # convenience: specify name instead of id
-            Aspera.assert(!query.key?('dropbox_id'), type: Cli::BadArgument) { 'Use field dropbox_name or dropbox_id, not both' }
-            # TODO : craft a query that looks for dropbox only in current workspace
-            query['dropbox_id'] = aoc_api.lookup_with_q('dropboxes', value: query.delete('dropbox_name'))['id']
-          end
-          workspace_id_hash(query, string: true)
-          # by default show dropbox packages only for dropboxes
-          query['exclude_dropbox_packages'] = !query.key?('dropbox_id') unless query.key?('exclude_dropbox_packages')
-        end
-
-        # List all packages from the API using the current `--query` option.
-        # The special `max` key is extracted *before* the API call and returned separately,
-        # so callers that apply a post-API filter (e.g. once_only) can enforce the limit
-        # after filtering rather than before.
-        # @return [Array(Array<Hash>, Integer, Integer)] Packages, total number of packages, max (or `nil`)
-        def list_all_packages_with_query
-          query = query_read_delete(default: {}, schema: Schema::Registry.query_params(AOC_SCHEMA, 'packages'))
-          Aspera.assert_type(query, Hash, type: Cli::BadArgument) { 'query' }
-          PACKAGE_RECEIVED_BASE_QUERY.each { |k, v| query[k] = v unless query.key?(k) }
-          resolve_dropbox_name_default_ws_id(query)
-          # Extract `max` before paging so callers can apply it after post-API filtering
-          max_items = Rest::List.extract_max(query)
-          return *aoc_api.read_with_paging('packages', query.compact), max_items
-        end
-
         # Arguments of the node-to-node `transfer` command (files, admin node do, shared folder node)
         TRANSFER_ARGS = [{name: :direction, allowed: %i[push pull]}, {name: :source_folder}].freeze
         # Mount of the Node plugin Gen4 commands (`node access_keys do <id> ...`), instance: set per mount point
         NODE_GEN4_MOUNT = AdminResources::NODE_GEN4_MOUNT
-        # Package identifier argument, `%name:` selector (lookup method shared with `admin package`)
-        PACKAGE_ID_ARG = {name: :package_id, type: :identifier, lookup: :lookup_aoc_package_id}.freeze
         # Resource of analytics events (`admin analytics transfers|files`)
         EVENT_RESOURCE_TYPE_ARG = {name: :event_resource_type, allowed: %i[organizations users nodes]}.freeze
         EVENT_RESOURCE_ID_ARG = {name: :event_resource_id, description: 'Resource identifier, empty for the one of the current user'}.freeze
-        private_constant :TRANSFER_ARGS, :NODE_GEN4_MOUNT, :PACKAGE_ID_ARG, :EVENT_RESOURCE_TYPE_ARG, :EVENT_RESOURCE_ID_ARG
+        private_constant :TRANSFER_ARGS, :NODE_GEN4_MOUNT, :EVENT_RESOURCE_TYPE_ARG, :EVENT_RESOURCE_ID_ARG
 
         # Node API on a Gen4 node, and its root file id.
         # @param node_id [String]      Node identifier
@@ -506,48 +392,6 @@ module Aspera
             base_url: "#{aoc_api.base_url.gsub('/api/v1', '')}/analytics/v2",
             auth:     {params: {scope: Api::Scope::ADMIN_USER}}
           }))
-        end
-
-        # Purpose of a short link, by link type (the purpose of its URL token depends on the shared resource)
-        SHORT_LINK_PURPOSES = {public: 'token_auth_redirection', private: 'shared_folder_auth_link'}.freeze
-        # Query parameters of short link list
-        SHORT_LINK_QUERY_SCHEMA = Schema::Registry.query_params(AOC_SCHEMA, 'short_links')
-
-        # Build the list_params hash used by delete/list/show/modify short link operations.
-        # @return [Hash]
-        def short_link_list_params(shared_data:, link_type:, token_purpose:, short_link_purpose:, **ctx)
-          query = if link_type.eql?(:private)
-            shared_data
-          else
-            {url_token_data: {data: shared_data, purpose: token_purpose}}
-          end
-          # String keys: the user's `--query` overrides them
-          list_params = {'json_query' => query.to_json, 'purpose' => short_link_purpose, 'sort' => '-created_at'}
-          # `edit_access` requires `file_id` and `node_id`: shared folder links only
-          list_params['edit_access'] = true if ctx.key?(:shared_apifid)
-          list_params
-        end
-
-        # @return [PersistencyActionOnce, nil] persistency object if option `once_only` is used.
-        def package_persistency
-          return unless options.get_option(:once_only, mandatory: true)
-          # TODO: add query info to id
-          PersistencyActionOnce.new(
-            manager: persistency,
-            data: [],
-            id: IdGenerator.from_list(
-              'aoc_recv',
-              options.get_option(:url, mandatory: true),
-              aoc_api.workspace_info[:id],
-              aoc_api.additional_persistence_ids
-            )
-          )
-        end
-
-        def reject_packages_from_persistency(all_packages, skip_ids_persistency)
-          return if skip_ids_persistency.nil?
-          skip_package = skip_ids_persistency.data.to_h { |i| [i, true] }
-          all_packages.reject! { |pkg| skip_package[pkg['id']] }
         end
 
         # --- DSL command declarations ---
@@ -874,42 +718,7 @@ module Aspera
           end
         end
 
-        # packages sub-commands — instance commands consume package_id
-        # Not `crud_commands`: `list` has its own query and `once_only` persistency.
-        commands_under :packages do
-          command :shared_inboxes, description: 'Manage shared inboxes'
-          command :send, description: 'Send a package', transfer_paths: :send,
-            arguments: [{name: :package, type: Hash, schema: Schema::Registry.req_body(AOC_SCHEMA, 'packages.post')}]
-          command :receive, description: 'Receive packages', aliases: [:recv], transfer_paths: :receive,
-            arguments: [PACKAGE_ID_ARG]
-          command :list, description: 'List packages'
-          command :show, description: 'Show a package',
-            arguments: [PACKAGE_ID_ARG],
-            action: ->(package_id:, **) { Cli::Result::SingleObject.new(aoc_api.read("packages/#{package_id}")) }
-          command :download_counts, description: 'List the downloads of a package by user', arguments: [PACKAGE_ID_ARG],
-            action: ->(**ctx) { action_admin_package_download_counts(**ctx) }
-          command :delete, description: 'Delete packages',
-            arguments: [PACKAGE_ID_ARG.merge(bulk: true)]
-          command(
-            :modify, description: 'Modify a package',
-            arguments: [PACKAGE_ID_ARG, {name: :package, type: Hash}],
-            action: lambda do |package:, package_id:, **|
-              aoc_api.update("packages/#{package_id}", package)
-              Cli::Result::Status.new('modified')
-            end
-          )
-        end
-
-        commands_under %i[packages shared_inboxes] do
-          command :list,       description: 'List shared inboxes'
-          command :show,       description: 'Show a shared inbox',
-            arguments: [{name: :dropbox_id, type: :identifier, lookup: :lookup_aoc_dropbox_id}],
-            action: ->(dropbox_id:, **) { Cli::Result::SingleObject.new(aoc_api.read("dropboxes/#{dropbox_id}")) }
-          command :short_link, description: 'Manage shared inbox short links',
-            arguments: [{name: :link_type, allowed: %i[public]}, {name: :dropbox_id, type: :identifier, lookup: :lookup_aoc_dropbox_id}],
-            setup: :setup_packages_short_link
-          short_link_commands :short_link
-        end
+        package_commands
 
         # files sub-commands: Gen4 commands are mounted, plus AoC-specific commands
         commands_under :files do
@@ -921,120 +730,7 @@ module Aspera
             action: ->(direction:, source_folder:, **) { nodegen4_transfer(aoc_api.home[:node_id], file_id: aoc_api.home[:file_id], scope: Node::Api::Scope::USER, direction: direction, source_folder: source_folder) }
         end
 
-        # automation sub-commands
-        # Automation API: a workflow has ordered steps (step_order), a step has ordered actions (action_order)
-        AUTOMATION_CRUD = {api: :@automation_api, body_component: AUTOMATION_SCHEMA}.freeze
-        private_constant :AUTOMATION_CRUD
-        AOC_AUTOMATION_GUIDE_URLS = [
-          'https://raw.githubusercontent.com/laurent-martin/aspera-orchestrator-plugins-doc/main/docs/aoc/aoc-automation-development-guide.md'
-        ].freeze
-        commands_under :automation do
-          command :guide, description: 'AoC Automation Development Guide (from GitHub, no AoC connection needed)'
-          command :workflows, description: 'Manage workflows', setup: :setup_automation_api
-          command :instances, description: 'Manage workflow instances (jobs)', setup: :setup_automation_api
-          command :steps, description: 'Manage workflow steps', setup: :setup_automation_api
-          command :actions, description: 'Manage workflow actions', setup: :setup_automation_api
-
-          commands_under :guide do
-            command :toc, description: 'List sections of the AoC Automation Development Guide: level, title, anchor',
-              arguments: [{name: :level, type: Integer, mandatory: false, default: 3}],
-              action: ->(level: 3, **) { automation_guide_toc(level) }
-            command :full, description: 'Display the whole AoC Automation Development Guide',
-              action: ->(**) { Cli::Result::Text.new(automation_guide_document) }
-            command :section, description: 'Display one section of the guide (anchor given by `toc`)',
-              arguments: [{name: :anchor, type: String}],
-              action: ->(anchor:, **) { automation_guide_section(anchor) }
-          end
-          commands_under :workflows do
-            crud_commands(**AUTOMATION_CRUD, entity: 'workflows', items_key: 'workflows', query_component: AUTOMATION_SCHEMA)
-            command :details, description: 'Get full workflow structure with all steps and actions',
-              arguments: [{name: :workflow_id, type: :identifier}],
-              action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(workflow_details(workflow_id)) }
-            command :export, description: 'Export workflow definition to a portable structure',
-              arguments: [{name: :workflow_id, type: :identifier}],
-              action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(workflow_export_data(workflow_id)) }
-            command :import, description: 'Import workflow definition and create steps and actions',
-              arguments: [{name: :workflow, type: Hash, description: 'Workflow structure with steps and actions'}],
-              action: ->(workflow:, **) { Cli::Result::SingleObject.new(workflow_import_data(workflow)) }
-            command :duplicate, description: 'Duplicate workflow and all its steps and actions',
-              arguments: [{name: :workflow_id, type: :identifier},
-                          {name: :name, type: String, mandatory: false, default: nil, description: 'New workflow name'}],
-              action: ->(workflow_id:, name:, **) { Cli::Result::SingleObject.new(workflow_duplicate(workflow_id, new_name: name)) }
-            command :launch, description: 'Launch a workflow',
-              arguments: [{name: :workflow_id, type: :identifier}],
-              action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(@automation_api.create("workflows/#{workflow_id}/launch", {})) }
-            command :update_state, description: 'Update state of workflow',
-              arguments: [{name: :workflow_id, type: :identifier},
-                          {name: :state, type: Hash, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'workflows/{id}/update_state.put')}],
-              action: ->(workflow_id:, state:, **) { Cli::Result::SingleObject.new(@automation_api.update("workflows/#{workflow_id}/update_state", state)) }
-            command(
-              :cancel_instances, description: 'Cancel all jobs of workflow',
-              arguments: [{name: :workflow_id, type: :identifier}],
-              action: lambda do |workflow_id:, **|
-                @automation_api.update("workflows/#{workflow_id}/cancel_instances", {})
-                Cli::Result::Status.new('canceled')
-              end
-            )
-            command(
-              :delete_instances, description: 'Delete all jobs of workflow',
-              arguments: [{name: :workflow_id, type: :identifier}],
-              action: lambda do |workflow_id:, **|
-                @automation_api.delete("workflows/#{workflow_id}/delete_instances")
-                Cli::Result::Status.new('deleted')
-              end
-            )
-            command :action, description: 'Manage actions of workflow',
-              arguments: [{name: :workflow_id, type: :identifier}]
-            command :permissions, description: 'Manage permissions of workflow',
-              arguments: [{name: :workflow_id, type: :identifier}]
-          end
-          # workflow_id is resolved by the parent command
-          commands_under %i[workflows action] do
-            command :list,   description: 'List actions of all steps of workflow'
-            command :create, description: 'Add a step with one action at the end of workflow',
-              arguments: [{name: :action, type: Hash, mandatory: false, default: {}, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'actions.post')}]
-          end
-          commands_under %i[workflows permissions] do
-            # API requires query parameter workflow_id
-            command(
-              :list, description: 'List permissions of workflow',
-              query_schema: Schema::Registry.query_params(AUTOMATION_SCHEMA, 'workflow_permissions'),
-              action: lambda do |workflow_id:, **|
-                schema = Schema::Registry.query_params(AUTOMATION_SCHEMA, 'workflow_permissions')
-                query = (query_read_delete(schema: schema) || {}).merge('workflow_id' => workflow_id)
-                Cli::Result::ObjectList.new(@automation_api.read('workflow_permissions', query))
-              end
-            )
-            command(
-              :create, description: 'Create a permission on workflow',
-              arguments: [{name: :workflow_permission, type: Hash, bulk: true, schema: Schema::Registry.req_body(AUTOMATION_SCHEMA, 'workflow_permissions.post')}],
-              action: lambda do |workflow_id:, workflow_permission:, **|
-                bulk_result(workflow_permission, command: :create) do |params|
-                  @automation_api.create('workflow_permissions', params.merge('workflow_id' => workflow_id))
-                end
-              end
-            )
-            crud_commands(**AUTOMATION_CRUD, entity: 'workflow_permissions', name: 'workflow permission', operations: %i[modify delete])
-          end
-          commands_under :instances do
-            crud_commands(
-              **AUTOMATION_CRUD, entity: 'workflow_instances', name: 'workflow instance', operations: %i[list delete],
-              items_key: 'workflow_instances', query_component: AUTOMATION_SCHEMA
-            )
-            command :show, description: 'Show a workflow instance (job), by identifier or by UUID',
-              arguments: [{name: :workflow_instance_id, type: :identifier}],
-              action: ->(workflow_instance_id:, **) { Cli::Result::SingleObject.new(workflow_instance_find(workflow_instance_id)) }
-            command :cancel, description: 'Cancel workflow instance',
-              arguments: [{name: :workflow_instance_id, type: :identifier}],
-              action: ->(workflow_instance_id:, **) { Cli::Result::SingleObject.new(@automation_api.update("workflow_instances/#{workflow_instance_id}", {'status' => 'canceled'})) }
-          end
-          commands_under :steps do
-            crud_commands(**AUTOMATION_CRUD, entity: 'steps', operations: %i[create show modify delete])
-          end
-          commands_under :actions do
-            crud_commands(**AUTOMATION_CRUD, entity: 'actions', operations: %i[create show modify delete])
-          end
-        end
+        automation_commands
 
         # --- setup methods ---
 
@@ -1049,13 +745,6 @@ module Aspera
           {}
         end
 
-        # Build automation API and store in @automation_api ivar.
-        def setup_automation_api(**)
-          change_api_scope(Api::Scope::ADMIN_USER)
-          @automation_api = Rest::Client.new(**aoc_api.params, base_url: aoc_api.base_url.gsub('/api/', '/automation/'))
-          {}
-        end
-
         # --- handler methods ---
 
         def action_reminder(**)
@@ -1063,267 +752,6 @@ module Aspera
           no_auth_api = Api.new(url: options.get_option(:url), auth: :none)
           no_auth_api.create('organization_reminders', {email: user_email})
           return Cli::Result::Status.new("List of organizations user is member of, has been sent by e-mail to #{user_email}")
-        end
-
-        # packages > send
-        def action_packages_send(package:, **)
-          # The package is created before the transfer
-          transfer.assert_no_dry_run
-          package_data = package
-          new_user_option = options.get_option(:new_user_option)
-          option_validate = options.get_option(:validate_metadata)
-          workspace_id_hash(package_data, string: true) unless package_data.key?('workspace_id')
-          if !aoc_api.public_link.nil?
-            aoc_api.assert_public_link_types(%w[send_package_to_user send_package_to_dropbox])
-            box_type = aoc_api.public_link['purpose'].split('_').last
-            package_data['recipients'] = [{'id' => aoc_api.public_link['data']["#{box_type}_id"], 'type' => box_type}]
-            package_data['workspace_id'] = aoc_api.public_link['data']['workspace_id']
-          end
-          package_data['encryption_at_rest'] = true if transfer.user_transfer_spec['content_protection'].eql?('encrypt')
-          created_package = aoc_api.create_package_simple(package_data, option_validate, new_user_option)
-          return Xfer::TransferAgent.result_object_transfer(created_package[:info], transfer.start(created_package[:spec], direction: Aspera::Transfer::Spec::DIRECTION_SEND, oauth_api: created_package[:node]))
-        end
-
-        # packages > receive — package_id: from arguments:(:identifier) (or overridden by public_link)
-        def action_packages_receive(package_id:, **)
-          ids_to_download = if aoc_api.public_link.nil?
-            package_id
-          else
-            aoc_api.assert_public_link_types(['view_received_package'])
-            aoc_api.public_link['data']['package_id']
-          end
-          skip_ids_persistency = package_persistency
-          case ids_to_download
-          when Cli::SpecialValues::INIT
-            all_packages, = list_all_packages_with_query
-            Aspera.assert(skip_ids_persistency, 'INIT requires option once_only', type: Cli::BadArgument)
-            skip_ids_persistency.data.clear.concat(all_packages.map { |e| e['id'] })
-            skip_ids_persistency.save
-            return Cli::Result::Status.new("Initialized skip for #{skip_ids_persistency.data.count} package(s)")
-          when Cli::SpecialValues::ALL
-            all_packages, _total, max_items = list_all_packages_with_query
-            reject_packages_from_persistency(all_packages, skip_ids_persistency)
-            all_packages = all_packages[0, max_items] if max_items
-            ids_to_download = all_packages.map { |e| e['id'] }
-            formatter.display_status("Found #{ids_to_download.length} package(s).")
-          else
-            ids_to_download = Array(ids_to_download)
-            Aspera.assert_array_all(ids_to_download, String, type: Cli::BadArgument) { 'Package id(s)' }
-          end
-          ts_paths = transfer.ts_source_paths(default: ['.'])
-          per_package_def = options.get_option(:package_folder).symbolize_keys
-          save_metadata = per_package_def.delete(:inf)
-          destination_folder = transfer.destination_folder(Aspera::Transfer::Spec::DIRECTION_RECEIVE)
-          result_transfer = []
-          ids_to_download.each do |package_id|
-            package_info = aoc_api.read("packages/#{package_id}")
-            package_node_api = aoc_api.node_api_from(
-              node_id: package_info['node_id'],
-              package_info: package_info,
-              **workspace_id_hash(name: true)
-            )
-            transfer_spec = package_node_api.transfer_spec_gen4(
-              package_info['contents_file_id'],
-              Aspera::Transfer::Spec::DIRECTION_RECEIVE,
-              {'paths'=> ts_paths}
-            )
-            transfer.user_transfer_spec['destination_root'] = self.class.unique_folder(package_info, destination_folder, **per_package_def) unless per_package_def.empty?
-            dest_folder = transfer.user_transfer_spec['destination_root'] || destination_folder
-            formatter.display_status(%Q{Downloading package: [#{package_info['id']}] "#{package_info['name']}" to [#{dest_folder}]})
-            statuses = transfer.start(transfer_spec, direction: Aspera::Transfer::Spec::DIRECTION_RECEIVE, oauth_api: package_node_api)
-            # Not after a failure: the folder may not exist, and that error would hide the one of the transfer.
-            # Written on the local host, also when the agent writes the files on another host (e.g. `node`)
-            File.write(Cli::Security.instance.writable_path(File.join(dest_folder, "#{Environment.plain_filename(package_id)}.info.json")), package_info.to_json) if save_metadata && !statuses.is_a?(Aspera::Transfer::Result::DryRun) && !statuses.is_a?(Aspera::Transfer::Result::Error)
-            result_transfer.push({'package' => package_id, Xfer::TransferAgent::STATUS_FIELD => statuses})
-            if skip_ids_persistency && statuses.is_a?(Aspera::Transfer::Result::Success)
-              skip_ids_persistency.data.push(package_id)
-              skip_ids_persistency.save
-            end
-          end
-          return Xfer::TransferAgent.result_transfer_multiple(result_transfer)
-        end
-
-        # packages > list
-        def action_packages_list(**)
-          packages, total, max_items = list_all_packages_with_query
-          skip_ids_persistency = package_persistency
-          reject_packages_from_persistency(packages, skip_ids_persistency)
-          packages = packages[0, max_items] if max_items
-          display_fields = PACKAGE_LIST_DEFAULT_FIELDS
-          display_fields += ['workspace_id'] if aoc_api.workspace_info[:id].nil?
-          Cli::Result::ObjectList.new(packages, fields: display_fields, total: total)
-        end
-
-        # packages > delete
-        def action_packages_delete(package_id:, **)
-          bulk_result(package_id, command: :delete) do |one_id|
-            Aspera.assert_type(one_id, String, Integer, type: Cli::BadArgument) { 'identifier' }
-            aoc_api.delete("packages/#{one_id}")
-          end
-        end
-
-        # Used as `instance:` of the mount on packages: node of the package contents
-        # @return [Array(Node, Hash)]
-        def package_node_plugin(package_id:, **)
-          package_info = aoc_api.read("packages/#{package_id}")
-          # An id that is not a single path segment (e.g. `/`) reads the list of packages
-          Aspera.assert(package_info.is_a?(Hash), type: Cli::BadArgument) { "invalid package id: #{package_id}" }
-          nodegen4_plugin(package_info['node_id'], file_id: package_info['contents_file_id'], scope: Node::Api::Scope::USER)
-        end
-
-        # setup: files > short_link
-        # Resolves the target folder, sets purposes.
-        # @return [Hash] ctx keys: shared_data, token_purpose, short_link_purpose, shared_apifid
-        def setup_files_short_link(folder:, link_type:, **)
-          home_node_api = aoc_api.node_api_from(
-            node_id: aoc_api.home[:node_id],
-            **workspace_id_hash(name: true)
-          )
-          shared_apifid = home_node_api.resolve_api_fid(aoc_api.home[:file_id], folder)
-          shared_data = {
-            node_id: shared_apifid.node_api.app_info.node_info['id'],
-            file_id: shared_apifid.file_id
-          }
-          {
-            shared_data:        shared_data,
-            token_purpose:      'view_shared_file',
-            short_link_purpose: SHORT_LINK_PURPOSES[link_type],
-            shared_apifid:      shared_apifid
-          }
-        end
-
-        # Node permission of a public short link on the shared folder (files > short_link only)
-        # @param op            [Symbol]             :create, :update or :delete
-        # @param id            [String]             Short link resource id: access_id of the permission
-        # @param access_levels [String, Array, nil] Access levels for :create and :update
-        def short_link_permission(op, id, access_levels, shared_apifid:, folder:, **)
-          case op
-          when :create
-            perm_data = {
-              'file_id'       => shared_apifid.file_id,
-              'access_id'     => id,
-              'access_type'   => 'user',
-              'access_levels' => Api.expand_access_levels(access_levels),
-              'tags'          => {
-                'url_token'        => true,
-                'folder_name'      => File.basename(folder),
-                'created_by_name'  => aoc_api.current_user_info['name'],
-                'created_by_email' => aoc_api.current_user_info['email'],
-                'access_key'       => shared_apifid.node_api.app_info.node_info['access_key'],
-                'node'             => shared_apifid.node_api.app_info.node_info['name'],
-                **workspace_id_hash(string: true, name: true)
-              }
-            }
-            created_data = shared_apifid.node_api.create('permissions', perm_data)
-            aoc_api.permissions_send_event(event_data: created_data, app_info: shared_apifid.node_api.app_info)
-          when :update
-            found = shared_apifid.node_api.read('permissions', {file_id: shared_apifid.file_id, inherited: false, access_type: 'user', access_id: id}).find { |i| i['access_id'].eql?(id) }
-            Aspera.assert(!found.nil?, type: Cli::Error) { "Short link not found: #{id}" }
-            shared_apifid.node_api.update("permissions/#{found['id']}", {access_levels: Api.expand_access_levels(access_levels)})
-          when :delete
-            found = shared_apifid.node_api.read('permissions', {file_id: shared_apifid.file_id, inherited: false, access_type: 'user', access_id: id}).first
-            Aspera.assert(!found.nil?, type: Cli::Error) { "Short link not found: #{id}" }
-            shared_apifid.node_api.delete("permissions/#{found['id']}")
-          else Aspera.error_unexpected_value(op)
-          end
-        end
-
-        # setup: packages > shared_inboxes > short_link
-        # link_type: and dropbox_id: resolved via arguments: on the node, sets purposes.
-        # @return [Hash] ctx keys: shared_data, token_purpose, short_link_purpose
-        def setup_packages_short_link(link_type:, dropbox_id:, **)
-          {
-            shared_data:        {dropbox_id: dropbox_id, name: ''},
-            token_purpose:      'send_package_to_dropbox',
-            short_link_purpose: SHORT_LINK_PURPOSES[link_type]
-          }
-        end
-
-        # Shared implementation for short_link > create
-        def short_link_create(custom_data = {}, shared_data:, link_type:, token_purpose:, short_link_purpose:, **ctx)
-          ws_shared_data = workspace_id_hash(shared_data.dup)
-          create_payload = {purpose: short_link_purpose, user_selected_name: nil}
-          case link_type
-          when :private
-            create_payload[:data] = ws_shared_data
-          when :public
-            create_payload[:expires_at]       = nil
-            create_payload[:password_enabled] = false
-            ws_shared_data[:name] = ''
-            create_payload[:data] = {
-              aoc:            true,
-              url_token_data: {data: ws_shared_data, purpose: token_purpose}
-            }
-          end
-          custom_data = custom_data.dup
-          access_levels = custom_data.delete('access_levels')
-          if (pass = custom_data.delete('password'))
-            create_payload[:data][:url_token_data][:password] = pass
-            create_payload[:password_enabled] = true
-          end
-          create_payload.deep_merge!(custom_data)
-          result_create_short_link = aoc_api.create('short_links', create_payload)
-          short_link_permission(:create, result_create_short_link['resource_id'], access_levels, **ctx) if link_type.eql?(:public) && ctx.key?(:shared_apifid)
-          Cli::Result::SingleObject.new(result_create_short_link)
-        end
-
-        # Shared implementation for short_link > delete|list|show|modify: fetch the short_list
-        def short_link_fetch_list(shared_data:, **ctx)
-          ws_shared_data = workspace_id_hash(shared_data.dup)
-          list_params = short_link_list_params(shared_data: ws_shared_data, **ctx)
-          short_list, total = aoc_api.read_with_paging('short_links', list_params.merge(query_read_delete(default: {}, schema: SHORT_LINK_QUERY_SCHEMA)).compact)
-          {short_list: short_list, short_list_total: total, ws_shared_data: ws_shared_data}
-        end
-
-        # Shared implementation for short_link > delete
-        def short_link_delete(ws_shared_data:, short_list:, link_type:, short_link_id: nil, **ctx)
-          one_id = short_link_id
-          if link_type.eql?(:public)
-            found = short_list.find { |item| item['id'].eql?(one_id) }
-            raise Cli::BadIdentifier.new('Short link', one_id) if found.nil?
-            short_link_permission(:delete, found['resource_id'], nil, **ctx) if ctx.key?(:shared_apifid)
-          end
-          # `edit_access` requires `file_id` and `node_id`: shared folder links only
-          aoc_api.delete("short_links/#{one_id}", ({edit_access: true, json_query: ws_shared_data.to_json} if ctx.key?(:shared_apifid)))
-          Cli::Result::Status.new('deleted')
-        end
-
-        # Shared implementation for short_link > list
-        def short_link_list(short_list:, short_list_total:, **)
-          Cli::Result::ObjectList.new(short_list, fields: Cli::Formatter.all_but('data'), total: short_list_total)
-        end
-
-        # Shared implementation for short_link > show
-        def short_link_show(short_list:, short_link_id: nil, **)
-          one_id = short_link_id
-          found = short_list.find { |item| item['id'].eql?(one_id) }
-          raise Cli::BadIdentifier.new('Short link', one_id) if found.nil?
-          Cli::Result::SingleObject.new(found, fields: Cli::Formatter.all_but('data'))
-        end
-
-        # Shared implementation for short_link > modify
-        def short_link_modify(custom_data = {}, shared_data:, short_list:, link_type:, short_link_id: nil, **ctx)
-          Aspera.assert_values(link_type, [:public], type: Cli::BadArgument) { 'link_type' }
-          one_id = short_link_id
-          # Identifies the shared resource: `node_id` and `file_id`, or `dropbox_id`
-          token_data = shared_data.except(:name)
-          # `edit_access` requires `file_id` and `node_id`: shared folder links only
-          modify_payload = ctx.key?(:shared_apifid) ? {edit_access: true, json_query: token_data} : {}
-          custom_data = custom_data.dup
-          if (pass = custom_data.delete('password'))
-            modify_payload[:password_enabled] = true
-            modify_payload[:data] = {url_token_data: {password: pass, data: token_data}}
-          else
-            modify_payload[:password_enabled] = false
-          end
-          if (access_levels = custom_data.delete('access_levels'))
-            found = short_list.find { |item| item['id'].eql?(one_id) }
-            raise Cli::BadIdentifier.new('Short link', one_id) if found.nil?
-            short_link_permission(:update, found['resource_id'], access_levels, **ctx) if ctx.key?(:shared_apifid)
-          end
-          modify_payload.deep_merge!(custom_data)
-          aoc_api.update("short_links/#{one_id}", modify_payload)
-          Cli::Result::Status.new('modified')
         end
 
         # files - mount target: Gen4 commands on the user's home folder
@@ -1510,194 +938,6 @@ module Aspera
           define_action_method([:user, :contacts, op]) do |**ctx|
             send(Cli::Command.action_method([:admin, :contact, op]), **ctx)
           end
-        end
-
-        # automation > workflows > action > list
-        # A workflow has ordered steps (step_order), a step has ordered actions (action_order)
-        def action_automation_workflows_action_list(workflow_id:, **)
-          workflow = @automation_api.read("workflows/#{workflow_id}")
-          actions = Array(workflow['step_order']).flat_map do |step_id|
-            step = @automation_api.read("steps/#{step_id}")
-            Array(step['action_order']).map { |action_id| @automation_api.read("actions/#{action_id}") }
-          end
-          Cli::Result::ObjectList.new(actions)
-        end
-
-        # automation > workflows > action > create
-        # Default action type is `manual`
-        def action_automation_workflows_action_create(workflow_id:, action:, **)
-          workflow = @automation_api.read("workflows/#{workflow_id}")
-          step = @automation_api.create('steps', {'workflow_id' => workflow_id})
-          @automation_api.update("workflows/#{workflow_id}", {'step_order' => Array(workflow['step_order']) + [step['id']]})
-          new_action = @automation_api.create('actions', {'type' => 'manual'}.merge(action).merge('step_id' => step['id']))
-          @automation_api.update("steps/#{step['id']}", {'action_order' => [new_action['id']]})
-          Cli::Result::SingleObject.new(new_action)
-        end
-
-        # automation helper methods
-
-        # Get one job. `GET workflow_instances/<id>` does not answer on the server (the job is searched without an index on `instance_id`),
-        # so use the list, which does. The search string `q` matches the UUID (`instance_id`) but not the numeric identifier:
-        # in this case, browse the list.
-        # @param instance_id [String] Numeric identifier or UUID of the job
-        # @return [Hash] The job
-        def workflow_instance_find(instance_id)
-          instance_id = instance_id.to_s
-          is_uuid = instance_id.include?('-')
-          query = {'limit' => 1000, 'offset' => 0, 'sort' => '-state_change_time'}
-          query = query.merge('q' => instance_id, Rest::List::MAX_PAGES => 1) if is_uuid
-          Rest::List.read_pages(Rest::Paging::Offset.new, query: query, items_key: 'workflow_instances', into: nil) do |page_query|
-            page = @automation_api.read('workflow_instances', page_query)
-            found = page['workflow_instances'].find { |job| job[is_uuid ? 'instance_id' : 'id'].eql?(instance_id) }
-            return found unless found.nil?
-            [page, nil]
-          end
-          raise Cli::BadIdentifier.new('Workflow instance', instance_id)
-        end
-
-        def workflow_details(workflow_id)
-          workflow = @automation_api.read("workflows/#{workflow_id}")
-          steps = Array(workflow['step_order']).map do |step_id|
-            step = @automation_api.read("steps/#{step_id}")
-            actions = Array(step['action_order']).map { |action_id| @automation_api.read("actions/#{action_id}") }
-            step.merge('actions' => actions)
-          end
-          workflow.merge('steps' => steps)
-        end
-
-        def workflow_export_data(workflow_id)
-          wf = workflow_details(workflow_id)
-          portable_steps = Array(wf['steps']).each_with_index.map do |step, step_idx|
-            portable_actions = Array(step['actions']).each_with_index.map do |action, act_idx|
-              action_data = action.dup
-              orig_action_id = action_data.delete('id')
-              action_data.delete('step_id')
-              action_data.delete('created_at')
-              action_data.delete('updated_at')
-              action_data.delete('user_id')
-              action_data.delete('organization_id')
-              {
-                'ref_id' => orig_action_id || "action_#{step_idx + 1}_#{act_idx + 1}",
-                'name'   => action_data['name'],
-                'type'   => action_data['type'],
-                'data'   => action_data['data']
-              }.compact
-            end
-            orig_step_id = step['id']
-            {
-              'ref_id'  => orig_step_id || "step_#{step_idx + 1}",
-              'name'    => step['name'],
-              'actions' => portable_actions
-            }.compact
-          end
-          {
-            'name'                   => wf['name'],
-            'trigger_type'           => wf['trigger_type'] || 'manual',
-            'allow_notifications'    => wf['allow_notifications'] || false,
-            'workflow_notifications' => wf['workflow_notifications'] || {},
-            'steps'                  => portable_steps
-          }
-        end
-
-        def workflow_import_data(manifest)
-          raise Cli::BadArgument, 'Manifest must be a Hash' unless manifest.is_a?(Hash)
-          wf_params = {
-            'name'                   => manifest['name'] || 'Imported Workflow',
-            'trigger_type'           => manifest['trigger_type'] || 'manual',
-            'allow_notifications'    => manifest['allow_notifications'] || false,
-            'workflow_notifications' => manifest['workflow_notifications'] || {}
-          }
-          new_wf = @automation_api.create('workflows', wf_params)
-          wf_id = new_wf['id']
-
-          step_id_map = {}
-          action_id_map = {}
-          created_step_ids = []
-
-          begin
-            Array(manifest['steps']).each_with_index do |step_data, s_idx|
-              step_name = step_data['name'] || "Step #{s_idx + 1}"
-              old_step_ref = step_data['ref_id'] || step_data['id'] || "step_#{s_idx + 1}"
-              new_step = @automation_api.create('steps', {'workflow_id' => wf_id, 'name' => step_name})
-              new_step_id = new_step['id']
-              step_id_map[old_step_ref] = new_step_id
-              created_step_ids << new_step_id
-              # The API refuses an action whose step is not yet in the workflow
-              @automation_api.update("workflows/#{wf_id}", {'step_order' => created_step_ids})
-
-              created_action_ids = []
-              Array(step_data['actions']).each_with_index do |action_data, a_idx|
-                old_action_ref = action_data['ref_id'] || action_data['id'] || "action_#{s_idx + 1}_#{a_idx + 1}"
-                action_payload = {
-                  'step_id' => new_step_id,
-                  'name'    => action_data['name'] || (s_idx.zero? && a_idx.zero? ? 'Trigger' : "Action #{a_idx + 1}"),
-                  'type'    => action_data['type'] || 'manual',
-                  'data'    => remap_references(action_data['data'] || {}, step_id_map, action_id_map)
-                }
-                new_act = @automation_api.create('actions', action_payload)
-                new_act_id = new_act['id']
-                action_id_map[old_action_ref] = new_act_id
-                created_action_ids << new_act_id
-              end
-              @automation_api.update("steps/#{new_step_id}", {'action_order' => created_action_ids})
-            end
-          rescue StandardError
-            # do not leave a partial workflow behind
-            begin
-              @automation_api.delete("workflows/#{wf_id}")
-            rescue StandardError => e
-              Log.log.warn { "Could not delete partial workflow #{wf_id}: #{e.message}" }
-            end
-            raise
-          end
-
-          workflow_details(wf_id)
-        end
-
-        # The copy is made by the server: the API does not return secrets (tokens, passwords), so an export/import would lose them.
-        def workflow_duplicate(workflow_id, new_name: nil)
-          new_name ||= @automation_api.read("workflows/#{workflow_id}/default_copy_name")['default_copy_name']
-          @automation_api.create("workflows/#{workflow_id}/copy", {'name' => new_name})
-        end
-
-        # Reference to an action output in a string: step_id_<STEP>.action_id_<ACTION>
-        ACTION_OUTPUT_REFERENCE = /step_id_((?>[^.\s{}"']{1,256}))\.action_id_((?>[^.\s{}"']{1,256}))/
-        private_constant :ACTION_OUTPUT_REFERENCE
-
-        # Replace the step and action identifiers of the manifest by the new ones, in all strings of `data`
-        # (action fields as well as `substitutions[].template`).
-        # One pass only: an identifier that was just replaced must not be replaced again.
-        # @param data [Object] Hash, Array, or scalar to copy
-        # @param step_map [Hash] manifest step reference => new step id
-        # @param action_map [Hash] manifest action reference => new action id
-        # @return [Object] copy of `data`
-        def remap_references(data, step_map, action_map)
-          case data
-          when Hash then data.transform_values { |v| remap_references(v, step_map, action_map) }
-          when Array then data.map { |v| remap_references(v, step_map, action_map) }
-          when String
-            data.gsub(ACTION_OUTPUT_REFERENCE) { "step_id_#{step_map.fetch(Regexp.last_match(1), Regexp.last_match(1))}.action_id_#{action_map.fetch(Regexp.last_match(2), Regexp.last_match(2))}" }
-          else data
-          end
-        end
-
-        # automation guide methods
-
-        def automation_guide_document
-          require_relative '../../uri_reader'
-          UriReader.read_first(AOC_AUTOMATION_GUIDE_URLS, what: 'AoC Automation Development Guide')
-        end
-
-        def automation_guide_toc(level)
-          require_relative '../../markdown'
-          Cli::Result::ObjectList.new(Markdown.toc(automation_guide_document, max_level: level || 3), fields: %w[level title anchor])
-        end
-
-        def automation_guide_section(anchor)
-          require_relative '../../markdown'
-          text = Markdown.extract_section(automation_guide_document, anchor)
-          Aspera.assert(!text.nil?, type: Cli::Error) { "Section not found: #{anchor}, use `toc` to list anchors" }
-          Cli::Result::Text.new(text)
         end
 
         # admin > client > set_pub_key

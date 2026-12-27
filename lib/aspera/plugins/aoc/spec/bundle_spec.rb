@@ -76,7 +76,7 @@ module Aspera
           end
 
           it 'are readable by the key of the bundle' do
-            expect(Schema::Registry.instance.reader(Schema::Registry.req_body(Commands::AOC_SCHEMA, 'packages.post')).current).to(be_a(Hash))
+            expect(Schema::Registry.instance.reader(Schema::Registry.req_body(Aspera::Plugins::Aoc::AOC_SCHEMA, 'packages.post')).current).to(be_a(Hash))
             expect(Schema::Registry.instance.reader(Schema::Registry.req_body(Commands::AUTOMATION_SCHEMA, 'actions.post')).current).to(be_a(Hash))
             expect(Schema::Registry.instance.reader(Commands::PACKAGE_FOLDER_OPTIONS).current).to(include('properties'))
           end
