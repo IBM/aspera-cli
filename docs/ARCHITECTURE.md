@@ -1017,7 +1017,11 @@ The constructor receives the base options of `Agent::Base#initialize` (`progress
 ### Adding a New Output Format
 
 1. Add the format to `DISPLAY_FORMATS` in [`formatter.rb`](../lib/aspera/cli/formatter.rb) (allowed values of option `format`)
-2. Implement the rendering: `Formatter#display_results` calls `format(formatter)` of the [`Result`](../lib/aspera/cli/result.rb) subclass (`SingleObject`, `ObjectList`, `ValueList`, `Text`, ...), which handles the formats it supports, using `Formatter#display_table` for `table` and `csv`
+2. Implement the rendering: `Formatter#display_results` calls `format(formatter)` of the [`Result`](../lib/aspera/cli/result.rb) subclass (`SingleObject`, `ObjectList`, `ValueList`, `Text`, ...), which selects how its data is rendered: a `Result` does no input nor output itself, it calls `Formatter#display_table` (`table` and `csv`), `#display_structured` (formats in `STRUCTURED_FORMATS`), `#display_image` or `#display_message`
+
+The first steps are the same on the command line and in the MCP server: `Formatter#prepare` hides the secrets (always for MCP), then applies `--out.query`; then `select` and `fields` are applied (`#filter_on_fields`, `#display_table`).
+
+Option `out` is dispatched to the individual options (`format`, `fields`, `select` and deprecated ones), which hold the state: an option of type `Hash` has one source for all its keys, an individual option has its own, so a key of `out` is set with the source that gives it (`Option::Value#last_given`)
 
 ## Plugin bundles
 

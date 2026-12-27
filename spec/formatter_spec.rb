@@ -64,6 +64,29 @@ module Aspera
           expect(formatter.format_type).to(eq(:json))
         end
 
+        it 'sets individual options with the priority of the source of `out`' do
+          # Default preset of a plugin < preset
+          parser = Parser.new('test', [])
+          formatter = described_class.new
+          formatter.declare_options(parser)
+          parser.add_option_preset({out: {'format' => 'yaml'}}, 'plugin', override: false)
+          parser.add_option_preset({format: 'csv'}, 'test')
+          parser.parse_options!
+          expect(formatter.format_type).to(eq(:csv))
+          # Preset loaded after the command line is read (option `preset`) < command line
+          formatter = build_formatter(['--format=json'])
+          formatter.instance_variable_get(:@parser).tap do |p|
+            p.add_option_preset({out: {'format' => 'csv', 'flat' => false}}, 'late')
+            p.parse_options!
+          end
+          expect(formatter.format_type).to(eq(:json))
+          expect(formatter.flat_hash?).to(be(false))
+        end
+
+        it 'uses the last value of the command line, also if it is the same as a previous one' do
+          expect(build_formatter(['--out.format=json', '--format=yaml', '--out.format=json']).format_type).to(eq(:json))
+        end
+
         it 'dispatches table pivot to multi_single' do
           expect(build_formatter(['--out.table.pivot=yes']).instance_variable_get(:@options)[:multi_single]).to(eq(:yes))
           expect(build_formatter(['--out.table.pivot=no']).instance_variable_get(:@options)[:multi_single]).to(eq(:no))

@@ -56,8 +56,14 @@ module Aspera
         attr_accessor :block
         # [Object, nil] Default value of the declaration (set by `Parser#declare`)
         attr_accessor :default
+        # [Given, nil] Last value given to the option by a source, for an `on_set` callback that sets other options from it
+        attr_reader :last_given
         # [String, nil] File where the option is declared, `nil`: by the engine (set by `Parser#declare`)
         attr_accessor :origin
+
+        # Value given to an option by a source, before it is merged with the current value
+        # `value`: the keys given by the source only, `source`: `Option::Source`, `configured`: see `#assign_value`
+        Given = Struct.new(:value, :source, :configured, keyword_init: true)
 
         # @param option [Symbol] Name of option
         # @param description [String, nil] Description for help; if nil, derived from schema
@@ -108,6 +114,7 @@ module Aspera
           @help_depth = help_depth
           @source = nil
           @value = nil
+          @last_given = nil
           Aspera.assert(on_set.nil? || on_set.respond_to?(:call)) { "#{@option}: on_set callback must respond to call" }
           @on_set = on_set
           @types = nil
@@ -218,6 +225,7 @@ module Aspera
           Log.log.trace1 { "#{source}: #{@option} <- (#{new_value.class})#{Secret::Hider.instance.hidden_copy(new_value)}" }
           Aspera.assert_type(new_value, *@types, type: BadArgument) { "Option #{@option}" } if @types
           new_value = @convert.call(new_value) if @convert && new_value.is_a?(Hash)
+          @last_given = Given.new(value: given.nil? ? new_value : given, source: source, configured: configured)
           if merge && (new_value.is_a?(Hash) || new_value.is_a?(Array))
             current_value = @value
             # An `Array` default value is replaced, not appended to

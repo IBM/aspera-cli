@@ -179,10 +179,7 @@ module Aspera
             raise Cli::BadArgument, 'Option poll: not available in MCP server mode, call the tool again instead' if result.is_a?(Result::Poll)
             # Secrets never reach the AI client, whatever the output format requested in args.
             # As on the command line, `--out.query` applies to the data of an object or list, after secrets are removed
-            if result.is_a?(Result::SingleObject) || result.is_a?(Result::ObjectList) || result.is_a?(Result::ValueList)
-              result = result.with_data(Secret::Hider.instance.hidden_copy(result.data))
-              result = runner.context.formatter.query_result(result)
-            end
+            result = runner.context.formatter.prepare(result) unless result.nil?
             case result
             when Result::Nothing, Result::Empty, NilClass
               MCP::Tool::Response.new([{type: 'text', text: ''}])

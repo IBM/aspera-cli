@@ -4,19 +4,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'error'
+require_relative 'formatter'
 require_relative '../assert'
 require_relative '../nagios'
 require_relative '../log'
-require_relative '../environment'
-require_relative '../uri_reader'
-require_relative 'terminal_image'
-require_relative 'security'
 require_relative '../dot_container'
-require 'base64'
-require 'uri'
-require 'pp'
-require 'json'
-require 'yaml'
 
 module Aspera
   module Cli
@@ -54,49 +46,12 @@ module Aspera
         case formatter.format_type
         when :nagios then Nagios.process(@data)
         when :text   then formatter.display_message(:data, @data.to_s)
-        when *STRUCTURED_FORMATS then display_structured(formatter, filtered_data)
-        when :image
-          if @data.nil?
-            formatter.display_message(:data, formatter.special_format('null (no image)'))
-            return
-          end
-          Aspera.assert_type(@data, String) { 'image: URL or blob' }
-          # Check if URL
-          data =
-            begin
-              # just validate
-              URI.parse(@data)
-              if Environment.instance.url_method.eql?(:text)
-                # A bare path or `file:` URL reads a local file: it may come from a server, so check it against the security level
-                local_path = UriReader.local_path(@data)
-                local_path.nil? ? UriReader.read(@data) : File.read(Security.instance.readable_path(local_path))
-              else
-                # The browser is a local program, and `open` of a local path or of a value starting with `-` runs a program or an option
-                Security.instance.check_level(:medium, 'display of an image in a browser')
-                Aspera.assert(%w[http https].include?(URI.parse(@data).scheme), type: Cli::BadArgument) { 'image to open in a browser shall be an http(s) URL' } unless Security.instance.allowed?(:low)
-                Environment.instance.open_uri(@data)
-                formatter.display_message(:info, "Opened URL in browser: #{@data}")
-                :done
-              end
-            rescue URI::InvalidURIError
-              @data
-            end
-          unless data.eql?(:done)
-            # try base64
-            data = begin
-              Base64.strict_decode64(data)
-            rescue ArgumentError
-              data
-            end
-            # here, data is the image blob
-            formatter.display_message(:data, TerminalImage.build(data, **formatter.image_options))
-          end
+        when *Formatter::STRUCTURED_FORMATS then formatter.display_structured(filtered_data)
+        when :image  then formatter.display_image(@data)
         else Aspera.error_unexpected_value(formatter.format_type) { 'format' }
         end
       end
 
-      # Formats rendering the data structure itself
-      STRUCTURED_FORMATS = %i[ruby json jsonpp yaml].freeze
       # Types of a single value result (Text), or of items of a value list
       SCALAR_TYPES = [String, Integer, Float, Symbol, TrueClass, FalseClass].freeze
 
@@ -104,24 +59,6 @@ module Aspera
 
       # Used by `with_data`
       attr_writer :data
-
-      private
-
-      # Display a value in one of STRUCTURED_FORMATS
-      # @param formatter [Formatter] The formatter to use
-      # @param value     [Object]    Value to render
-      # @return [nil]
-      def display_structured(formatter, value)
-        text =
-          case formatter.format_type
-          when :ruby   then PP.pp(value, +'')
-          when :json   then JSON.generate(value)
-          when :jsonpp then JSON.pretty_generate(value)
-          when :yaml   then YAML.dump(value)
-          else Aspera.error_unexpected_value(formatter.format_type) { 'structured format' }
-          end
-        formatter.display_message(:data, text)
-      end
     end
 
     # Special result types - each has its own class
@@ -141,9 +78,9 @@ module Aspera
           case formatter.format_type
           when :text, :nagios
             formatter.display_message(:data, @data.to_s)
-          when *STRUCTURED_FORMATS
+          when *Formatter::STRUCTURED_FORMATS
             # An empty list, or no value
-            display_structured(formatter, @data.eql?(:empty) ? [] : nil)
+            formatter.display_structured(@data.eql?(:empty) ? [] : nil)
           when :table, :csv
             if @data.eql?(:nothing)
               Log.log.debug('no result expected')
@@ -182,8 +119,8 @@ module Aspera
           case formatter.format_type
           when :text, :nagios
             formatter.display_message(:data, data)
-          when *STRUCTURED_FORMATS
-            display_structured(formatter, data)
+          when *Formatter::STRUCTURED_FORMATS
+            formatter.display_structured(data)
           when :table, :csv
             formatter.display_message(:info, data)
           else
@@ -215,8 +152,8 @@ module Aspera
           case formatter.format_type
           when :text, :nagios
             formatter.display_message(:data, data.to_s)
-          when *STRUCTURED_FORMATS
-            display_structured(formatter, data)
+          when *Formatter::STRUCTURED_FORMATS
+            formatter.display_structured(data)
           when :table, :csv
             formatter.display_message(:data, data)
           else
@@ -233,9 +170,8 @@ module Aspera
         end
 
         def format(formatter)
-          # Force image format for Image results
-          formatter.format_type = :image
-          super
+          # Whatever the output format
+          formatter.display_image(@data)
         end
       end
 
@@ -329,8 +265,8 @@ module Aspera
             formatter.display_table(@data.map { |i| {@name => i} }, [@name])
           when :text
             formatter.display_message(:data, @data.join("\n"))
-          when *STRUCTURED_FORMATS
-            display_structured(formatter, @data)
+          when *Formatter::STRUCTURED_FORMATS
+            formatter.display_structured(@data)
           else
             super
           end

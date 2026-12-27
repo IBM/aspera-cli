@@ -10,14 +10,18 @@ require_relative 'special_values'
 require_relative 'terminal_formatter'
 require_relative 'table_fitter'
 require_relative 'terminal_image'
+require_relative 'security'
 require_relative '../secret/hider'
 require_relative '../environment'
+require_relative '../uri_reader'
 require_relative '../log'
 require_relative '../assert'
 require_relative '../markdown'
 require_relative '../dot_container'
 require_relative '../rainbow'
 require 'tty-spinner'
+require 'base64'
+require 'uri'
 require 'json'
 require 'yaml'
 require 'pp'
@@ -34,6 +38,8 @@ module Aspera
       FIELDS_LESS = '-'
       # supported output formats
       DISPLAY_FORMATS = %i[text nagios ruby json jsonpp yaml table csv image].freeze
+      # Formats rendering the data structure itself
+      STRUCTURED_FORMATS = %i[ruby json jsonpp yaml].freeze
       # user output levels
       DISPLAY_LEVELS = %i[info data error].freeze
       # column names for single object display in table
@@ -103,8 +109,6 @@ module Aspera
       # initialize the formatter
       def initialize
         @options = {}
-        # Last value of option `out`
-        @out_dispatched = {}
         # Colors auto-detected at load time (aspera/rainbow), restored when `--out.colors` is reset
         @colors_detected = Rainbow.enabled
         # Value of `--out.colors`: `true`, `false`, or `nil` for detection
@@ -177,37 +181,7 @@ module Aspera
       # @param value         [Object, nil] New value
       # @return [nil]
       def option_handler(option_symbol, value)
-        # --out is a composite hash: dispatch each sub-key through the parser (validation included)
-        if option_symbol.eql?(:out)
-          Aspera.assert_type(value, Hash)
-          # Value is merged with previous values: dispatch only changes
-          changed = value.reject { |k, v| @out_dispatched[k].eql?(v) }
-          @out_dispatched = value
-          changed.each do |k, v|
-            case k.to_sym
-            when :format   then @parser.set_option(:format,       v, warn_deprecation: false)
-            when :level    then @parser.set_option(:display,      v, warn_deprecation: false)
-            when :file     then @parser.set_option(:output,       v, warn_deprecation: false)
-            when :fields   then @parser.set_option(:fields,       v, warn_deprecation: false)
-            when :select   then @parser.set_option(:select,       v, warn_deprecation: false)
-            when :table
-              Aspera.assert_type(v, Hash)
-              table_hash = v.transform_keys(&:to_sym)
-              @parser.set_option(:multi_single, table_hash.delete(:pivot), warn_deprecation: false) if table_hash.key?(:pivot)
-              @parser.set_option(:table_style,  table_hash, warn_deprecation: false) unless table_hash.empty?
-            when :flat     then @parser.set_option(:flat_hash,    v, warn_deprecation: false)
-            when :secrets  then @parser.set_option(:show_secrets, v, warn_deprecation: false)
-            when :img      then @parser.set_option(:image,        v, warn_deprecation: false)
-            when :query    then self.query = v
-            when :utf8     then Environment.unicode = v
-            when :colors
-              @colors = v
-              apply_colors
-            else Aspera.error_unexpected_value(k) { 'out sub-option' }
-            end
-          end
-          return
-        end
+        return dispatch_out(value) if option_symbol.eql?(:out)
         @options[option_symbol] = value
         # special handling of some options
         case option_symbol
@@ -229,6 +203,51 @@ module Aspera
           unknown_options = value.keys.map(&:to_sym) - allowed_options
           Aspera.assert(unknown_options.empty?, type: Cli::BadArgument) { "Invalid parameter(s) for option image: #{unknown_options.join(', ')}, use #{allowed_options.join(', ')}" }
         end
+        nil
+      end
+
+      # Option `out` is a composite Hash: each key given sets the individual option, with validation, and with the source of the value:
+      # e.g. a key of `out` in a preset does not replace an individual option of the command line, nor of a preset with a higher priority.
+      # @param out [Hash] Value of option `out`: the keys given, merged with the previous ones
+      # @return [nil]
+      def dispatch_out(out)
+        Aspera.assert_type(out, Hash)
+        # Initial value: the option is being declared
+        return if out.empty?
+        given = @parser.option_def(:out).last_given
+        given.value.each_key do |k|
+          v = out[k]
+          case k.to_sym
+          when :format   then set_from_out(:format, v, given)
+          when :level    then set_from_out(:display, v, given)
+          when :file     then set_from_out(:output, v, given)
+          when :fields   then set_from_out(:fields, v, given)
+          when :select   then set_from_out(:select, v, given)
+          when :table
+            Aspera.assert_type(v, Hash)
+            table_hash = v.transform_keys(&:to_sym)
+            set_from_out(:multi_single, table_hash.delete(:pivot), given) if table_hash.key?(:pivot)
+            set_from_out(:table_style, table_hash, given) unless table_hash.empty?
+          when :flat     then set_from_out(:flat_hash, v, given)
+          when :secrets  then set_from_out(:show_secrets, v, given)
+          when :img      then set_from_out(:image, v, given)
+          when :query    then self.query = v
+          when :utf8     then Environment.unicode = v
+          when :colors
+            @colors = v
+            apply_colors
+          else Aspera.error_unexpected_value(k) { 'out sub-option' }
+          end
+        end
+        nil
+      end
+
+      # @param option_symbol [Symbol]               Individual option
+      # @param value         [Object]               Value of the key of `out`
+      # @param given         [Option::Value::Given] Where the value of `out` comes from
+      # @return [nil]
+      def set_from_out(option_symbol, value, given)
+        @parser.set_option(option_symbol, value, source: given.source, configured: given.configured, warn_deprecation: false)
         nil
       end
 
@@ -299,24 +318,70 @@ module Aspera
         Log.dump(:data, result.data, level: :trace1)
         Log.dump(:fields, result.fields, level: :trace1)
 
-        # Hide secrets in a copy of data: it may be shared (e.g. a preset of the configuration)
-        result = result.with_data(hide_secrets(result.data)) if hide_secrets?
-        # Secrets are hidden before the expression may rename their keys
-        result = query_result(result) unless @options[:query].nil?
+        result = prepare(result, hide: hide_secrets?)
 
         # Use the Visitor pattern: delegate formatting to the result object
         result.format(self)
       end
+
+      # First steps on a result, the same on the command line and in the MCP server: secrets hidden, then `--out.query`.
+      # The next ones are `select` and `fields`: `#filter_on_fields` (structured data), or `#display_table`.
+      # @param result [Result]  Result of a command (not modified)
+      # @param hide   [Boolean] Hide secrets
+      # @return [Result]
+      def prepare(result, hide: true)
+        # Hide secrets in a copy of data: it may be shared (e.g. a preset of the configuration)
+        result = result.with_data(Secret::Hider.instance.hidden_copy(result.data)) if hide
+        # Secrets are hidden before the expression may rename their keys
+        query_result(result)
+      end
+
       # Public methods exposed to Result classes for formatting
+
+      # Display a value in one of `STRUCTURED_FORMATS`
+      # @param value [Object] Value to render
+      # @return [nil]
+      def display_structured(value)
+        text =
+          case format_type
+          when :ruby   then PP.pp(value, +'')
+          when :json   then JSON.generate(value)
+          when :jsonpp then JSON.pretty_generate(value)
+          when :yaml   then YAML.dump(value)
+          else Aspera.error_unexpected_value(format_type) { 'structured format' }
+          end
+        display_message(:data, text)
+      end
+
+      # Display an image: in the terminal, or in the browser if it is a URL and the user interface is graphical
+      # @param image [String, nil] URL, local path, or content (binary or base64)
+      # @return [nil]
+      def display_image(image)
+        return display_message(:data, special_format('null (no image)')) if image.nil?
+        Aspera.assert_type(image, String) { 'image: URL or blob' }
+        blob =
+          begin
+            # just validate
+            uri = URI.parse(image)
+            return open_image(image, uri) unless Environment.instance.url_method.eql?(:text)
+            # A bare path or `file:` URL reads a local file: it may come from a server, so check it against the security level
+            local_path = UriReader.local_path(image)
+            local_path.nil? ? UriReader.read(image) : File.read(Security.instance.readable_path(local_path))
+          rescue URI::InvalidURIError
+            image
+          end
+        # try base64
+        blob = begin
+          Base64.strict_decode64(blob)
+        rescue ArgumentError
+          blob
+        end
+        display_message(:data, TerminalImage.build(blob, **image_options))
+      end
 
       # Get the current format type
       def format_type
         @options[:format]
-      end
-
-      # Set the format type (used by Image result)
-      def format_type=(format)
-        @options[:format] = format
       end
 
       # Hide secrets in a string
@@ -480,8 +545,8 @@ module Aspera
           end
         # Lists of objects, and lists of scalar values are displayed as tables
         return Result.auto(value) unless value.is_a?(Array) && !value.all?(Hash) && !value.all? { |i| Result::SCALAR_TYPES.include?(i.class) }
-        Aspera.assert(Result::STRUCTURED_FORMATS.include?(@options[:format]), type: Cli::BadArgument) do
-          "Result of query is a list of lists or of mixed values: use a JMESPath multi-select hash (e.g. `[].{a: x, b: y}`), or a format among: #{Result::STRUCTURED_FORMATS.join(', ')}"
+        Aspera.assert(STRUCTURED_FORMATS.include?(@options[:format]), type: Cli::BadArgument) do
+          "Result of query is a list of lists or of mixed values: use a JMESPath multi-select hash (e.g. `[].{a: x, b: y}`), or a format among: #{STRUCTURED_FORMATS.join(', ')}"
         end
         Result.new(data: value)
       end
@@ -562,6 +627,19 @@ module Aspera
           raise "not expected: #{@options[:format]}"
         end
         nil
+      end
+
+      private
+
+      # The browser is a local program, and `open` of a local path or of a value starting with `-` runs a program or an option
+      # @param image [String] URL
+      # @param uri   [URI]    Same, parsed
+      # @return [nil]
+      def open_image(image, uri)
+        Security.instance.check_level(:medium, 'display of an image in a browser')
+        Aspera.assert(%w[http https].include?(uri.scheme), type: Cli::BadArgument) { 'image to open in a browser shall be an http(s) URL' } unless Security.instance.allowed?(:low)
+        Environment.instance.open_uri(image)
+        display_message(:info, "Opened URL in browser: #{image}")
       end
     end
   end

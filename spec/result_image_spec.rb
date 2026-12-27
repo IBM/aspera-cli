@@ -15,13 +15,12 @@ module Aspera
   module Cli
     RSpec.describe(Result::Image) do
       let(:security) { Security.instance }
-      let(:formatter) { instance_double(Formatter, format_type: :image, display_message: nil, image_options: {}) }
+      let(:formatter) { Formatter.new }
       let(:folder) { Dir.mktmpdir }
       let(:image_file) { File.join(folder, 'image.png').tap { |f| File.binwrite(f, 'IMAGE') } }
 
       before do
-        allow(formatter).to(receive(:format_type=))
-        allow(formatter).to(receive(:filter_on_fields)) { |data| data }
+        allow(formatter).to(receive_messages(display_message: nil, image_options: {}))
         allow(TerminalImage).to(receive(:build) { |blob, **| "shown:#{blob}" })
         allow(Environment.instance).to(receive(:open_uri))
       end
