@@ -357,22 +357,24 @@ module Aspera
 
         # Per-resource configuration for admin CRUD sub-trees.
         # Keys mirror entity_list/show/create/modify/delete kwargs; extra_commands declares additional leaf commands: {name => command attributes}.
+        # selector: percent selector of the identifier, for its description (default: `%name:<NAME>`), `nil` if none.
         # @return [Hash{Symbol => Hash}]
         RESOURCE_CONFIG = {
           accounts:            {
             display_fields:  Cli::Formatter.all_but('user_profile_data_attributes'),
-            extra_commands:  {reset_password: {description: 'Send password reset email to account', arguments: [{name: :account_id, type: :identifier, lookup: ->(field, value, **) { res_lookup_id(:accounts, field, value) }}]}}, # HashiCorpIgnore
+            extra_commands:  {reset_password: {description: 'Send password reset email to account', arguments: [{name: :account_id, description: 'Account identifier, or %name:<NAME>', type: :identifier, lookup: ->(field, value, **) { res_lookup_id(:accounts, field, value) }}]}}, # HashiCorpIgnore
             query_component: API_SCHEMA,
             body_component:  API_SCHEMA
           },
-          alternate_addresses: {entity: 'configuration/alternate_addresses', query_component: API_SCHEMA, body_component: API_SCHEMA},
+          alternate_addresses: {entity: 'configuration/alternate_addresses', selector: nil, query_component: API_SCHEMA, body_component: API_SCHEMA},
           contacts:            {query_component: API_SCHEMA},
           distribution_lists:  {entity: 'account/distribution_lists', delete_style: 'ids', query_component: API_SCHEMA, body_component: API_SCHEMA},
           email_notifications: {
             commands:       Operations::ALL - %i[list],
             # Not in the API: fixed list
             extra_commands: {list: {description: 'List email notifications', action: ->(**) { Cli::Result::ValueList.new(Api::EMAIL_NOTIF_LIST, name: 'email_id') }}},
-            id_as_arg:      'type'
+            id_as_arg:      'type',
+            id_description: 'Email notification type, as shown by `list`'
           },
           # Retention policy of application events, one per event type: `%event_type:<type>` looks up in the full list
           events_purge_policies: {
@@ -380,6 +382,7 @@ module Aspera
             commands:        %i[list show modify],
             display_fields:  %w[id event_type active duration],
             res_id_query:    {},
+            selector:        '%event_type:<TYPE>',
             query_component: API_SCHEMA,
             body_component:  API_SCHEMA
           },
@@ -389,31 +392,32 @@ module Aspera
             body_component: API_SCHEMA,
             is_singleton:   true
           },
-          jobs:                {display_fields: %w[id job_name job_type status], query_component: API_SCHEMA},
+          jobs:                {display_fields: %w[id job_name job_type status], selector: nil, query_component: API_SCHEMA},
           metadata_profiles:   {entity: 'configuration/metadata_profiles', items_key: 'profiles', query_component: API_SCHEMA, body_component: API_SCHEMA},
           nodes:               {
             extra_commands:  {
               browse: {
                 description: 'Browse files of node',
-                arguments:   [{name: :node_id, type: :identifier, lookup: :lookup_node_id},
-                              {name: :folder_path, mandatory: false, default: '/'}]
+                arguments:   [{name: :node_id, description: 'Node identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_node_id},
+                              {name: :folder_path, description: 'Path of the folder to browse (default: /)', mandatory: false, default: '/'}]
               }
             },
             query_component: API_SCHEMA,
             body_component:  API_SCHEMA
           },
           oauth_clients:       {
+            selector:        nil,
             display_fields:  Cli::Formatter.all_but('public_key'),
             api:             -> { Api.new(root: Api::PATH_AUTH, **Cli::Plugins::Oauth.kwargs_from_options(options)) },
             list_query:      {'expand': true, 'no_api_path': true, 'client_types[]': 'public'},
             query_component: API_SCHEMA,
             body_component:  API_SCHEMA
           },
-          registrations:       {query_component: API_SCHEMA},
+          registrations:       {selector: nil, query_component: API_SCHEMA},
           saml_configs:        {query_component: API_SCHEMA, body_component: API_SCHEMA},
-          shared_inboxes:      {res_id_query: {'all': true}, query_component: API_SCHEMA, body_component: API_SCHEMA},
+          shared_inboxes:      {res_id_query: {'all': true}, selector: '%<FIELD>:<VALUE>', query_component: API_SCHEMA, body_component: API_SCHEMA},
           webhooks:            {query_component: API_SCHEMA, body_component: API_SCHEMA},
-          workgroups:          {res_id_query: {'all': true}, query_component: API_SCHEMA, body_component: API_SCHEMA}
+          workgroups:          {res_id_query: {'all': true}, selector: '%<FIELD>:<VALUE>', query_component: API_SCHEMA, body_component: API_SCHEMA}
         }.freeze
         private_constant :RESOURCE_CONFIG
 
@@ -452,29 +456,30 @@ module Aspera
         command :version,        read_only: true, description: 'Show Faspex 5 version', action: ->(**) { Cli::Result::SingleObject.new(api_v5.read('version')) }
         command :bearer_token,   description: 'Show OAuth bearer token', action: ->(**) { Cli::Result::Text.new(api_v5.oauth.authorization) }
         # Package id argument; with a public link to a package, setup_package_id provides it instead
-        PACKAGE_ID_ARG = [{name: :package_id, type: :identifier}].freeze
+        PACKAGE_ID_ARG = [{name: :package_id, description: 'Package identifier', type: :identifier}].freeze
         private_constant :PACKAGE_ID_ARG
         command :packages, description: 'Manage packages'
         commands_under :packages do
           command :list,   description: 'List packages',
-            arguments: [{name: :filter, mandatory: false, default: nil, type: Proc}]
+            arguments: [{name: :filter, description: 'Ruby lambda (`@ruby:`) returning `true` for packages to keep', mandatory: false, default: nil, type: Proc}]
           command :send,   description: 'Send a package', transfer_paths: :send,
-            arguments: [{name: :package, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'packages.post')}],
+            arguments: [{name: :package, description: 'Fields of the new package, with its recipients', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'packages.post')}],
             action: ->(package:, **) { package_send(package) }
           command :show,   description: 'Show a package', setup: :setup_package_id, arguments: PACKAGE_ID_ARG,
             action: ->(package_id:, **) { Cli::Result::SingleObject.new(api_v5.read("packages/#{package_id}", query_read_delete)) }
           command :browse, description: 'Browse package files', setup: :setup_package_id,
-            arguments: PACKAGE_ID_ARG + [{name: :folder_path, mandatory: false, default: '/'}],
+            arguments: PACKAGE_ID_ARG + [{name: :folder_path, description: 'Path of the folder to browse (default: /)', mandatory: false, default: '/'}],
             action: ->(folder_path:, package_id:, **) { browse_folder("packages/#{package_id}/files/#{Api.box_type(options.get_option(:box))}", recipient_query(package_id), folder_path: folder_path) }
           command :status, description: 'Wait for package status', setup: :setup_package_id,
-            arguments: PACKAGE_ID_ARG + [{name: :status_list, type: Array, mandatory: false, default: nil}],
+            arguments: PACKAGE_ID_ARG + [{name: :status_list, description: 'Upload statuses to wait for (default: do not wait)', type: Array, mandatory: false, default: nil}],
             action: ->(status_list:, package_id:, **) { Cli::Result::SingleObject.new(wait_package_status(package_id, status_list: status_list)) }
           command :wait, description: 'Wait for an event of a package: upload, availability to recipients, or download', read_only: true, setup: :setup_package_id,
-            arguments: PACKAGE_ID_ARG + [{name: :event, allowed: Packages::EVENTS, mandatory: false, default: :completed}],
+            arguments: PACKAGE_ID_ARG + [{name: :event, description: 'Event to wait for (default: completed)', allowed: Packages::EVENTS, mandatory: false, default: :completed}],
             action: ->(event:, package_id:, **) { Cli::Result::SingleObject.new(wait_package_event(package_id, event)) }
           command :delete, description: 'Delete packages', setup: :setup_package_id,
-            arguments: [{name: :package_id, type: :identifier, bulk: true}]
-          command :receive, description: 'Receive a package', setup: :setup_package_id, transfer_paths: :receive, arguments: PACKAGE_ID_ARG,
+            arguments: [{name: :package_id, description: 'Package identifier', type: :identifier, bulk: true}]
+          command :receive, description: 'Receive a package', setup: :setup_package_id, transfer_paths: :receive,
+            arguments: [PACKAGE_ID_ARG.first.merge(description: 'Package identifier, ALL, or INIT to skip existing packages')],
             action: ->(package_id:, **) { package_receive(package_id) }
           command(:file_processing, description: 'Show file processing status', setup: :setup_package_id, arguments: PACKAGE_ID_ARG, action: lambda do |package_id:, **|
             result, count = api_v5.list_entities_limit_offset_total_count(entity: "packages/#{package_id}/file_statuses", items_key: 'files')
@@ -485,17 +490,17 @@ module Aspera
         command :user,           description: 'Manage current user'
         command :shared_folders, description: 'Browse shared folders'
         command :gateway,        description: 'Start Faspex 4 gateway emulation', security: :low,
-          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: Faspex4::GatewayOptions::SCHEMA}]
+          arguments: [{name: :parameters, description: 'Settings of the gateway web server', type: Hash, mandatory: false, default: {}, schema: Faspex4::GatewayOptions::SCHEMA}]
         command :postprocessing, description: 'Start Faspex 4 post-processing server', security: :low,
-          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: POSTPROC_OPTIONS}]
+          arguments: [{name: :parameters, description: 'Settings of the post-processing web server', type: Hash, mandatory: false, default: {}, schema: POSTPROC_OPTIONS}]
         command :invitations,    description: 'Manage invitations'
 
         commands_under :invitations do
           command :create, description: 'Create an invitation',
-            arguments: [{name: :invitation, type: Hash, bulk: true}]
+            arguments: [{name: :invitation, description: 'Fields of the new invitation, public one with recipient_name', type: Hash, bulk: true}]
           command(
             :resend, description: 'Resend an invitation',
-            arguments: [{name: :invitation_id, type: :identifier}],
+            arguments: [{name: :invitation_id, description: identifier_description('invitation'), type: :identifier}],
             action: lambda do |invitation_id:, **|
               api_v5.create("invitations/#{invitation_id}/resend", nil)
               Cli::Result::Status.new('Invitation resent')
@@ -518,7 +523,7 @@ module Aspera
           command(
             :modify,
             description: 'Modify user profile',
-            arguments: [{name: :profile, type: Hash}],
+            arguments: [{name: :profile, description: body_description(:modify, 'user profile'), type: Hash}],
             action: lambda do |profile:, **|
               api_v5.update('account/preferences', profile)
               Cli::Result::Status.new('modified')
@@ -529,8 +534,8 @@ module Aspera
         commands_under :shared_folders do
           command :list,   description: 'List shared folders', action: ->(**) { Cli::Result::ObjectList.new(api_v5.read('shared_folders')['shared_folders']) }
           command :browse, description: 'Browse a shared folder',
-            arguments: [{name: :shared_folder_id, type: :identifier, lookup: :lookup_shared_folder_id},
-                        {name: :folder_path, mandatory: false, default: '/'}]
+            arguments: [{name: :shared_folder_id, description: 'Shared folder identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_shared_folder_id},
+                        {name: :folder_path, description: 'Path of the folder to browse (default: /)', mandatory: false, default: '/'}]
         end
 
         # admin sub-tree: fixed commands + all ADMIN_RESOURCES with their sub-commands
@@ -543,7 +548,7 @@ module Aspera
           end
           command(
             :clean_deleted, description: 'Clean deleted packages',
-            arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}}],
+            arguments: [{name: :parameters, description: 'Default: days_before_deleting_package_records of the configuration', type: Hash, mandatory: false, default: {}}],
             action: lambda do |parameters: {}, **|
               parameters = api_v5.read('configuration').slice('days_before_deleting_package_records') if parameters.empty?
               Cli::Result::SingleObject.new(api_v5.create('internal/packages/clean_deleted', parameters))
@@ -570,7 +575,9 @@ module Aspera
                 list_query:      cfg[:list_query],
                 display_fields:  cfg[:display_fields],
                 delete_style:    cfg[:delete_style],
-                id_as_arg:       cfg[:id_as_arg] || false
+                id_as_arg:       cfg[:id_as_arg] || false,
+                selector:        cfg.fetch(:selector, '%name:<NAME>'),
+                id_description:  cfg[:id_description]
               )
 
               # Extra commands (e.g. browse, reset_password, next)
@@ -583,7 +590,7 @@ module Aspera
 
         commands_under %i[admin nodes] do
           command :shared_folders, description: 'Manage shared folders',
-            arguments: [{name: :node_id, type: :identifier, lookup: :lookup_node_id}],
+            arguments: [{name: :node_id, description: 'Node identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_node_id}],
             setup: :setup_admin_nodes_shared_folders
         end
 
@@ -594,16 +601,17 @@ module Aspera
             api: :api_v5,
             name: 'shared folder',
             lookup: :lookup_sf_id,
+            selector: '%name:<NAME>',
             items_key: 'shared_folders'
           command :user, description: 'Manage custom access users',
-            arguments: [{name: :shared_folder_id, type: :identifier, lookup: :lookup_sf_id}],
+            arguments: [{name: :shared_folder_id, description: 'Shared folder identifier, or %name:<NAME>', type: :identifier, lookup: :lookup_sf_id}],
             setup: :setup_admin_nodes_shared_folders_user
         end
 
         # admin > nodes > shared_folders > user sub-tree (custom access users)
         # entity: :user_path is resolved at runtime from ctx (injected by setup_admin_nodes_shared_folders_user).
         commands_under %i[admin nodes shared_folders user] do
-          crud_commands entity: :user_path, api: :api_v5, name: 'custom access user', lookup: :lookup_sf_user_id, items_key: 'users'
+          crud_commands entity: :user_path, api: :api_v5, name: 'custom access user', lookup: :lookup_sf_user_id, selector: '%name:<NAME>', items_key: 'users'
         end
 
         # `members` and `saml_groups`
@@ -622,27 +630,29 @@ module Aspera
         # res_id consumed via arguments:(:identifier) + lookup:, builds res_instance_path for all children
         %i[shared_inboxes workgroups].each do |res|
           lookup_res_id = ->(field, value, **) { api_v5.lookup_entity_by_field(entity: res.to_s, field: field, value: value, query: {'all': true})['id'] }
+          res_id_description = identifier_description(entity_noun(res), '%<FIELD>:<VALUE>')
           commands_under [:admin, res] do
             command :members, description: 'Manage members',
-              arguments: [{name: :"#{RES_SINGULAR[res]}_id", type: :identifier, lookup: lookup_res_id}],
+              arguments: [{name: :"#{RES_SINGULAR[res]}_id", description: res_id_description, type: :identifier, lookup: lookup_res_id}],
               setup: :"setup_admin_#{res}_instance"
             command :saml_groups, description: 'Manage SAML groups',
-              arguments: [{name: :"#{RES_SINGULAR[res]}_id", type: :identifier, lookup: lookup_res_id}],
+              arguments: [{name: :"#{RES_SINGULAR[res]}_id", description: res_id_description, type: :identifier, lookup: lookup_res_id}],
               setup: :"setup_admin_#{res}_instance"
             command :invite_external_collaborator, description: 'Invite external collaborator',
-              arguments: [{name: :"#{RES_SINGULAR[res]}_id", type: :identifier, lookup: lookup_res_id},
-                          {name: :collaborator, type: Hash}]
+              arguments: [{name: :"#{RES_SINGULAR[res]}_id", description: res_id_description, type: :identifier, lookup: lookup_res_id},
+                          {name: :collaborator, description: 'Fields of the invitation, with email_address', type: Hash}]
           end
 
           commands_under [:admin, res, :members] do
+            member_description = 'User identifier of the member, or %<FIELD>:<VALUE>'
             CRUD_NO_SHOW.each do |c|
               args =
                 if c.eql?(:create)
-                  {arguments: [{name: :users, bulk: true}, {name: :access, allowed: MEMBER_ACCESS[res], mandatory: false, default: :standard}]}
+                  {arguments: [{name: :users, description: 'Account identifier, or %<FIELD>:<VALUE>', bulk: true}, {name: :access, description: 'Access level of the member (default: standard)', allowed: MEMBER_ACCESS[res], mandatory: false, default: :standard}]}
                 elsif c.eql?(:modify)
-                  {arguments: [{name: :member_id, type: :identifier, lookup: :"lookup_#{res}_members_id"}, {name: :member, type: Hash}]}
+                  {arguments: [{name: :member_id, description: member_description, type: :identifier, lookup: :"lookup_#{res}_members_id"}, {name: :member, description: body_description(:modify, 'member'), type: Hash}]}
                 elsif Operations::INSTANCE.include?(c)
-                  {arguments: [{name: :member_id, type: :identifier, lookup: :"lookup_#{res}_members_id"}]}
+                  {arguments: [{name: :member_id, description: member_description, type: :identifier, lookup: :"lookup_#{res}_members_id"}]}
                 else
                   {}
                 end
@@ -656,6 +666,7 @@ module Aspera
               name: 'SAML group',
               operations: CRUD_NO_SHOW,
               lookup: :"lookup_#{res}_saml_groups_id",
+              selector: '%name:<NAME>',
               items_key: 'groups'
           end
         end
@@ -663,17 +674,17 @@ module Aspera
         commands_under %i[admin configuration] do
           command :show, description: 'Show configuration', action: ->(**) { Cli::Result::SingleObject.new(api_v5.read('configuration')) }
           command :modify, description: 'Modify configuration',
-            arguments: [{name: :configuration, type: Hash}],
+            arguments: [{name: :configuration, description: body_description(:modify, 'configuration'), type: Hash}],
             action: ->(configuration:, **) { Cli::Result::SingleObject.new(api_v5.update('configuration', configuration)) }
         end
 
         commands_under %i[admin smtp] do
           command :show, description: 'Show SMTP configuration', action: ->(**) { Cli::Result::SingleObject.new(api_v5.read('configuration/smtp')) }
           command :create, description: 'Create SMTP configuration',
-            arguments: [{name: :smtp, type: Hash}],
+            arguments: [{name: :smtp, description: body_description(:create, 'SMTP configuration'), type: Hash}],
             action: ->(smtp:, **) { Cli::Result::SingleObject.new(api_v5.create('configuration/smtp', smtp)) }
           command :modify, description: 'Modify SMTP configuration',
-            arguments: [{name: :smtp, type: Hash}],
+            arguments: [{name: :smtp, description: body_description(:modify, 'SMTP configuration'), type: Hash}],
             action: ->(smtp:, **) { Cli::Result::SingleObject.new(api_v5.update('configuration/smtp', smtp)) }
           command(
             :delete, description: 'Delete SMTP configuration',
@@ -683,7 +694,7 @@ module Aspera
             end
           )
           command :test, description: 'Test SMTP configuration',
-            arguments: [{name: :recipient}]
+            arguments: [{name: :recipient, description: 'Email address that receives the test message'}]
         end
 
         commands_under %i[admin events] do
@@ -706,7 +717,7 @@ module Aspera
         commands_under %i[admin events purge] do
           command(
             :once, description: 'Delete application events of given types older than a number of days',
-            arguments: [{name: :parameters, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'application_events/purge_once.post')}],
+            arguments: [{name: :parameters, description: 'Event types to purge and their age', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'application_events/purge_once.post')}],
             action: ->(parameters:, **) { Cli::Result::SingleObject.new(api_v5.create('application_events/purge_once', parameters)) }
           )
         end

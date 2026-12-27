@@ -109,6 +109,7 @@ module Aspera
           #                   or fields with unique values, looked up in the list of entities (plain Array of Hash)
           # @param selector   [String, nil]    Percent selector shown in the description of the identifier, with a `Symbol` or `Proc` lookup
           #                   (with an Array of fields: its first field)
+          # @param id_description [String, nil] Description of the identifier, when not the standard one (`identifier_description`)
           # @param id_name    [Symbol, nil]    Name of identifier argument; defaults to <name>_id, or id_as_arg field, or :id
           # @param schema_entity [String, nil] REST sub-path in the API schema (body_component), when entity is a ctx key Symbol
           # @param display_fields  [Array, nil]      Fields displayed by :list, :show and :create
@@ -122,7 +123,7 @@ module Aspera
           def crud_commands(
             api:, entity:, operations: nil, name: nil, lookup: nil, id_name: nil, schema_entity: nil,
             display_fields: nil, items_key: nil, list_query: nil, query_component: nil, body_component: nil, is_singleton: false, id_as_arg: false, delete_style: nil,
-            selector: nil
+            selector: nil, id_description: nil
           )
             name ||= entity_noun(entity, singular: !is_singleton) unless entity.is_a?(Symbol)
             # Given to each `entity_<verb>`, which uses those it needs
@@ -158,7 +159,7 @@ module Aspera
               else :id
               end
             noun = name || 'entry'
-            id_description = identifier_description(noun, selector)
+            id_description ||= identifier_description(noun, selector)
             operations.each do |verb|
               id_arg = ({name: id_name, description: id_description, type: :identifier, lookup: lookup} if Operations::INSTANCE.include?(verb) && !is_singleton)
               schema_val =
