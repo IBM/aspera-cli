@@ -116,6 +116,31 @@ RSpec.describe(Aspera::Sync::Operations) do
       expect(Aspera::Secret::Hider.instance.hidden_copy(command_line)).not_to(include(exec_spec.args.first.delete_prefix('--conf64=')))
     end
 
+    it 'gives the private key of the client in an environment variable, instead of the key shared by clients (conf)' do
+      exec_spec = nil
+      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_agent, **kwargs| exec_spec = kwargs[:exec_spec] }
+      described_class.start(conf_info, {}) { server_ts.merge('token' => '<TOKEN>', 'ssh_private_key' => '<PRIVATE_KEY>') }
+      expect(exec_spec.env).to(include('ASPERA_SCP_KEY' => '<PRIVATE_KEY>'))
+      expect(JSON.parse(Base64.strict_decode64(exec_spec.args.first.delete_prefix('--conf64=')))['remote']).not_to(include('private_key_paths'))
+    end
+
+    it 'does not use the private key of the client with Web Socket (conf)' do
+      exec_spec = nil
+      allow_any_instance_of(Aspera::Plugins::Direct::Agent).to(receive(:start_and_monitor_process)) { |_agent, **kwargs| exec_spec = kwargs[:exec_spec] }
+      described_class.start(conf_info, {}) { server_ts.merge('token' => '<TOKEN>', 'ssh_private_key' => '<PRIVATE_KEY>', 'wss_enabled' => true) }
+      expect(exec_spec.env).not_to(include('ASPERA_SCP_KEY'))
+    end
+
+    it 'gives the private key of the client in an environment variable, instead of the key shared by clients (args)' do
+      env = nil
+      args = nil
+      allow(Aspera::Ascp::Installation.instance).to(receive(:path).with(:async).and_return('async'))
+      allow(Aspera::Environment).to(receive(:secure_execute)) { |*a, **kwargs| args, env = a, kwargs[:env] }
+      described_class.start(args_info, {}) { server_ts.merge('token' => '<TOKEN>', 'ssh_private_key' => '<PRIVATE_KEY>') }
+      expect(env).to(include('ASPERA_SCP_KEY' => '<PRIVATE_KEY>'))
+      expect(args).not_to(include('--private-key-path'))
+    end
+
     it 'uses target_rate_kbps of transfer spec (conf)' do
       expect(start_conf(conf_info, {}).dig('transport', 'target_rate')).to(eq(5_000))
     end

@@ -10325,18 +10325,28 @@ Default: `1000` when `accept_v4` is `true`.
 #### SSH key of the client
 
 By default, a transfer over SSH with a token uses a private key shared by all Aspera clients.
-For `upload` and `download` (Gen3), option `dynamic_key` gives a private key of the client to use instead, in PEM format (RSA or ECDSA):
+Option `dynamic_key` uses a private key of the client instead, for uploads, downloads and `sync`, with **gen3** and **gen4**, and also for plugin `aoc`.
+Its value is one of:
+
+- `auto`: a key is generated for each execution (ECDSA, curve P-521).
+- A private key in PEM format (RSA or ECDSA).
+
+```shell
+ascli node upload my_file.bin --to-folder=/ --dynamic-key=auto
+```
 
 ```shell
 ssh-keygen -t ecdsa -b 521 -m PEM -N '' -f my_client_key
 ascli node upload my_file.bin --to-folder=/ --dynamic-key=@file:my_client_key
 ```
 
-The public key is registered on the node for the time of the token, and the private key is not sent to the node.
+The public key is registered on the node before each transfer, and expires automatically.
+The private key is not sent to this node.
+It is given to the transfer agent: with agent `node`, it is sent to the node that executes the transfer.
 
 This requires HSTS 4.4.6 or later, configured as described in [Configuring SSH dynamic keys](https://www.ibm.com/docs/en/ahts/4.4.x?topic=iu-configuring-ssh-dynamic-keys).
 If the node does not register the key, the command fails before the transfer.
-The option has no effect on a transfer with Web Socket, which does not use an SSH key.
+A transfer with Web Socket does not use an SSH key: the key is registered, but not used.
 
 ### Operation `find` on **gen4/access key**
 

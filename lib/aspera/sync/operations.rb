@@ -57,9 +57,10 @@ module Aspera
         end
 
         # Get certificates to use for remote connection
-        # @param remote [Hash] remote connection parameters
+        # @param remote     [Hash]    remote connection parameters
+        # @param client_key [Boolean] `true`: the private key of the client is given, instead of the key shared by Aspera clients
         # @return [Array<String>] list of certificate file paths
-        def remote_certificates(remote)
+        def remote_certificates(remote, client_key: false)
           certificates_to_use = []
           # use web socket secure for session ?
           if remote['connect_mode']&.eql?('ws')
@@ -78,7 +79,7 @@ module Aspera
             # remove unused parameter (avoid warning)
             remote.delete('ws_port')
             # add SSH bypass keys when authentication is token and no auth is provided
-            certificates_to_use.concat(Ascp::Installation.instance.aspera_token_ssh_key_paths(:rsa)) if remote.key?('token') && !remote.key?('pass')
+            certificates_to_use.concat(Ascp::Installation.instance.aspera_token_ssh_key_paths(:rsa)) if remote.key?('token') && !remote.key?('pass') && !client_key
           end
           return certificates_to_use
         end
@@ -121,7 +122,10 @@ module Aspera
               update_remote_dir(remote, 'path', transfer_spec)
             end
             remote['connect_mode'] ||= transfer_spec['wss_enabled'] ? 'ws' : 'ssh'
-            add_certificates = remote_certificates(remote)
+            # Private key of the client, for the SSH connection of a transfer authorized by a token
+            client_key = transfer_spec['ssh_private_key'] if transfer_spec&.key?('token') && remote['connect_mode'].eql?('ssh') && !remote.key?('pass')
+            exec_spec.env[PRIVATE_KEY_ENV] = client_key unless client_key.nil?
+            add_certificates = remote_certificates(remote, client_key: !client_key.nil?)
             if !add_certificates.empty?
               remote['private_key_paths'] ||= []
               remote['private_key_paths'].concat(add_certificates)
@@ -157,7 +161,14 @@ module Aspera
                 transfer_spec.deep_merge!(opt_ts) unless opt_ts.nil?
                 Transfer::Spec.resolve_target_rate(transfer_spec)
                 tspec_to_sync_info(transfer_spec, session, ARGS_SESSION_SCHEMA)
-                session['private_key_paths'] = Ascp::Installation.instance.aspera_token_ssh_key_paths(:rsa) if transfer_spec.key?('token')
+                if transfer_spec.key?('token')
+                  # Only one session: see `async_info_from_args`
+                  if transfer_spec.key?('ssh_private_key')
+                    exec_spec.env[PRIVATE_KEY_ENV] = transfer_spec['ssh_private_key']
+                  else
+                    session['private_key_paths'] = Ascp::Installation.instance.aspera_token_ssh_key_paths(:rsa)
+                  end
+                end
                 update_remote_dir(session, 'remote_dir', transfer_spec)
               end
             end
@@ -426,8 +437,10 @@ module Aspera
       PARAM_KEYS = %w[local sessions].freeze
       # `conf` format: keys of `remote` that `async` also reads from an environment variable, when absent from the configuration
       CONF_REMOTE_SECRETS_ENV = [%w[pass ASPERA_SCP_PASS], %w[token ASPERA_SCP_TOKEN]].freeze
+      # Environment variable in which `async` reads the content of a private key
+      PRIVATE_KEY_ENV = 'ASPERA_SCP_KEY'
 
-      private_constant :ARGS_INSTANCE_SCHEMA, :ARGS_SESSION_SCHEMA, :CMDLINE_PARAMS_KEYS, :ASYNC_ADMIN_EXECUTABLE, :PRIVATE_FOLDER, :ASYNC_DB, :PARAM_KEYS, :CONF_REMOTE_SECRETS_ENV
+      private_constant :ARGS_INSTANCE_SCHEMA, :ARGS_SESSION_SCHEMA, :CMDLINE_PARAMS_KEYS, :ASYNC_ADMIN_EXECUTABLE, :PRIVATE_FOLDER, :ASYNC_DB, :PARAM_KEYS, :CONF_REMOTE_SECRETS_ENV, :PRIVATE_KEY_ENV
     end
   end
 end

@@ -73,6 +73,17 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
     end
   end
 
+  describe '.use_dynamic_key=' do
+    it 'generates another elliptic curve key each time with auto' do
+      keys = Array.new(2) do
+        described_class.use_dynamic_key = 'auto'
+        described_class.dynamic_public_key
+      end
+      expect(keys).to(all(start_with('ecdsa-sha2-nistp521 ')))
+      expect(keys.uniq.length).to(eq(2))
+    end
+  end
+
   describe '.add_private_key' do
     let(:pem) { OpenSSL::PKey::RSA.new(2048).to_pem }
 
@@ -223,6 +234,39 @@ RSpec.describe(Aspera::Plugins::Node::Api) do
       tspec = api.transfer_spec_gen4('f1', 'send')
       expect(tspec).to(include('token' => token, 'remote_host' => 'node.example.com', 'remote_user' => 'xfer', 'wss_enabled' => true))
       expect(tspec.dig('tags', 'aspera', 'node')).to(eq({'access_key' => access_key, 'file_id' => 'f1'}))
+      expect(tspec).not_to(include('ssh_private_key'))
+    end
+
+    context 'with a dynamic key' do
+      before do
+        described_class.use_dynamic_key = 'auto'
+        allow(api).to(receive(:read).with('info').and_return({'transfer_user' => 'xfer'}))
+      end
+
+      # @param code [String] HTTP code of the answer to the registration
+      def refuse(code)
+        response = instance_double(Net::HTTPResponse, code: code)
+        allow(api).to(receive(:create).and_raise(Aspera::Rest::CallError.new({messages: ['refused'], response: response})))
+      end
+
+      it 'registers the public key, and gives the private key only to the transfer' do
+        allow(api).to(receive(:create).and_return({}))
+        tspec = api.transfer_spec_gen4('f1', 'send')
+        expect(api).to(have_received(:create).once.with('public_keys', {public_key: described_class.dynamic_public_key}))
+        expect(tspec['ssh_private_key']).to(eq(described_class.dynamic_key.to_pem))
+      end
+
+      it 'tells the requirements if the node does not support the registration, or it is disabled' do
+        %w[400 404].each do |code|
+          refuse(code)
+          expect { api.transfer_spec_gen4('f1', 'send') }.to(raise_error(Aspera::ParameterError, /enable_dynamic_ssh_key.*\(refused/m))
+        end
+      end
+
+      it 'does not change another error' do
+        refuse('401')
+        expect { api.transfer_spec_gen4('f1', 'send') }.to(raise_error(Aspera::Rest::CallError, /refused/))
+      end
     end
   end
 

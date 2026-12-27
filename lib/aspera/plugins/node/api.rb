@@ -105,7 +105,14 @@ module Aspera
         PATH_SEPARATOR = '/'
         # Public key of the client: parameter of `upload_setup` and `download_setup`, returned in the transfer spec if the node registered it
         CLIENT_PUBLIC_KEY = 'client_pubkey'
-        private_constant :CLIENT_PUBLIC_KEY
+        # Value of option `dynamic_key`: generate a key for this execution
+        DYNAMIC_KEY_AUTO = 'auto'
+        # Curve of the generated key
+        DYNAMIC_KEY_CURVE = 'secp521r1'
+        # HTTP codes of `POST /public_keys` if the feature is disabled, or not supported by the node
+        PUBLIC_KEY_REFUSED_CODES = %w[400 404].freeze
+        PUBLIC_KEY_NOT_REGISTERED = 'dynamic_key: the node did not register the public key: it requires HSTS 4.4.6 or later, with enable_dynamic_ssh_key set to true in aspera.conf'
+        private_constant :CLIENT_PUBLIC_KEY, :DYNAMIC_KEY_CURVE, :PUBLIC_KEY_REFUSED_CODES, :PUBLIC_KEY_NOT_REGISTERED
 
         # Register node special token decoder
         OAuth::Factory.instance.register_decoder(lambda { |token| Api.decode_bearer_token(token) })
@@ -145,26 +152,28 @@ module Aspera
           end
 
           # Set private key to be used
-          # @param pem_content [String] PEM encoded private key
+          # @param pem_content [String] PEM encoded private key, or `auto`: generate a key, only in memory
           def use_dynamic_key=(pem_content)
             Aspera.assert_type(pem_content, String)
-            self.dynamic_key = OpenSSL::PKey.read(pem_content)
+            self.dynamic_key = pem_content.eql?(DYNAMIC_KEY_AUTO) ? OpenSSL::PKey::EC.generate(DYNAMIC_KEY_CURVE) : OpenSSL::PKey.read(pem_content)
+          end
+
+          # @return [String] Public key of the dynamic key, in OpenSSH format (as in `authorized_keys`)
+          def dynamic_public_key
+            # Loaded on use: the API is usable without gem `net-ssh`
+            require 'net/ssh/buffer'
+            ssh_key = Net::SSH::Buffer.from(:key, @dynamic_key)
+            [
+              ssh_key.read_string,
+              Base64.strict_encode64(ssh_key.to_s)
+            ].join(' ')
           end
 
           # Adds field `client_pubkey` in provided Hash, if dynamic key is set: the node registers the key for the SSH connection of the transfer.
           # @param parameters [Hash] Transfer request of `upload_setup` or `download_setup`
           # @return [Hash] Hash with public key added
           def add_public_key(parameters)
-            if @dynamic_key
-              # Loaded on use: the API is usable without gem `net-ssh`
-              require 'net/ssh/buffer'
-              ssh_key = Net::SSH::Buffer.from(:key, @dynamic_key)
-              # Get pub key in OpenSSH public key format (authorized_keys)
-              parameters[CLIENT_PUBLIC_KEY] = [
-                ssh_key.read_string,
-                Base64.strict_encode64(ssh_key.to_s)
-              ].join(' ')
-            end
+            parameters[CLIENT_PUBLIC_KEY] = dynamic_public_key if @dynamic_key
             return parameters
           end
 
@@ -176,9 +185,7 @@ module Aspera
             if @dynamic_key
               # Not a parameter of the transfer agents
               registered = parameters.delete(CLIENT_PUBLIC_KEY)
-              Aspera.assert(!registered.nil?, type: ParameterError) do
-                'dynamic_key: the node did not register the public key: it requires HSTS 4.4.6 or later, with enable_dynamic_ssh_key set to true in aspera.conf'
-              end
+              Aspera.assert(!registered.nil?, PUBLIC_KEY_NOT_REGISTERED, type: ParameterError)
               parameters['ssh_private_key'] = @dynamic_key.to_pem
             end
             return parameters
@@ -501,6 +508,24 @@ module Aspera
           auth_params[:type].eql?(:basic) ? auth_params[:password] : nil
         end
 
+        # Register the public key of the dynamic key on the node, if it is set, and add the private key to the transfer spec.
+        # For a transfer spec that does not come from `upload_setup` or `download_setup`.
+        # @param transfer_spec [Hash] Transfer spec, modified
+        # @return [Hash] The transfer spec
+        # @raise [ParameterError] If the node does not support it, or it is disabled
+        def register_dynamic_key(transfer_spec)
+          dynamic_key = self.class.dynamic_key
+          return transfer_spec if dynamic_key.nil?
+          begin
+            create('public_keys', {public_key: self.class.dynamic_public_key})
+          rescue Rest::CallError => e
+            raise unless PUBLIC_KEY_REFUSED_CODES.include?(e.response&.code.to_s)
+            raise ParameterError, "#{PUBLIC_KEY_NOT_REGISTERED} (#{e.message})"
+          end
+          transfer_spec['ssh_private_key'] = dynamic_key.to_pem
+          return transfer_spec
+        end
+
         # Create transfer spec for gen4
         # @param file_id   [String]   Destination or source folder (id)
         # @param direction [Symbol]   One of Transfer::Spec::DIRECTION_SEND, Transfer::Spec::DIRECTION_RECEIVE
@@ -561,7 +586,7 @@ module Aspera
             transfer_spec.merge!(transport_params)
           end
           Aspera.assert_values(transfer_spec['remote_user'], [Aspera::Transfer::Spec::ACCESS_KEY_TRANSFER_USER], type: :warn) { 'transfer user' }
-          return transfer_spec
+          return register_dynamic_key(transfer_spec)
         end
 
         # Read all pages of a list, with the token of the next page in header `Link` (`/ops/transfers`)
