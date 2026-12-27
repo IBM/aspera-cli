@@ -22,9 +22,9 @@ module Aspera
           (23..24).map { |i| "P(#{i})" }).freeze
         # Positional arguments of sync transfer commands (push/pull/bidi): the positional `path` is the local folder (push, bidi)
         # or the remote path (pull), so it is not declared as a local path here (the local side is checked when the transfer starts).
-        PATH_AND_INFO_ARGS = [{name: :path, complete: :folder, access: :none}, {name: :sync_info, type: Hash, mandatory: false, default: {}}].freeze
+        PATH_AND_INFO_ARGS = [{name: :path, description: 'Local folder (push, bidi) or remote folder (pull)', complete: :folder, access: :none}, {name: :sync_info, description: 'Sync settings, in conf or args format', type: Hash, mandatory: false, default: {}}].freeze
         # Positional arguments of sync admin commands: the positional `path` is always the local database folder, read to show its state.
-        ADMIN_PATH_AND_INFO_ARGS = [{name: :path, complete: :folder, access: :read}, {name: :sync_info, type: Hash, mandatory: false, default: {}}].freeze
+        ADMIN_PATH_AND_INFO_ARGS = [{name: :path, description: 'Local folder of the sync database', complete: :folder, access: :read}, {name: :sync_info, description: 'Settings of the session, e.g. its name', type: Hash, mandatory: false, default: {}}].freeze
         # Argument of `sync logs`: the async log files to analyze, read locally (default: the local async log)
         SYNC_LOG_ARGS = [{
           name:        :paths,
@@ -53,7 +53,7 @@ module Aspera
           def sync_admin_commands(parent)
             commands_under(parent, description: 'Manage sync database (admin operations)') do
               command(
-                :find, description: 'Find sync database files', arguments: [{name: :path, complete: :folder, access: :read}],
+                :find, description: 'Find sync database files', arguments: [{name: :path, description: 'Folder to search for sync databases', complete: :folder, access: :read}],
                 action: lambda do |path:, **|
                   dbs = readable_db_files(path)
                   Cli::Result::ObjectList.new(dbs.keys.map { |n| {name: n, path: dbs[n]} })

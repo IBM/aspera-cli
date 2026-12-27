@@ -127,17 +127,17 @@ module Aspera
         # :access_keys is skipped (intermediate node declared separately), :sync is declared separately.
         # action: entries are in GEN3_NODE_ACTIONS, or implicit.
         COMMANDS_GEN3_SPEC = {
-          search:      {description: 'Search for files',             arguments: [{name: :path}]},
-          space:       {description: 'Show space information',       arguments: [{name: :paths, multiple: true}]},
-          mkdir:       {description: 'Create a folder (Gen3)',       arguments: [{name: :paths, multiple: true}]},
-          mklink:      {description: 'Create a symbolic link (Gen3)', arguments: [{name: :target}, {name: :link_path}]},
-          mkfile:      {description: 'Create a file (Gen3)', arguments: [{name: :path}, {name: :contents, mandatory: false, default: nil}]},
-          rename:      {description: 'Rename a file or folder (Gen3)', arguments: [{name: :folder}, {name: :source}, {name: :destination}]},
-          delete:      {description: 'Delete files or folders (Gen3)', arguments: [{name: :paths, multiple: true}]},
-          ls:          {description: 'List files (Gen3)',            arguments: [{name: :path}], aliases: [:browse]},
+          search:      {description: 'Search for files',             arguments: [{name: :path, description: 'Folder to search'}]},
+          space:       {description: 'Show space information',       arguments: [{name: :paths, description: 'Paths whose file system space is shown', multiple: true}]},
+          mkdir:       {description: 'Create a folder (Gen3)',       arguments: [{name: :paths, description: 'Paths of the folders to create', multiple: true}]},
+          mklink:      {description: 'Create a symbolic link (Gen3)', arguments: [{name: :target, description: 'Path that the link points to'}, {name: :link_path, description: 'Path of the link to create'}]},
+          mkfile:      {description: 'Create a file (Gen3)', arguments: [{name: :path, description: 'Path of the file to create'}, {name: :contents, description: 'Content of the file (default: empty)', mandatory: false, default: nil}]},
+          rename:      {description: 'Rename a file or folder (Gen3)', arguments: [{name: :folder, description: 'Folder that contains the entry'}, {name: :source, description: 'Current name of the entry'}, {name: :destination, description: 'New name of the entry'}]},
+          delete:      {description: 'Delete files or folders (Gen3)', arguments: [{name: :paths, description: 'Paths of the files or folders to delete', multiple: true}]},
+          ls:          {description: 'List files (Gen3)',            arguments: [{name: :path, description: 'Path of the folder or file to list'}], aliases: [:browse]},
           upload:      {description: 'Upload files (Gen3)',          transfer_paths: :send},
           download:    {description: 'Download files (Gen3)',        transfer_paths: :receive},
-          cat:         {description: 'Show file contents (Gen3)',    arguments: [{name: :path}]},
+          cat:         {description: 'Show file contents (Gen3)',    arguments: [{name: :path, description: 'Path of the file to show'}]},
           transport:   {description: 'Show transport parameters'},
           spec:        {description: 'Show transfer spec base'},
           api_details: {description: 'Show API details'},
@@ -157,23 +157,23 @@ module Aspera
         # DSL metadata for Gen4 commands under `access_keys do` (description:, arguments:, transfer_paths:, aliases:).
         # Other plugins expose this sub-tree with `mount:` (aoc, ats).
         # :sync, :permission and :v3 are excluded: they are intermediate nodes declared separately.
-        SINGLE_PATH_ARG = [{name: :path}].freeze
+        SINGLE_PATH_ARG = [{name: :path, description: 'File or folder path, or %id:<FILE_ID>'}].freeze
         COMMANDS_GEN4_SPEC = {
-          mkdir:             {description: 'Create folder',                  arguments: SINGLE_PATH_ARG},
-          mklink:            {description: 'Create symbolic link',           arguments: SINGLE_PATH_ARG},
-          mkfile:            {description: 'Create file',                    arguments: [{name: :path}, {name: :contents, mandatory: false, default: nil}]},
-          rename:            {description: 'Rename entry',                   arguments: [{name: :source_path}, {name: :new_name}]},
-          delete:            {description: 'Delete entry',                   arguments: [{name: :path, bulk: true}]},
+          mkdir:             {description: 'Create folder',                  arguments: [{name: :path, description: 'Path of the folder to create'}]},
+          mklink:            {description: 'Create symbolic link',           arguments: [{name: :path, description: 'Path of the link to create'}]},
+          mkfile:            {description: 'Create file',                    arguments: [{name: :path, description: 'Path of the file to create'}, {name: :contents, description: 'Content of the file (default: empty)', mandatory: false, default: nil}]},
+          rename:            {description: 'Rename entry',                   arguments: [{name: :source_path, description: 'Path of the entry to rename'}, {name: :new_name, description: 'New name of the entry'}]},
+          delete:            {description: 'Delete entry',                   arguments: [{name: :path, description: 'Path to delete, or %id:<FILE_ID>', bulk: true}]},
           upload:            {description: 'Upload files',                   transfer_paths: :send},
           download:          {description: 'Download files',                 transfer_paths: :receive},
-          modify:            {description: 'Modify file',                    arguments: [{name: :path}, {name: :file, type: Hash, schema: 'node:components.schemas.files-id-put-request'}]},
-          cat:               {description: 'Show file contents',             arguments: SINGLE_PATH_ARG},
+          modify:            {description: 'Modify file',                    arguments: [{name: :path, description: 'File or folder path, or %id:<FILE_ID>'}, {name: :file, description: 'Fields of the file or folder to change', type: Hash, schema: 'node:components.schemas.files-id-put-request'}]},
+          cat:               {description: 'Show file contents',             arguments: [{name: :path, description: 'File path, or %id:<FILE_ID>'}]},
           show:              {description: 'Show file info',                 arguments: SINGLE_PATH_ARG},
-          thumbnail:         {description: 'Show file thumbnail',            arguments: SINGLE_PATH_ARG, read_only: true},
+          thumbnail:         {description: 'Show file thumbnail',            arguments: [{name: :path, description: 'File path, or %id:<FILE_ID>'}], read_only: true},
           bearer_token_node: {description: 'Show bearer token for file node', arguments: SINGLE_PATH_ARG},
           node_info:         {description: 'Show node info for file',        arguments: SINGLE_PATH_ARG},
           ls:                {description: 'List files',                     arguments: SINGLE_PATH_ARG, aliases: [:browse]},
-          find:              {description: 'Find files',                     arguments: SINGLE_PATH_ARG + FILTER_ARGS}
+          find:              {description: 'Find files',                     arguments: [{name: :path, description: 'Folder to search, or %id:<FILE_ID>'}] + FILTER_ARGS}
         }.freeze
         private_constant :SINGLE_PATH_ARG
 
@@ -367,15 +367,16 @@ module Aspera
         command :access_keys, description: 'Manage access keys'
         commands_under :access_keys do
           command :do, description: 'Execute Gen4 command via access key',
-            arguments: [{name: :access_key_id, type: :identifier}],
+            arguments: [{name: :access_key_id, description: 'Access key identifier, or self', type: :identifier}],
             setup: :setup_access_key_do
           command :set_bearer_key, description: 'Set bearer key on access key',
-            arguments: [{name: :access_key_id, type: :identifier}, {name: :bearer_key_pem}]
+            arguments: [{name: :access_key_id, description: 'Access key identifier, or self', type: :identifier}, {name: :bearer_key_pem, description: 'PEM key, public or private: the public key is set'}]
           crud_commands entity: 'access_keys',
             api:            :api_node,
 
             body_component: API_SCHEMA,
-            lookup:         :lookup_access_key_self_id
+            lookup:         :lookup_access_key_self_id,
+            selector:       '%id:self'
         end
 
         commands_under %i[access_keys do] do
@@ -384,7 +385,7 @@ module Aspera
           end
           command :v3, description: 'Legacy v3 commands on files', mount: {plugin: self, instance: :v3_node_plugin}
           command :permission, description: 'Manage permissions',
-            arguments: [{name: :path, description: 'Path, or %id:<file id>, or %id: for root'}],
+            arguments: [{name: :path, description: 'Path, or %id:<FILE_ID>, or %id: for root'}],
             setup: :setup_access_key_do_permission
           command :sync, description: 'Synchronize folders'
           commands_under :sync do
@@ -398,78 +399,80 @@ module Aspera
         commands_under %i[access_keys do permission] do
           command :list,   description: 'List permissions on a file'
           command :show,   description: 'Show a permission',
-            arguments: [{name: :permission_id, type: :identifier}],
+            arguments: [{name: :permission_id, description: identifier_description('permission'), type: :identifier}],
             action: ->(apifid:, permission_id:, **) { Cli::Result::SingleObject.new(apifid.node_api.read("permissions/#{permission_id}")) }
           command :create, description: 'Create a permission',
-            arguments: [{name: :permission, type: Hash, schema: 'node:components.schemas.permissions-post-request'}]
+            arguments: [{name: :permission, description: 'Fields of the new permission, without file_id', type: Hash, schema: 'node:components.schemas.permissions-post-request'}]
           command(
             :modify, description: 'Modify a permission',
-            arguments: [{name: :permission_id, type: :identifier}, {name: :permission, type: Hash, schema: 'node:components.schemas.permissions-id-put-request'}],
+            arguments: [{name: :permission_id, description: identifier_description('permission'), type: :identifier}, {name: :permission, description: body_description(:modify, 'permission'), type: Hash, schema: 'node:components.schemas.permissions-id-put-request'}],
             action: lambda do |permission:, apifid:, permission_id:, **|
               apifid.node_api.update("permissions/#{permission_id}", permission)
               Cli::Result::Status.new('Updated')
             end
           )
           command :delete, description: 'Delete permissions',
-            arguments: [{name: :permission_id, type: :identifier, bulk: true}]
+            arguments: [{name: :permission_id, description: identifier_description('permission'), type: :identifier, bulk: true}]
         end
         # async (legacy /async)
         commands_under :async, description: 'Manage legacy synchronizations (/async)' do
           command :list,      description: 'List async sync IDs', action: ->(**) { Cli::Result::ValueList.new(api_node.read('async/list')['sync_ids']) }
           command :show,      description: 'Show async summary',
-            arguments: [{name: :async_id, type: :identifier, lookup: :async_lookup}]
+            arguments: [{name: :async_id, description: identifier_description('sync', '%name:<NAME>, or ALL'), type: :identifier, lookup: :async_lookup}]
           command(
             :delete, description: 'Delete async',
-            arguments: [{name: :async_id, type: :identifier, lookup: :async_lookup}],
+            arguments: [{name: :async_id, description: identifier_description('sync', '%name:<NAME>, or ALL'), type: :identifier, lookup: :async_lookup}],
             action: lambda do |async_id:, **|
               async_ids = async_id.eql?(Cli::SpecialValues::ALL) ? api_node.read('async/list')['sync_ids'] : [async_id]
               Cli::Result::SingleObject.new(api_node.create('async/delete', {'syncs' => async_ids}))
             end
           )
           command :bandwidth, description: 'Show async bandwidth',
-            arguments: [{name: :async_id, type: :identifier, lookup: :async_lookup}]
+            arguments: [{name: :async_id, description: identifier_description('sync', '%name:<NAME>'), type: :identifier, lookup: :async_lookup}]
           command :files,     description: 'List async files',
-            arguments: [{name: :async_id, type: :identifier, lookup: :async_lookup}]
+            arguments: [{name: :async_id, description: identifier_description('sync', '%name:<NAME>'), type: :identifier, lookup: :async_lookup}]
           command :counters,  description: 'Show async counters',
-            arguments: [{name: :async_id, type: :identifier, lookup: :async_lookup}]
+            arguments: [{name: :async_id, description: identifier_description('sync', '%name:<NAME>'), type: :identifier, lookup: :async_lookup}]
         end
         # ssync (/asyncs)
         commands_under :ssync, description: 'Manage synchronizations (/asyncs)' do
+          ssync_description = identifier_description('sync session', '%name:<NAME>')
           crud_commands entity: 'asyncs',
             name: 'sync session',
             id_name: :ssync_id,
             api: :api_node,
             operations: %i[create list show delete],
             items_key: 'ids',
-            lookup: :ssync_lookup
+            lookup: :ssync_lookup,
+            selector: '%name:<NAME>'
           command(
-            :start, description: 'Start a sync', arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            :start, description: 'Start a sync', arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: lambda do |ssync_id:, **|
               api_node.call(operation: 'POST', subpath: "asyncs/#{ssync_id}/start", content_type: Mime::TEXT, body: '', ret: :resp).body
               Cli::Result::Status.new('Done')
             end
           )
           command(
-            :stop, description: 'Stop a sync', arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            :stop, description: 'Stop a sync', arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: lambda do |ssync_id:, **|
               api_node.call(operation: 'POST', subpath: "asyncs/#{ssync_id}/stop", content_type: Mime::TEXT, body: '', ret: :resp).body
               Cli::Result::Status.new('Done')
             end
           )
           command :bandwidth, read_only: true, description: 'Show sync bandwidth',
-            arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: ->(ssync_id:, **) { Cli::Result::SingleObject.new(api_node.read("asyncs/#{ssync_id}/bandwidth", query_read_delete(default: {}))) }
           command :counters, read_only: true, description: 'Show sync counters',
-            arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: ->(ssync_id:, **) { Cli::Result::SingleObject.new(api_node.read("asyncs/#{ssync_id}/counters", query_read_delete(default: {}))) }
           command :files, read_only: true, description: 'List sync files',
-            arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: ->(ssync_id:, **) { Cli::Result::SingleObject.new(api_node.read("asyncs/#{ssync_id}/files", query_read_delete(default: {}))) }
           command :state, read_only: true, description: 'Show sync state',
-            arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: ->(ssync_id:, **) { Cli::Result::SingleObject.new(api_node.read("asyncs/#{ssync_id}/state")) }
           command :summary, read_only: true, description: 'Show sync summary',
-            arguments: [{name: :ssync_id, type: :identifier, lookup: :ssync_lookup}],
+            arguments: [{name: :ssync_id, description: ssync_description, type: :identifier, lookup: :ssync_lookup}],
             action: ->(ssync_id:, **) { Cli::Result::SingleObject.new(api_node.read("asyncs/#{ssync_id}/summary")) }
         end
         # stream
@@ -477,16 +480,16 @@ module Aspera
         commands_under :stream do
           command :list,   description: 'List streams', action: ->(**) { Cli::Result::ObjectList.new(api_node.read('ops/transfers', query_read_delete), fields: %w[id status]) }
           command :create, description: 'Create a stream',
-            arguments: [{name: :stream, type: Hash, schema: 'node:components.schemas.transferPostRequest'}],
+            arguments: [{name: :stream, description: 'Transfer spec of the stream', type: Hash, schema: 'node:components.schemas.transferPostRequest'}],
             action: ->(stream:, **) { Cli::Result::SingleObject.new(api_node.create('streams', stream)) }
           command :show,   description: 'Show a stream',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: identifier_description('stream transfer'), type: :identifier}],
             action: ->(transfer_id:, **) { Cli::Result::SingleObject.new(api_node.read("ops/transfers/#{transfer_id}")) }
           command :modify, description: 'Modify a stream',
-            arguments: [{name: :transfer_id, type: :identifier}, {name: :stream, type: Hash, schema: 'node:components.schemas.transferPutRequest'}],
+            arguments: [{name: :transfer_id, description: identifier_description('stream transfer'), type: :identifier}, {name: :stream, description: body_description(:modify, 'stream'), type: Hash, schema: 'node:components.schemas.transferPutRequest'}],
             action: ->(stream:, transfer_id:, **) { Cli::Result::SingleObject.new(api_node.update("streams/#{transfer_id}", stream)) }
           command :cancel, description: 'Cancel a stream',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: identifier_description('stream transfer'), type: :identifier}],
             action: ->(transfer_id:, **) { Cli::Result::SingleObject.new(api_node.cancel("streams/#{transfer_id}")) }
         end
         # transfer
@@ -495,18 +498,18 @@ module Aspera
           command :list, description: 'List transfers'
           command(
             :cancel, description: 'Cancel a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: identifier_description('transfer'), type: :identifier}],
             action: lambda do |transfer_id:, **|
               api_node.cancel("ops/transfers/#{transfer_id}")
               Cli::Result::Status.new('Cancelled')
             end
           )
           command :show, description: 'Show a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: identifier_description('transfer'), type: :identifier}],
             action: ->(transfer_id:, **) { Cli::Result::SingleObject.new(api_node.read("ops/transfers/#{transfer_id}")) }
           command(
             :modify, description: 'Modify a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}, {name: :transfer, type: Hash, schema: 'node:components.schemas.transferPutRequest'}],
+            arguments: [{name: :transfer_id, description: identifier_description('transfer'), type: :identifier}, {name: :transfer, description: body_description(:modify, 'transfer'), type: Hash, schema: 'node:components.schemas.transferPutRequest'}],
             action: lambda do |transfer:, transfer_id:, **|
               api_node.update("ops/transfers/#{transfer_id}", transfer)
               Cli::Result::Status.new('Modified')
@@ -521,7 +524,7 @@ module Aspera
           command :list, description: 'List services', action: ->(**) { Cli::Result::ObjectList.new(api_node.read('rund/services')['services']) }
           command(
             :create, description: 'Create a service',
-            arguments: [{name: :service, type: Hash}],
+            arguments: [{name: :service, description: 'Fields of the new service: id, type, run_as', type: Hash}],
             action: lambda do |service:, **|
               resp = api_node.create('rund/services', service)
               Cli::Result::Status.new("#{resp['id']} created")
@@ -529,7 +532,7 @@ module Aspera
           )
           command(
             :delete, description: 'Delete a service',
-            arguments: [{name: :service_id, type: :identifier}],
+            arguments: [{name: :service_id, description: identifier_description('service'), type: :identifier}],
             action: lambda do |service_id:, **|
               api_node.delete("rund/services/#{service_id}")
               Cli::Result::Status.new("#{service_id} deleted")
@@ -540,16 +543,16 @@ module Aspera
         command :watch_folder, description: 'Manage watch folders', setup: :setup_watch_folder
         commands_under :watch_folder do
           command :create, description: 'Create a watch folder',
-            arguments: [{name: :watch_folder, type: Hash}],
+            arguments: [{name: :watch_folder, description: 'Watch folder configuration: source_dir, target_dir, transport...', type: Hash}],
             action: ->(watch_folder:, **) { Cli::Result::Status.new("#{api_node.create('v3/watchfolders', watch_folder)['id']} created") }
           command :list,   description: 'List watch folders',
             action: ->(**) { Cli::Result::ValueList.new(api_node.read('v3/watchfolders', query_read_delete)['ids']) }
           command :show,   description: 'Show a watch folder',
-            arguments: [{name: :watch_folder_id, type: :identifier}],
+            arguments: [{name: :watch_folder_id, description: identifier_description('watch folder'), type: :identifier}],
             action: ->(watch_folder_id:, **) { Cli::Result::SingleObject.new(api_node.read("v3/watchfolders/#{watch_folder_id}")) }
           command(
             :modify, description: 'Modify a watch folder',
-            arguments: [{name: :watch_folder_id, type: :identifier}, {name: :watch_folder, type: Hash}],
+            arguments: [{name: :watch_folder_id, description: identifier_description('watch folder'), type: :identifier}, {name: :watch_folder, description: body_description(:modify, 'watch folder'), type: Hash}],
             action: lambda do |watch_folder:, watch_folder_id:, **|
               api_node.update("v3/watchfolders/#{watch_folder_id}", watch_folder)
               Cli::Result::Status.new("#{watch_folder_id} updated")
@@ -557,14 +560,14 @@ module Aspera
           )
           command(
             :delete, description: 'Delete a watch folder',
-            arguments: [{name: :watch_folder_id, type: :identifier}],
+            arguments: [{name: :watch_folder_id, description: identifier_description('watch folder'), type: :identifier}],
             action: lambda do |watch_folder_id:, **|
               api_node.delete("v3/watchfolders/#{watch_folder_id}")
               Cli::Result::Status.new("#{watch_folder_id} deleted")
             end
           )
           command :state, read_only: true, description: 'Show watch folder state',
-            arguments: [{name: :watch_folder_id, type: :identifier}],
+            arguments: [{name: :watch_folder_id, description: identifier_description('watch folder'), type: :identifier}],
             action: ->(watch_folder_id:, **) { Cli::Result::SingleObject.new(api_node.read("v3/watchfolders/#{watch_folder_id}/state")) }
         end
         # central
@@ -575,13 +578,13 @@ module Aspera
         end
         commands_under %i[central session] do
           command :list, description: 'List sessions',
-            arguments: [{name: :criteria, type: Hash, mandatory: false, default: nil}]
+            arguments: [{name: :criteria, description: 'Query of the Central API', type: Hash, mandatory: false, default: nil}]
         end
         commands_under %i[central file] do
           command :list,   description: 'List file transfers',
-            arguments: [{name: :criteria, type: Hash, mandatory: false, default: nil}]
+            arguments: [{name: :criteria, description: 'Query of the Central API, e.g. file_transfer_filter', type: Hash, mandatory: false, default: nil}]
           command :modify, description: 'Modify file transfer validation',
-            arguments: [{name: :file, type: Hash, mandatory: false, default: nil}]
+            arguments: [{name: :file, description: 'Key files: session_uuid, file_id and new status of each', type: Hash, mandatory: false, default: nil}]
         end
         # Standalone leaf commands
         # Starts the browser, and gives the credentials to the web application of option `asperabrowserurl`
@@ -589,7 +592,7 @@ module Aspera
         command :basic_token,   description: 'Generate basic auth token', action: ->(**) { Cli::Result::Text.new(Rest.basic_authorization(options.get_option(:username, mandatory: true), options.get_option(:password, mandatory: true))) }
         command(
           :bearer_token, description: 'Generate bearer token',
-          arguments: [{name: :private_key_pem}, {name: :token, type: Hash, schema: 'node_opts:components.schemas.NodeBearerTokenOptions'}],
+          arguments: [{name: :private_key_pem, description: 'PEM private key that signs the token'}, {name: :token, description: 'Payload of the token', type: Hash, schema: 'node_opts:components.schemas.NodeBearerTokenOptions'}],
           action: lambda do |private_key_pem:, token:, **|
             private_key = OpenSSL::PKey::RSA.new(private_key_pem)
             access_key  = options.get_option(:username, mandatory: true)
@@ -598,10 +601,10 @@ module Aspera
         )
         command :emulator,      description: 'Start node emulator', security: :low,
           aliases: [:simulator],
-          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: EMULATOR_OPTIONS}]
+          arguments: [{name: :parameters, description: 'Settings of the emulator web server', type: Hash, mandatory: false, default: {}, schema: EMULATOR_OPTIONS}]
         # A reporter that runs until stopped (default `interval`), and sends the local host name to the URL it is given
         command :telemetry,     description: 'Report telemetry to external system', security: :low,
-          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: 'node_opts:components.schemas.NodeTelemetryOptions'}]
+          arguments: [{name: :parameters, description: 'Settings of the telemetry reporter', type: Hash, mandatory: false, default: {}, schema: 'node_opts:components.schemas.NodeTelemetryOptions'}]
 
         # --- Handler methods (Gen3) ---
 
