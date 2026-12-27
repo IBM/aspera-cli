@@ -108,6 +108,7 @@ Highlights:
   * Option `out` in a preset or in the environment: its keys have the priority of their source, as other options. A key of `out` in a preset (e.g. `format`) replaced an individual option (e.g. `--format`) with a higher priority: of a preset over the default preset of the plugin, of the environment, or of the command line with option `preset` (`-P`). On the command line, the last value is used (`--out.format=json --format=yaml --out.format=json` displayed YAML).
   * `--out=help`: the default of `level` is `info` with format `table`, else `data` (was shown as `data`).
   * An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration: it was renamed and the command failed.
+  * A configuration file that is a symbolic link: the file it points to is saved. The link was replaced with a regular file, also by a command that only reads, after a change of version.
   * Option `lock_port` (now `lock.port`): when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (it also reported `unprocessed values`, with exit code 2).
   * Email (`config email_test`, `notify_to`): a login refused by the SMTP server is reported as `Authentication` (exit code 3), with all the lines of the reply of the server. It was reported as a bug of `ascli`.
   * Option `notify_to` (now `notify.to`): the email sent after a transfer shows the transfer spec without its secrets (e.g. `remote_password`, `token`): they were in clear in the message.

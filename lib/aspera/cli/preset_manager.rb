@@ -150,7 +150,7 @@ module Aspera
         FileUtils.mkdir_p(File.dirname(@config_file))
         Environment.restrict_file_access(File.dirname(@config_file))
         Log.log.info { "Saving config file: #{@config_file}" }
-        Environment.write_file_restricted(@config_file, force: true) { @config_presets.to_yaml }
+        write_config_file
         @checksum_on_disk = current
         @checksum_loaded = current
         true
@@ -403,6 +403,14 @@ module Aspera
 
       private
 
+      # Write the presets to the configuration file. If it is a symbolic link, the file it points to is written, and the link is kept.
+      # @return [void]
+      def write_config_file
+        # The file is deleted, then created (see `write_file_restricted`): with the path of the link, the link would be replaced
+        path = File.symlink?(@config_file) ? File.realdirpath(@config_file) : @config_file
+        Environment.write_file_restricted(path, force: true) { @config_presets.to_yaml }
+      end
+
       # Structural validation and compatibility fixes on @config_presets, stamped with the current version.
       # @return [void]
       # @raise [Cli::Error, StandardError] Unexpected structure
@@ -442,7 +450,7 @@ module Aspera
         FileUtils.cp(@config_file, backup_file)
         Environment.restrict_file_access(backup_file)
         Log.log.warn { "Migrated vault option in #{@config_file} (backup saved to #{backup_file})" }
-        Environment.write_file_restricted(@config_file, force: true) { @config_presets.to_yaml }
+        write_config_file
         @checksum_on_disk = checksum
       end
     end

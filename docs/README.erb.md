@@ -3255,6 +3255,7 @@ demo_server:
 
 > [!NOTE]
 > Comment keys are preserved and visible in `config preset overview` for inspection, but are never injected as CLI options.
+> Use them instead of YAML comments (`# ...`): these are lost when `<%=cmd%>` saves the file, e.g. after a change of version.
 
 By convention, `_comment` holds a short description of the preset.
 The [shell completion](#shell-completion) of preset names (e.g. `-P <tab>`) shows it next to each name.

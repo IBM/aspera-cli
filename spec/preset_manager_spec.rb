@@ -105,6 +105,40 @@ RSpec.describe(Aspera::Cli::PresetManager) do
       expect(manager.config_presets['config']['version']).to(eq(Aspera::Cli::VERSION))
     end
 
+    context 'when the config file is a symbolic link', unless: Gem.win_platform? do
+      let(:target_file) { File.join(@dir, 'real', 'my_config.yaml') }
+
+      before do
+        Dir.mkdir(File.dirname(target_file))
+        File.symlink(File.join('real', 'my_config.yaml'), config_file)
+      end
+
+      it 'writes the file it points to, and keeps the link' do
+        File.write(target_file, "config: {version: '1'}\np1: {key: val}\n")
+        expect(manager.save_if_needed).to(be(true))
+        expect(File.symlink?(config_file)).to(be(true))
+        saved = Aspera::Yaml.safe_load(File.read(target_file))
+        expect(saved).to(eq({'config' => {'version' => Aspera::Cli::VERSION}, 'p1' => {'key' => 'val'}}))
+        expect(File.stat(target_file).mode & 0o777).to(eq(0o600))
+      end
+
+      it 'creates the file it points to' do
+        pm = manager
+        pm.set_key('p1', 'key', 'val')
+        expect(pm.save_if_needed).to(be(true))
+        expect(File.symlink?(config_file)).to(be(true))
+        expect(Aspera::Yaml.safe_load(File.read(target_file))['p1']).to(eq({'key' => 'val'}))
+      end
+
+      it 'keeps the link when deprecated vault options are migrated' do
+        File.write(target_file, "config: {version: '4.27.0'}\nglobal_common_defaults:\n  vault:\n    name: ops.bin\n    type: file\n")
+        allow(Aspera::Log.log).to(receive(:warn))
+        manager
+        expect(File.symlink?(config_file)).to(be(true))
+        expect(Aspera::Yaml.safe_load(File.read(target_file))['global_common_defaults']['vault']['default']).to(eq('file'))
+      end
+    end
+
     it 'migrates deprecated vault options, creates a backup file, and rewrites the config file' do
       content = "config: {version: '4.27.0'}\nglobal_common_defaults:\n  vault:\n    name: ops.bin\n    type: file\n"
       backup_path = "#{config_file}.pre#{Aspera::Cli::VERSION}.bak"
