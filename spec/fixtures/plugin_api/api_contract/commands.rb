@@ -64,6 +64,7 @@ module Aspera
         command :api, description: 'GET on the API of option url (development)', arguments: [{name: :path, description: 'Path with its query'}]
         command :rest, description: 'Calls of the REST API of option url, with basic authentication'
         command :secret, description: 'A secret hidden in the logs and the results', arguments: [{name: :value}]
+        command :service, description: 'GET with the password of option password on a service: URL fixed in the code (here, given by the spec)', arguments: [{name: :service}]
         command :engine, description: 'Version of the plugin API, configuration folder, messages of the formatter, code of the dependency'
 
         def action_values(**)
@@ -146,6 +147,12 @@ module Aspera
           echo, http = Rest::Client.new(base_url: options.get_option(:url, mandatory: true), headers: {'X-Contract' => 'yes'}, pace: 0.01)
             .call(operation: 'GET', subpath: 'echo', ret: :both)
           Cli::Result::SingleObject.new({'created' => created['created'], 'listed' => listed.first['name'], 'header' => echo['header'], 'code' => http.code})
+        end
+
+        def action_service(service:, **)
+          secret = options.get_option(:password, mandatory: true)
+          api = Rest::Client.new(base_url: Cli::Security.instance.service_url(service), headers: {'X-Contract' => secret})
+          Cli::Result::SingleObject.new({'received' => api.read('echo')['header'].eql?(secret)})
         end
 
         def action_secret(value:, **)

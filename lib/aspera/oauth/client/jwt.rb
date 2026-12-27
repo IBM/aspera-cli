@@ -69,6 +69,8 @@ module Aspera
           jti: SecureRandom.uuid # JWT id
         }.merge(@additional_payload)
         Log.dump(:jwt_payload, jwt_payload)
+        # The key is not in the request, only a signature made with it
+        Rest::Parameters.instance.egress_cb&.call(url: endpoint_url(path_token), auth: {private_key: @private_key_obj.to_pem})
         assertion = JWT.encode(jwt_payload, @private_key_obj, 'RS256', @headers)
         create_token_base(grant_type: GRANT_TYPE, assertion: assertion)
       end

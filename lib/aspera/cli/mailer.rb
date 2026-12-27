@@ -162,7 +162,9 @@ module Aspera
       # @raise [BadArgument] Missing, file not readable, or not a private key
       def private_key(text)
         Aspera.assert_type(text, String, type: BadArgument) { "Option smtp: oauth.private_key, the value or #{FILE_PREFIX}<path>" }
+        configured = Security.instance.configured?(text)
         text = File.read(text.delete_prefix(FILE_PREFIX)) if text.start_with?(FILE_PREFIX)
+        Security.instance.add_configured(text, key: 'private_key') if configured
         Secret::Hider.instance.add_secret_values(text)
         OpenSSL::PKey::RSA.new(text)
       rescue SystemCallError, OpenSSL::PKey::PKeyError => e

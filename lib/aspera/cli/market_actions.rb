@@ -251,7 +251,7 @@ module Aspera
         return if plugins.empty? || !check_due?('plugin_updates_last_check')
         sources = {}
         begin
-          sources = markets.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+          sources = markets.transform_values { |declaration| market_source(declaration) }
           newer = plugins.filter_map do |plugin|
             status = installer_in(File.dirname(plugin.path), sources, markets).outdated(plugin)
             "#{plugin.name} #{status[:available]} (installed: #{status[:installed]})" if status[:update]
@@ -286,7 +286,7 @@ module Aspera
         end
         return result if installed.empty?
         indexes = declared_markets.filter_map do |name, declaration|
-          source = Market.source(declaration, cache: persistency, offline: offline)
+          source = market_source(declaration, offline: offline)
           [name, source.index]
         rescue Aspera::Error => e
           Log.log.debug { "Market #{name} not read: #{e.message}" }
@@ -316,7 +316,7 @@ module Aspera
       # @return [String, nil] How to install the plugin, `nil` if no market has it
       def market_suggestion(word)
         found = declared_markets.filter_map do |name, declaration|
-          source = Market.source(declaration, cache: persistency, offline: true)
+          source = market_source(declaration, offline: true)
           name if source.index.fetch('plugins', []).any? { |plugin| plugin['name'].eql?(word) }
         rescue Aspera::Error => e
           Log.log.debug { "Market #{name} not read without network: #{e.message}" }
@@ -376,7 +376,7 @@ module Aspera
       def with_markets(required: true)
         declarations = declared_markets
         raise BadArgument, 'No market declared: option plugin, key market' if required && declarations.empty?
-        sources = declarations.transform_values { |declaration| Market.source(declaration, cache: persistency) }
+        sources = declarations.transform_values { |declaration| market_source(declaration) }
         begin
           yield(sources, declarations)
         rescue ParameterError, Cli::Error
@@ -479,12 +479,22 @@ module Aspera
         markets.to_h { |name, declaration| [name.to_s, declaration.transform_keys(&:to_s)] }
       end
 
+      # @param declaration [Hash]    Declaration of a market
+      # @param offline     [Boolean] `true`: no network, answers of the cache only
+      # @return [Market::Folder, Market::Archive, Market::Github] Source of the market
+      def market_source(declaration, offline: false)
+        source = Market.source(declaration, cache: persistency, offline: offline)
+        # The token of the market goes to the API of GitHub, not to the URL of the repository
+        Security.instance.service_url(source.api_url, from: source.url) if source.is_a?(Market::Github)
+        source
+      end
+
       # @param declaration [Hash] Declaration of a market
       # @yieldparam source [Market::Folder, Market::Archive, Market::Github] Source of the market, cleaned up after the block
       # @return [Object] Result of the block
       # @raise [Cli::Error] If the market cannot be read
       def with_source(declaration)
-        source = Market.source(declaration, cache: persistency)
+        source = market_source(declaration)
         yield(source)
       rescue ParameterError, Cli::Error
         raise

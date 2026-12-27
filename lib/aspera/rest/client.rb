@@ -185,6 +185,9 @@ module Aspera
         # We must have a way to check return code
         Aspera.assert(exception || !ret.eql?(:data), 'ret: :data requires exception handler')
         req_headers, req_query = prepare_call(headers, query)
+        Parameters.instance.egress_cb&.call(
+          url: @base_url, auth: @auth_params.slice(:username, :password, :url_query), path: subpath, headers: req_headers, query: req_query, body: body
+        )
         # A raw body stream is sent again from the same position on retry
         stream_start = body.pos if content_type.nil? && body.respond_to?(:read) && body.respond_to?(:seek)
         # A stream given as `save_to` is written again from the same position on retry (e.g. a network error in the middle of the body): not appended.

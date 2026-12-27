@@ -147,6 +147,11 @@ elements:
     kind: method
     parameters:
     - req path
+  Aspera::Cli::Security#service_url:
+    kind: method
+    parameters:
+    - req url
+    - key from
   Aspera::Cli::Security#writable_path:
     kind: method
     parameters:

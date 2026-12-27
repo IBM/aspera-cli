@@ -35,10 +35,12 @@ module Aspera
         end
 
         def action_entitlement(**)
-          Cli::Result::SingleObject.new(Api.new(
+          api = Api.new(
             options.get_option(:username, mandatory: true),
             options.get_option(:password, mandatory: true)
-          ).read('entitlement'))
+          )
+          Cli::Security.instance.service_url(api.base_url)
+          Cli::Result::SingleObject.new(api.read('entitlement'))
         end
       end
     end

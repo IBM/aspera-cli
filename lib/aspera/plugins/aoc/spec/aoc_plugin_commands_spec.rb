@@ -505,6 +505,7 @@ module Aspera
 
           before do
             allow(aoc_api).to(receive(:ws_ids).and_return({id: nil, name: nil}))
+            allow(aoc_api).to(receive(:base_url).and_return('https://api.ibmaspera.com/api/v1'))
             allow(Aspera::Plugins::Aoc::Api).to(receive(:new).and_return(aoc_api))
             allow(transfer).to(receive(:httpgw_url_cb=)) { |callback| callbacks.push(callback) }
           end

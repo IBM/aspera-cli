@@ -5,6 +5,7 @@
 
 require_relative '../assert'
 require_relative '../environment'
+require_relative 'egress'
 require_relative 'error'
 require_relative '../secret/hider'
 require 'singleton'
@@ -39,6 +40,12 @@ module Aspera
       OPERATOR_SOURCES = %i[default code env].freeze
       # Keys of an object that receive its secrets, when its schema has no `x-sent-to`, see #check_credentials_in
       DEFAULT_SENT_TO = %w[url].freeze
+      # Names of values of the configuration hidden as secrets, but that are identifiers, sent to other hosts than the secret: `crn` (instance of IBM Cloud)
+      IDENTIFIERS = %w[crn].freeze
+      # Min length of a secret looked for in any text of a request: a shorter one may be a common word (e.g. in a path),
+      # it is found only as the whole value of a key whose name denotes a secret
+      SECRET_IN_TEXT_LENGTH = 12
+      private_constant :IDENTIFIERS, :SECRET_IN_TEXT_LENGTH
       private_constant :DEFAULT_SENT_TO, :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES
 
       def initialize
@@ -53,7 +60,10 @@ module Aspera
         @allowed_paths = []
         @writable_paths = []
         @locked = nil
-        @configured_values = Set.new
+        # Value => names of the keys that hold it
+        @configured_values = {}
+        @service_urls = Set.new
+        @trusted_origins = nil
         nil
       end
 
@@ -154,20 +164,59 @@ module Aspera
       # The provenance of a value is known by the value itself, whatever the way it is referenced (`--preset=<name>`, `@preset:`, `@vault:`, in a preset),
       # so that #check_credential_host knows that a secret is the one of the server, and that a URL is one of its configuration.
       # @param value [Object] Value read: a `String`, or a `Hash` or `Array` of values
+      # @param key   [String, Symbol, nil] Name of the value (e.g. key of the preset, option), so that #check_egress knows a secret; in a `Hash`: its keys
       # @return [Object] The value
-      def add_configured(value)
+      def add_configured(value, key: nil)
         case value
-        when Hash then value.each_value { |v| add_configured(v) }
-        when Array then value.each { |v| add_configured(v) }
-        when String then @configured_values.add(value)
+        when Hash then value.each { |k, v| add_configured(v, key: k) }
+        when Array then value.each { |v| add_configured(v, key: key) }
+        when String
+          (@configured_values[value] ||= Set.new).add(key.to_s)
+          @trusted_origins = nil
         end
         value
+      end
+
+      # URL of a service that receives secrets of the configuration, though it is not in the configuration: fixed in the code of a plugin
+      # (e.g. authentication service of a cloud), or given by a server. To call before the first request, else refused by #check_egress.
+      # The default value of an option is declared by the option: not to declare here.
+      # @param url  [String]      URL of the service, `http` or `https`: its scheme, host and port are accepted
+      # @param from [String, nil] For a URL given by a server, or derived from its URL: URL of this server, as in the configuration.
+      #   The URL is not declared if this one is chosen by a client. `nil`: URL fixed in the code, never a value given by a client or a server
+      # @return [String] `url`
+      # @api public
+      def service_url(url, from: nil)
+        Aspera.assert(!Egress.origin(url).nil?) { "URL of a service: #{url}" }
+        # The exact URL, not only its host: with another path, a client could make the server give a URL of its choice (e.g. redirect)
+        if from.nil? || configured?(from) || @service_urls.include?(from)
+          @service_urls.add(url)
+          @trusted_origins = nil
+        end
+        url
+      end
+
+      # Last check of a secret of the configuration, where it leaves: at levels `medium` and `high`, a request with such a secret, in any part,
+      # is refused unless it goes to the origin (scheme, host, port) of a URL of the configuration, or of a service (#service_url).
+      # In addition to the checks where the secret comes in (#check_credential_host, #check_credentials_in): those know only the names of options and keys, and are made
+      # before anything is sent; this one knows the values, whatever the way that they were given.
+      # Not found: a token obtained with a secret, a secret in a stream.
+      # @param url   [String] URL of the request (with its path)
+      # @param parts [Hash{Symbol => Object}] Parts of the request before serialization, e.g. `headers`, `query`, `body`, and what signs it (`auth`: `private_key`)
+      # @return [nil]
+      # @raise [BadArgument] If, at level `medium` or `high`, a secret of the configuration would be sent to another host
+      def check_egress(url:, **parts)
+        return if level.eql?(:low) || trusted_origins.include?(origin = Egress.origin(url))
+        secrets = configured_secrets
+        path, = {url: url, **parts}.flat_map { |name, value| Egress.texts(value, name.to_s) }.find { |_, key, text| secret_in?(text, key, secrets) }
+        return if path.nil?
+        raise BadArgument, "#{path}: a secret of the configuration cannot be sent to #{origin || 'this URL'}, which is not in the configuration, at security level #{level}: " \
+          "use the URL of the configuration, or give the secret itself (#{where_to_set})"
       end
 
       # @param value [Object] Value of an option
       # @return [Boolean] `true` if the value was read from the configuration, see #add_configured
       def configured?(value)
-        value.is_a?(String) && @configured_values.include?(value)
+        value.is_a?(String) && @configured_values.key?(value)
       end
 
       # @param value  [Object]      Value of an option
@@ -300,6 +349,28 @@ module Aspera
       end
 
       private
+
+      # @return [Set<String>] Scheme, host and port of the URLs of the configuration and of the services
+      def trusted_origins
+        @trusted_origins ||= [*@configured_values.keys.grep(%r{\A\w+://}), *@service_urls].filter_map { |url| Egress.origin(url) }.to_set
+      end
+
+      # @return [Array<String>] Secrets of the configuration, by the names of their keys
+      def configured_secrets
+        @configured_values.filter_map do |value, keys|
+          value if !value.empty? && keys.any? { |key| Secret::Hider.instance.secret_name?(key) && !IDENTIFIERS.include?(key.downcase) }
+        end
+      end
+
+      # @param text    [String]        Text in the request
+      # @param key     [String]        Name of its key
+      # @param secrets [Array<String>] Secrets of the configuration
+      # @return [Boolean] `true` if the text is, or contains, one of the secrets
+      def secret_in?(text, key, secrets)
+        return true if secrets.any? { |secret| secret.length >= SECRET_IN_TEXT_LENGTH ? text.include?(secret) : text.eql?(secret) && Secret::Hider.instance.secret?(key, text) }
+        signing = Egress.private_key(text)
+        !signing.nil? && secrets.any? { |secret| signing.eql?(Egress.private_key(secret, secrets)) }
+      end
 
       # @param value  [Object]              Value or part of it
       # @param schema [Schema::Reader, nil] Schema of `value`, if known

@@ -21,7 +21,8 @@ module Aspera
         application_name 'Aspera Transfer Service'
         # columns for list of cloud providers
         CLOUD_TABLE = %w[id name].freeze
-        private_constant :CLOUD_TABLE
+        IBM_CLOUD_IDENTITY_URL = 'https://iam.bluemix.net/identity'
+        private_constant :CLOUD_TABLE, :IBM_CLOUD_IDENTITY_URL
 
         # Credentials sent to fixed hosts (IBM Cloud IAM, ATS API)
         option :ibm_api_key, description: 'IBM API key, see https://cloud.ibm.com/iam/apikeys', sent_to: false
@@ -35,6 +36,7 @@ module Aspera
 
         def initialize(api: nil, **base_args)
           super(**base_args)
+          [Api::SERVICE_BASE_URL, IBM_CLOUD_IDENTITY_URL].each { |url| Cli::Security.instance.service_url(url) }
           @ats_api_open = Api.new
           @ats_api_auth = api
         end
@@ -148,7 +150,7 @@ module Aspera
             auth:     {
               type:          :oauth2,
               grant_method:  :generic,
-              base_url:      'https://iam.bluemix.net/identity',
+              base_url:      IBM_CLOUD_IDENTITY_URL,
               # does not work:  base_url:    'https://iam.cloud.ibm.com/identity',
               grant_type:    'urn:ibm:params:oauth:grant-type:apikey',
               response_type: 'cloud_iam',
@@ -219,7 +221,8 @@ module Aspera
           ak_data = ats_api.read("access_keys/#{access_key_id}")
           server_data = @ats_api_open.all_servers.find { |i| i['id'].start_with?(ak_data['transfer_server_id']) }
           Aspera.assert(!server_data.nil?, type: Cli::Error) { 'no such server found' }
-          node_url = server_data['transfer_setup_url']
+          # From the public list of servers of the ATS service
+          node_url = Cli::Security.instance.service_url(server_data['transfer_setup_url'], from: Api::SERVICE_BASE_URL)
           api_node = Node::Api.new(
             base_url: node_url,
             auth:     {

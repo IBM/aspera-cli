@@ -212,8 +212,7 @@ module Aspera
           end
           new_value = coerce(ExtendedValue.instance.evaluate(value, context: "option: #{@option}", allowed: @types))
           check_sub_options_security(given.nil? ? new_value : given) if restricted
-          # Set by the one who starts the process: a secret (e.g. in a `Hash`) of the environment can be sent to a URL of the environment, see `Security#check_credentials_in`
-          Security.instance.add_configured(new_value) if source.eql?(:env)
+          declare_provenance(given.nil? ? new_value : given, source, configured)
           new_value = {@shorthand => shorthand_value(new_value)} if @shorthand && new_value.is_a?(String)
           declare_secrets(new_value)
           Log.log.trace1 { "#{source}: #{@option} <- (#{new_value.class})#{Secret::Hider.instance.hidden_copy(new_value)}" }
@@ -256,6 +255,22 @@ module Aspera
         end
 
         private
+
+        # Declare the values of the operator, so that a secret can be sent to its URLs, and only to them, see `Security#check_egress`
+        # @param value      [Object]  Value given by the source, evaluated
+        # @param source     [Symbol]  `Option::Source`
+        # @param configured [Boolean] Value of a preset read from the configuration
+        # @return [nil]
+        def declare_provenance(value, source, configured)
+          if source.eql?(:env) || configured
+            # Set by the one who starts the process, or in a preset (declared again: evaluated, e.g. the key in `@file:<path>`)
+            Security.instance.add_configured(value, key: @option)
+          elsif source.eql?(:default) && value.is_a?(String) && value.match?(%r{\Ahttps?://[^/]})
+            # URL of a service, known by the plugin
+            Security.instance.service_url(value)
+          end
+          nil
+        end
 
         # Values set by the program, or by the environment of the process (under control of the one who starts it), are not restricted:
         # those from command line, presets and interactive input are, unless the preset is read from the configuration (`configured:` of #assign_value).

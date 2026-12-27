@@ -196,9 +196,7 @@ module Aspera
           if pub_link_info.key?(:token)
             pub_api = Rest::Client.new(base_url: "https://#{URI.parse(pub_link_info[:url]).host}/api/v1")
             pub_info = pub_api.read('env/url_token_check', {token: pub_link_info[:token]})
-            preset_value = {
-              link: app_url
-            }
+            preset_value = {link: app_url}
             preset_value[:password] = options.get_option(:password, mandatory: true) if pub_info['password_protected']
             return {
               preset_ids:   [],
@@ -317,6 +315,7 @@ module Aspera
             secret_finder: context.secret_finder,
             **Cli::Plugins::Oauth.kwargs_from_options(options)
           )
+          Cli::Security.instance.service_url(api.base_url, from: options.get_option(:url)) # not at the URL of the organization
           # User set a workspace ?
           # @type [String, nil]
           workspace = options.get_option(:workspace)

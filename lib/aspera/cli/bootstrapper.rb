@@ -176,6 +176,7 @@ module Aspera
         Rest::Parameters.instance.user_agent    = Info::CMD_NAME
         Rest::Parameters.instance.progress_bar  = @context.progress_bar
         Rest::Parameters.instance.session_cb    = ->(http_session) { @context.http_config.update_session(http_session) }
+        Rest::Parameters.instance.egress_cb     = ->(**request) { Security.instance.check_egress(**request) }
         Rest::Parameters.instance.spinner_cb    = ->(title = nil, action: :spin) { @context.formatter.long_operation(title, action: action) }
         OAuth::Web.additional_info = "#{Info::CMD_NAME} v#{Cli::VERSION}"
         Rest::ErrorAnalyzer.instance.log_file = File.join(@context.main_folder, REST_EXCEPTIONS_LOG_FILENAME)

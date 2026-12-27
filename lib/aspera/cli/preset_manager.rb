@@ -211,7 +211,7 @@ module Aspera
         # A secret read alone has no key name: declared, so that it is hidden wherever it appears
         Secret::Hider.instance.add_secret_values(current) if Secret::Hider.instance.secret?(names.last, current)
         # Values of the configuration: a secret can be sent to its URLs only, see `Security#check_credential_host`
-        Security.instance.add_configured(current)
+        Security.instance.add_configured(current, key: names.last)
       end
 
       # Set a single key in a preset hash (creates the preset if absent).

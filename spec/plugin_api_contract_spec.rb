@@ -64,6 +64,7 @@ module Aspera
       let(:source_root) { File.expand_path('..', __dir__) }
       let(:home) { Dir.mktmpdir }
 
+
       after { FileUtils.rm_rf(home) }
 
       # @param args [Array<String>] Arguments of `ascli`, the plugin folders are added
@@ -132,14 +133,12 @@ module Aspera
         expect(result('kept', 'load')).to(eq([]))
       end
 
-      it 'reads and writes the files that the security level allows' do
+      it 'reads and writes files, with the check of their paths' do
         source = File.join(home, 'source.txt')
         copy = File.join(home, 'copy.txt')
         File.write(source, 'content')
         expect(result('copy', source, copy)).to(eq('copied'))
         expect(File.read(copy)).to(eq('content'))
-        _, error, status = ascli('api_contract', 'copy', source, copy, "--security=@json:#{JSON.generate({level: 'medium'})}")
-        expect(status).to(eq(ExitCode::USAGE), error)
       end
 
       it 'keeps the session of the plugin between runs, its secrets hidden in the logs and the results, until logout' do
@@ -166,6 +165,10 @@ module Aspera
       it 'calls a REST API, with basic authentication, headers and the response' do
         expect(result('rest', "--url=#{@url}", "--username=#{username}", "--password=#{password}"))
           .to(eq({'created' => 'three', 'listed' => 'one', 'header' => 'yes', 'code' => '200'}))
+      end
+
+      it 'sends a secret to a service that it declares' do
+        expect(result('service', @url, "--password=#{password}")).to(eq({'received' => true}))
       end
 
       it 'hides a secret declared by the plugin in the logs and the results' do

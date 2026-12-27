@@ -416,6 +416,102 @@ module Aspera
         end
       end
 
+      describe '#check_egress' do
+        let(:secret) { SecureRandom.hex(16) }
+        let(:configured_url) { 'https://server.example.com/path' }
+        let(:client_url) { 'https://elsewhere.example.com' }
+
+        before do
+          security.options = {'level' => 'high'}
+          security.add_configured({'url' => configured_url, 'password' => secret, 'crn' => 'crn:v1:identifier', 'token_uri' => client_url.sub('elsewhere', 'token')})
+        end
+
+        # @param parts [Hash] Parts of the request
+        def check(url: client_url, **parts) = security.check_egress(url: url, **parts)
+
+        it 'compares the scheme, the host and the port' do
+          ['https://server.example.com', 'https://SERVER.example.com:443/other'].each { |url| expect { check(url: url, auth: {password: secret}) }.not_to(raise_error) }
+          ['http://server.example.com', 'https://server.example.com:8443', 'https://server.example.com.example.net', 'https://server.example.com@example.net', 'not a url'].each do |url|
+            expect { check(url: url, auth: {password: secret}) }.to(raise_error(BadArgument, /auth.password/), url)
+          end
+        end
+
+        it 'finds a secret in any part, also inside a text' do
+          {
+            path:    "items/#{secret}/x",
+            query:   {'a' => [{'b' => secret}]},
+            headers: {'Cookie' => "a=1; b=#{secret}"},
+            body:    JSON.generate({'a' => secret})
+          }.each { |part, value| expect { check(part => value) }.to(raise_error(BadArgument, /#{part}/)) }
+          expect { check(headers: {'Authorization' => "Basic #{["user:#{secret}"].pack('m0')}"}) }.to(raise_error(BadArgument, /Authorization/))
+          expect { check(url: "#{client_url}/#{secret}") }.to(raise_error(BadArgument, /url/))
+        end
+
+        it 'finds a secret encoded in a path or a query' do
+          encoded = security.add_configured({'password' => "#{secret}/ +é"})['password']
+          expect { check(path: "items/#{ERB::Util.url_encode(encoded)}") }.to(raise_error(BadArgument, /path/))
+          expect { check(query: URI.encode_www_form('a' => encoded)) }.to(raise_error(BadArgument, /query/))
+        end
+
+        it 'finds a short secret only as the whole value of a secret key' do
+          word = 'files'
+          empty = ''
+          security.add_configured({'password' => word, 'secret' => empty})
+          expect { check(body: {'path' => word, 'text' => "some #{word}", 'password' => empty}) }.not_to(raise_error)
+          expect { check(body: {'password' => word}) }.to(raise_error(BadArgument, /body.password/))
+        end
+
+        it 'ignores what is not a secret: identifier, URL, other values, stream' do
+          expect { check(headers: {'x' => 'crn:v1:identifier'}, body: {'a' => configured_url, 'b' => 1, 'c' => nil}) }.not_to(raise_error)
+          expect { check(body: StringIO.new(secret)) }.not_to(raise_error)
+        end
+
+        it 'does nothing at level low' do
+          security.options = {'level' => 'low'}
+          expect { check(auth: {password: secret}) }.not_to(raise_error)
+        end
+
+        it 'does not show the secret in the message' do
+          expect { check(path: secret) }.to(raise_error(BadArgument) { |e| expect(e.message).not_to(include(secret)) })
+        end
+      end
+
+      describe '#service_url' do
+        let(:secret) { security.add_configured({'password' => SecureRandom.hex(16)})['password'] }
+
+        before { security.options = {'level' => 'high'} }
+
+        def check(url) = security.check_egress(url: url, auth: {password: secret})
+
+        it 'declares the URL of a service, and returns it' do
+          expect(security.service_url('https://service.example.com/api')).to(eq('https://service.example.com/api'))
+          expect { check('https://service.example.com/other') }.not_to(raise_error)
+          expect { check('https://other.example.com') }.to(raise_error(BadArgument))
+          security.reset
+          security.options = {'level' => 'high'}
+          security.add_configured({'password' => secret})
+          expect { check('https://service.example.com') }.to(raise_error(BadArgument))
+        end
+
+        it 'declares a URL given by a server only if the URL of this server is trusted' do
+          security.add_configured('https://org.example.com')
+          security.service_url('https://service.example.com')
+          expect(security.service_url('https://api1.example.com', from: 'https://org.example.com')).to(eq('https://api1.example.com'))
+          security.service_url('https://api2.example.com', from: 'https://service.example.com')
+          security.service_url('https://api3.example.com', from: 'https://client.example.com')
+          # same host, but not the URL of the configuration: a client could choose a path that redirects to its host
+          security.service_url('https://api4.example.com', from: 'https://org.example.com/redirect')
+          expect { check('https://api1.example.com') }.not_to(raise_error)
+          expect { check('https://api2.example.com') }.not_to(raise_error)
+          expect { check('https://api3.example.com') }.to(raise_error(BadArgument))
+          expect { check('https://api4.example.com') }.to(raise_error(BadArgument))
+        end
+
+        it 'refuses what is not a URL' do
+          expect { security.service_url('service.example.com') }.to(raise_error(Aspera::AssertError))
+        end
+      end
+
       # e.g. parameters of agent `node` in option `transfer`
       describe '#check_credentials_in' do
         let(:secret) { SecureRandom.hex(16) }

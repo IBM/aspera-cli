@@ -36,6 +36,9 @@ module Aspera
       attr_accessor :retry_sleep
       # @return [Proc, nil] Called on new HTTP session, with the `Net::HTTP` as argument, e.g. to set timeouts or certificate verification
       attr_accessor :session_cb
+      # @return [Proc, nil] Called before a request is sent, and before a private key signs a token request, with `url:` and the parts of the request
+      #   before serialization: `auth:`, `path:`, `headers:`, `query:`, `body:`, e.g. to check where secrets go: the request is not sent if it raises an exception
+      attr_accessor :egress_cb
       # @return [Object, nil] Progress bar, receives `event` calls during download
       attr_accessor :progress_bar
       # @return [Proc] Called with `(title = nil, action: :spin)` to display progress of long operations (default: no display)
@@ -70,6 +73,7 @@ module Aspera
         @retry_max = 1
         @retry_sleep = 4
         @session_cb = nil
+        @egress_cb = nil
         @progress_bar = nil
         @spinner_cb = ->(_title = nil, action: :spin) {}
       end
