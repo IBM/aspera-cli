@@ -207,11 +207,6 @@ module Aspera
           # make username mandatory for jwt, this triggers interactive input
           wiz_username = options.get_option(:username, mandatory: true)
           wizard.check_email(wiz_username)
-          # Set the pub key and jwt tag in the user's profile automatically
-          auto_set_pub_key = false
-          auto_set_jwt = false
-          # use browser authentication to bootstrap
-          use_browser_authentication = false
           private_key = wizard.ask_private_key(
             user: wiz_username,
             url: app_url,
@@ -238,28 +233,9 @@ module Aspera
               Environment.instance.open_uri("#{app_url}/admin/integrations/api-clients")
               client_id = options.get_option(:client_id, mandatory: wizard.required)
               client_secret = options.get_option(:client_secret, mandatory: wizard.required)
-              # use_browser_authentication = true
             end
           end
-          if use_browser_authentication
-            formatter.display_status('We will use web authentication to bootstrap.')
-            auto_set_pub_key = true
-            auto_set_jwt = true
-            Aspera.error_not_implemented
-            # aoc_api.oauth.grant_method = :web
-            # aoc_api.oauth.scope = Api::Scope::ADMIN
-            # aoc_api.oauth.specific_parameters[:redirect_uri] = REDIRECT_LOCALHOST
-          end
           myself = aoc_api.read('self')
-          if auto_set_pub_key
-            Aspera.assert(myself['public_key'].empty?, 'Public key is already set in profile (use wizard key override=yes)', type: Cli::Error) unless option_override
-            formatter.display_status('Updating profile with the public key.')
-            aoc_api.update("users/#{myself['id']}", {'public_key' => pub_key_pem})
-          end
-          if auto_set_jwt
-            formatter.display_status('Enabling JWT for client')
-            aoc_api.update("clients/#{options.get_option(:client_id)}", {'jwt_grant_enabled' => true, 'explicit_authorization_required' => false})
-          end
           return {
             preset_ids:   [myself['email'], client_id].compact,
             preset_value: {
@@ -523,7 +499,6 @@ module Aspera
         # Known fixed set of AoC application types (verified against API: activity, automation, files, packages)
         APP_TYPES = %i[activity automation files packages].freeze
 
-        ADMIN_ACTIONS = (%i[bearer_token application ats usage_reports analytics subscription auth_providers integrations] + ADMIN_OBJECTS).freeze
 
         # Build analytics REST API (shared by action_admin_analytics_*)
         def build_analytics_api

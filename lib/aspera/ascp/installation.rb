@@ -39,7 +39,7 @@ module Aspera
       include Singleton
 
       # options for SSH client private key
-      CLIENT_SSH_KEY_OPTIONS = %i{dsa_rsa rsa per_client}.freeze
+      CLIENT_SSH_KEY_OPTIONS = %i{dsa_rsa rsa}.freeze
       # prefix
       USE_PRODUCT_PREFIX = 'product:'
       # policy for product selection
@@ -164,12 +164,7 @@ module Aspera
       # @return [Array<String>] list of private key file paths
       def aspera_token_ssh_key_paths(types)
         Aspera.assert_values(types, CLIENT_SSH_KEY_OPTIONS)
-        return case types
-               when :dsa_rsa, :rsa
-                 types.to_s.split('_').map { |i| Installation.instance.path("ssh_private_#{i}".to_sym) }
-               when :per_client
-                 Aspera.error_not_implemented
-               end
+        types.to_s.split('_').map { |i| Installation.instance.path(:"ssh_private_#{i}") }
       end
 
       # use in plugin `config`

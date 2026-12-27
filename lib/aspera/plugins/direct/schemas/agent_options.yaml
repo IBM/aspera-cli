@@ -31,7 +31,6 @@ properties:
     enum:
       - rsa
       - dsa_rsa
-      - per_client
     default: rsa
   ascp_args:
     type: array

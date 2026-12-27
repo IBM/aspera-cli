@@ -321,10 +321,6 @@ module Aspera
           args = exec_spec.args
           Aspera.assert_type(session, Hash)
           notify_progress(:sessions_init, info: 'starting')
-          # Do not use `capture_stderr`
-          capture_stderr = false
-          stderr_r, stderr_w = nil
-          spawn_args = {}
           command_pid = nil
           # `true` when `async` ended reporting on the management port, but may keep running (continuous mode)
           async_keeps_running = false
@@ -348,14 +344,7 @@ module Aspera
               end
             end
             command_arguments.concat(args)
-            if capture_stderr
-              # capture process stderr
-              stderr_r, stderr_w = IO.pipe
-              spawn_args[:err] = stderr_w
-            end
-            command_pid = Environment.secure_execute(*command_arguments, mode: :background, env: env, **spawn_args)
-            # close here, but still used in other process (pipe)
-            stderr_w&.close
+            command_pid = Environment.secure_execute(*command_arguments, mode: :background, env: env)
             notify_progress(:sessions_init, info: "waiting for #{exec} to start")
             # "ensure" block will wait for process
             return unless @monitor
@@ -423,17 +412,6 @@ module Aspera
               ::Process.kill(:INT, command_pid) if @monitor && !async_keeps_running && !Environment.instance.os.eql?(Environment::OS_WINDOWS)
               # collect process exit status or wait for termination
               _, status = ::Process.wait2(command_pid)
-              if capture_stderr
-                # process stderr of ascp
-                stderr_flag = false
-                stderr_r.each_line do |line|
-                  Log.log.error { "BEGIN stderr #{exec}" } unless stderr_flag
-                  Log.log.error { line.chomp }
-                  stderr_flag = true
-                end
-                Log.log.error { "END stderr #{exec}" } if stderr_flag
-                stderr_r.close
-              end
               # status is nil if an exception occurred before starting command
               if !status&.success?
                 message = "#{exec} failed (#{status})"

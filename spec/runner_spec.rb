@@ -370,17 +370,6 @@ module Aspera
           end
         end
 
-        describe '#show_usage' do
-          it 'displays the help and exits with success' do
-            runner = Runner.new([])
-            runner.send(:init_agents_and_options)
-            formatter = instance_double(Formatter, display_message: nil)
-            runner.context.formatter = formatter
-            expect { runner.show_usage }.to(raise_error(SystemExit) { |e| expect(e.status).to(eq(0)) })
-            expect(formatter).to(have_received(:display_message).with(:error, /PLUGINS/))
-          end
-        end
-
         describe '#run_with_result: option lock' do
           let(:warnings) { [] }
           let(:lock_file) { File.join(home, 'ascli.lock') }

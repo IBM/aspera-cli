@@ -102,18 +102,6 @@ module Aspera
           Aspera.assert(!instance_variable_get(:"@#{i}").nil?) { "context member @#{i} is nil" }
         end
       end
-
-      # Check if the context is in manual-only mode
-      # @return [Boolean] true if in manual-only mode
-      def only_manual?
-        @services[:transfer].eql?(:only_manual)
-      end
-
-      # Set the context to manual-only mode
-      # @return [Symbol] :only_manual
-      def only_manual!
-        self.transfer = :only_manual
-      end
     end
   end
 end

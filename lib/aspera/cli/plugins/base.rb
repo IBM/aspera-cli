@@ -810,22 +810,6 @@ module Aspera
           end
         end
 
-        # Build a nested Hash tree of the registered command tree for help display.
-        # Conditional commands are included with a '[condition_name]' annotation.
-        # @param path [Array<Symbol>] starting path ([] for the full tree)
-        # @return [Hash] { command_id => { description:, condition:, children: } }
-        def generate_help(path = [])
-          self.class.command_registry.children_of(path).to_h do |id, child_spec|
-            annotation = child_spec.condition ? " [#{child_spec.condition}]" : ''
-            # path + [id], not child_spec.full_path: a mounted spec's full_path is in the target namespace
-            [id, {
-              description: "#{child_spec.description}#{annotation}",
-              condition:   child_spec.condition,
-              children:    generate_help(path + [id])
-            }]
-          end
-        end
-
         # Convenience wrapper: reads :bulk and :bfail from options, normalizes `items`
         # to an Array, then delegates to Result.bulk.
         # Use this in action methods instead of the three-line boilerplate:

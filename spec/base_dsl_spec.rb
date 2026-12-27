@@ -610,10 +610,10 @@ module Aspera
             expect(inst.help_path).to(eq(%i[files perm]))
           end
 
-          it 'includes mounted children in generate_help' do
-            help = host_class.new(context: context).generate_help
-            expect(help[:files][:children].keys).to(eq(%i[ls perm extra]))
-            expect(help[:files][:children][:perm][:children]).to(have_key(:list))
+          it 'includes mounted children in the commands of the host' do
+            registry = host_class.command_registry
+            expect(registry.children_of([:files]).keys).to(eq(%i[ls perm extra]))
+            expect(registry.children_of(%i[files perm])).to(have_key(:list))
           end
         end
 
@@ -785,54 +785,6 @@ module Aspera
             it 'raises' do
               expect { klass.new(context: context).execute_action }.to(raise_error(Cli::BadArgument, /item search field/))
             end
-          end
-        end
-
-        # ------------------------------------------------------------------
-        # generate_help
-        # ------------------------------------------------------------------
-
-        describe '#generate_help' do
-          it 'returns a hash keyed by command id' do
-            result = plugin.generate_help
-            expect(result.keys).to(contain_exactly(:health, :info))
-          end
-
-          it 'includes description in each entry' do
-            result = plugin.generate_help
-            expect(result[:health][:description]).to(eq('Check health'))
-          end
-
-          it 'returns empty children for leaf commands' do
-            result = plugin.generate_help
-            expect(result[:health][:children]).to(eq({}))
-          end
-
-          it 'recurses into children' do
-            klass = Class.new(Base)
-            klass.command(:transfer, description: 'Transfers')
-            klass.command(:list, parent: :transfer, description: 'List transfers', action: :handle_list)
-            klass.define_method(:handle_list) { |**| nil }
-            inst = klass.new(context: context)
-            result = inst.generate_help
-            expect(result[:transfer][:children]).to(have_key(:list))
-          end
-
-          it 'annotates conditional commands with [condition_name]' do
-            klass = Class.new(Base)
-            klass.command(:ssh_only, description: 'SSH only', action: :handle_ssh, condition: :ssh_available?)
-            klass.define_method(:handle_ssh) { |**| nil }
-            inst = klass.new(context: context)
-            result = inst.generate_help
-            expect(result[:ssh_only][:description]).to(eq('SSH only [ssh_available?]'))
-          end
-
-          it 'sets condition key to the method name symbol for annotated commands' do
-            klass = Class.new(Base)
-            klass.command(:guarded, description: 'Guarded', action: :handle_guarded, condition: :flag?)
-            klass.define_method(:handle_guarded) { |**| nil }
-            inst = klass.new(context: context)
-            expect(inst.generate_help[:guarded][:condition]).to(eq(:flag?))
           end
         end
 

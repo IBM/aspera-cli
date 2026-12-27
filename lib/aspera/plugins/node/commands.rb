@@ -751,8 +751,8 @@ module Aspera
         # access_keys > do - setup: resolve access key and root file id
         # @return [Hash] context hash containing :do_root_file_id
         def setup_access_key_do(access_key_id:, **)
-          @do_root_file_id = options.get_option(:root_id)
-          if @do_root_file_id.nil?
+          do_root_file_id = options.get_option(:root_id)
+          if do_root_file_id.nil?
             ak_info = api_node.read("access_keys/#{access_key_id}")
             ak_secret = context.secret_finder.lookup(url: api_node.base_url, username: ak_info['id'])
             if !access_key_id.eql?('self')
@@ -760,9 +760,9 @@ module Aspera
               api_node.auth_params[:username] = ak_info['id']
               api_node.auth_params[:password] = ak_secret
             end
-            @do_root_file_id = ak_info['root_file_id']
+            do_root_file_id = ak_info['root_file_id']
           end
-          {do_root_file_id: @do_root_file_id}
+          {do_root_file_id: do_root_file_id}
         end
 
         # access_keys > do > permission - setup: resolve apifid from the path argument of the node

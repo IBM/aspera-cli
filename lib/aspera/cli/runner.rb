@@ -209,14 +209,6 @@ module Aspera
         return
       end
 
-      # Display usage information and exit (used by the interactive CLI).
-      # @param plugin [Plugins::Base, nil] plugin instance to show subcommands for
-      # @return [nil]
-      def show_usage(plugin: nil)
-        @context.formatter.display_message(:error, usage_text(plugin: plugin))
-        ::Process.exit(0)
-      end
-
       # Return usage as a Result::Text (used by run_with_result, no display, no exit).
       # @param plugin [Plugins::Base, nil] plugin instance to show subcommands for
       # @return [Result::Text]

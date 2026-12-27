@@ -121,17 +121,19 @@ module Aspera
       def initialize(object, schema, convert)
         @object = object # keep reference so that it can be modified by caller before calling `process_params`
         @schema = schema
+        # Names of the mandatory parameters: a copy, the schema is shared
+        @required = Array(schema['required']).dup
         @convert = convert
         @result = ExecSpec.new
         @processed_parameters = []
       end
 
-      # Change required-ness of property in schema
+      # Change required-ness of a parameter, for this command line
       def required(name, required)
         if required
-          @schema['required'].push(name) unless @schema['required']&.include?(name)
+          @required.push(name) unless @required.include?(name)
         else
-          @schema['required'].delete(name)
+          @required.delete(name)
         end
       end
 
@@ -179,7 +181,7 @@ module Aspera
           return
         end
         # check mandatory parameter (nil is valid value), TODO: change exception ?
-        Aspera.assert(!(@schema['required']&.include?(name) && !properties['x-cli-special'] && !@object.key?(name)), type: Transfer::Error) { "Missing mandatory parameter: #{name}" }
+        Aspera.assert(!(@required.include?(name) && !properties['x-cli-special'] && !@object.key?(name)), type: Transfer::Error) { "Missing mandatory parameter: #{name}" }
         parameter_value = @object[name]
         # no default setting
         # parameter_value=properties['default'] if parameter_value.nil? and properties.has_key?('default')
