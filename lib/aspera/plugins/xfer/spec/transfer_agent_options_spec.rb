@@ -8,6 +8,7 @@
 require_relative '../../../cli/parser'
 require_relative '../../../cli/context'
 require_relative '../transfer_agent'
+require 'securerandom'
 require 'tmpdir'
 
 module Aspera
@@ -219,6 +220,44 @@ module Aspera
       end
 
       # The agent of option `transfer` receives the final transfer spec, with the secrets of the command (e.g. token of the application)
+      # Each option is checked when it is set: only the merged value has both the secret and the URL
+      describe 'secret and URL of the agent in different options (transfer and transfer_info)' do
+        let(:security) { Security.instance }
+        let(:password) { SecureRandom.hex(16) }
+        let(:node_url) { 'https://node.example.com' }
+        let(:client_url) { 'https://elsewhere.example.com' }
+
+        after { security.reset }
+
+        # @return [Hash] value of option `transfer`, merged from the secret and URL of the configuration in `transfer_info`, and this URL in `transfer`
+        def merged(url)
+          build_transfer_agent(["--transfer.url=#{url}"], preset: {transfer_info: {'url' => node_url, 'password' => password}}, configured: true).transfer_options
+        end
+
+        %w[medium high].each do |level|
+          it "refuses the secret of the configuration with a URL of the client at level #{level}" do
+            security.options = {'level' => level}
+            expect { merged(client_url) }
+              .to(raise_error(BadArgument, /option transfer: password: a secret of the configuration cannot be sent to a URL that is not in the configuration/))
+          end
+        end
+
+        it 'accepts it with the URL of the configuration' do
+          security.options = {'level' => 'high'}
+          expect(merged(node_url)).to(eq({'url' => node_url, 'password' => password}))
+        end
+
+        it 'accepts a secret of the client with its URL' do
+          security.options = {'level' => 'high'}
+          agent = build_transfer_agent(["--transfer-info.password=#{password}", "--transfer.url=#{client_url}"])
+          expect(agent.transfer_options).to(eq({'url' => client_url, 'password' => password}))
+        end
+
+        it 'does not check at level low' do
+          expect(merged(client_url)).to(eq({'url' => client_url, 'password' => password}))
+        end
+      end
+
       describe 'agent URL at security level high' do
         let(:agent) { double('Agent', local_files?: false, start_transfer: nil, wait_for_completion: Transfer::Result.success) }
         let(:transfer_spec) { {'remote_host' => 'server.example.com', 'direction' => 'send', 'token' => "Bearer #{SecureRandom.hex(8)}"} }
