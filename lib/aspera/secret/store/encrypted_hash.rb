@@ -11,6 +11,7 @@ require_relative 'base'
 require_relative '../../yaml'
 require 'openssl'
 require 'yaml'
+using Aspera::HashExt
 
 module Aspera
   module Secret

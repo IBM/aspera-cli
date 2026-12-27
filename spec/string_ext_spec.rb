@@ -5,6 +5,7 @@
 
 require_relative '../lib/aspera/string_ext'
 require 'bundler/setup'
+using Aspera::StringExt
 
 RSpec.describe(String) do
   it 'converts capitalized to snake' do

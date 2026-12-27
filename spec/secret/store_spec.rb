@@ -5,7 +5,6 @@
 
 # Unit tests for Aspera::Secret::Store backends — no server, keychain or `op` needed.
 
-require_relative '../../lib/aspera/hash_ext'
 require_relative '../../lib/aspera/environment'
 require_relative '../../lib/aspera/secret/store/encrypted_hash'
 require_relative '../../lib/aspera/secret/store/macos_security'

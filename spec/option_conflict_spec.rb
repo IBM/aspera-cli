@@ -8,10 +8,12 @@
 # Plugins of a plugin folder are run with `ascli` in another process (a plugin folder added in this process would stay in the registry of the other specs).
 
 require_relative '../lib/aspera/cli/runner'
+require_relative '../lib/aspera/string_ext'
 require 'json'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
+using Aspera::StringExt
 
 module Aspera
   module Cli

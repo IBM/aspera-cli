@@ -6,6 +6,7 @@
 require_relative 'info'
 require_relative '../bundle_registry'
 require_relative '../string_ext'
+using Aspera::StringExt
 
 module Aspera
   module Cli

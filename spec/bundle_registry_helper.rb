@@ -10,6 +10,7 @@ require_relative '../lib/aspera/cli/plugins/base'
 require_relative '../lib/aspera/string_ext'
 require 'fileutils'
 require 'yaml'
+using Aspera::StringExt
 
 # Plugins written by the examples, in temporary folders: names start with `spec_bundle_`
 module BundleRegistrySpecHelper

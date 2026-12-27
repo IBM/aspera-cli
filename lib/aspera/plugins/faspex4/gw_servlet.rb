@@ -11,6 +11,7 @@ require_relative '../../servlet_helpers'
 require_relative '../../web_server_simple'
 require 'webrick'
 require 'json'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

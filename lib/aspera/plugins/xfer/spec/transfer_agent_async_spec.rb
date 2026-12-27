@@ -7,7 +7,6 @@
 # The agent_instance is fully doubled; no real transfer is started.
 # PersistencyFolder uses a temp directory.
 
-require_relative '../../../hash_ext'
 require_relative '../../../persistency_folder'
 require_relative '../async_transfer_store'
 require_relative '../../../cli/error'

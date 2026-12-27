@@ -16,6 +16,7 @@ require 'English'
 require 'ipaddr'
 require 'openssl'
 require 'webrick'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

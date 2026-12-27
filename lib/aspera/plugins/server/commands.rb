@@ -15,10 +15,12 @@ require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../environment'
 require_relative '../xfer/transfer_agent'
+require_relative '../../hash_ext'
 require 'shellwords'
 require 'socket'
 require 'timeout'
 require 'tmpdir'
+using Aspera::HashExt
 module Aspera
   module Plugins
     module Server

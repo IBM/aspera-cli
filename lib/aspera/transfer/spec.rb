@@ -9,6 +9,7 @@ require_relative 'command_line_builder'
 require_relative '../assert'
 require_relative '../hash_ext'
 require_relative '../units/decimal'
+using Aspera::HashExt
 
 module Aspera
   module Transfer

@@ -10,6 +10,8 @@ require_relative '../../lib/aspera/assert'
 require_relative '../../lib/aspera/uri_reader'
 require_relative '../../lib/aspera/yaml'
 require_relative 'paths'
+require_relative '../../lib/aspera/hash_ext'
+using Aspera::HashExt
 
 # Test environment configuration and test definition management
 # Provides utilities to load test configuration (servers, credentials) and parse test definitions

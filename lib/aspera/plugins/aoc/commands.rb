@@ -26,8 +26,10 @@ require_relative 'graphql'
 require_relative '../../rainbow'
 require_relative '../xfer/transfer_agent'
 require_relative '../faspex4/gateway_options'
+require_relative '../../hash_ext'
 require 'date'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Plugins

@@ -17,9 +17,11 @@ require_relative '../../transfer/resumer'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../rainbow'
+require_relative '../../hash_ext'
 require 'securerandom'
 require 'time'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Plugins

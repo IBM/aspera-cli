@@ -22,6 +22,7 @@ require_relative '../../rest/list'
 require_relative '../../assert'
 require_relative '../xfer/transfer_agent'
 require 'base64'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

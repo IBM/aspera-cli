@@ -9,6 +9,7 @@ require_relative '../yaml'
 require_relative '../string_ext'
 require_relative 'reader'
 require 'singleton'
+using Aspera::StringExt
 
 module Aspera
   # base class for plugins modules

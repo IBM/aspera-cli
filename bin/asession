@@ -10,7 +10,9 @@ require_relative '../lib/aspera/cli/extended_value'
 require_relative '../lib/aspera/products/transferd'
 require_relative '../lib/aspera/log'
 require_relative '../lib/aspera/assert'
+require_relative '../lib/aspera/hash_ext'
 require 'json'
+using Aspera::HashExt
 
 class UsageError < StandardError; end
 

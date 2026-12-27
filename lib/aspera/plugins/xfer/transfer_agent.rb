@@ -27,6 +27,8 @@ require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../secret/hider'
 require_relative '../../cli/security'
+require_relative '../../hash_ext'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

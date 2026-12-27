@@ -6,7 +6,6 @@
 require_relative 'log'
 require_relative 'secret/hider'
 require_relative 'assert'
-require_relative 'hash_ext'
 require 'delegate'
 require 'ipaddr'
 require 'webrick'

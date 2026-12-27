@@ -861,6 +861,7 @@ See [Gemfile](../Gemfile):
 | ---------------------- | --------- | -------------------------------------------------------------------------------- |
 | fiddle | ~> 1.1 | (windows) |
 | rake | ~> 13.0 |  |
+| activesupport | ~> 8.1 | for spec/embedding_spec.rb: the library in the process of a Rails application |
 | debug | ~> 1.11 | (no jruby) |
 | grpc-tools | ~> 1.67 |  |
 | reek | ~> 6.6.0 |  |
@@ -889,6 +890,7 @@ Install like this:
 ```shell
 gem install fiddle -v '~> 1.1'
 gem install rake -v '~> 13.0'
+gem install activesupport -v '~> 8.1'
 gem install debug -v '~> 1.11'
 gem install grpc-tools -v '~> 1.67'
 gem install reek -v '~> 6.6.0'

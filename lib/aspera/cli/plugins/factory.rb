@@ -13,6 +13,7 @@ require_relative '../error'
 require_relative '../security'
 require_relative '../../string_ext'
 require 'singleton'
+using Aspera::StringExt
 
 module Aspera
   module Cli

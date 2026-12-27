@@ -9,8 +9,10 @@ require_relative '../assert'
 require_relative '../secret/hider'
 require_relative 'error'
 require_relative 'security'
+require_relative '../hash_ext'
 require 'erb'
 require 'openssl'
+using Aspera::HashExt
 
 module Aspera
   module Cli

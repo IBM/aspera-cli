@@ -55,7 +55,14 @@ module Aspera
           'video/x-mng'                        => :image
         }.freeze
 
-        private_constant :SUPPORTED_MIME_TYPES
+        # Older versions (e.g. 1.x, installed with Rails) give a wrong type for some contents, e.g. a video for an AVIF image
+        MARCEL_MINIMUM_VERSION = '2.1'
+
+        private_constant :SUPPORTED_MIME_TYPES, :MARCEL_MINIMUM_VERSION
+
+        Aspera.assert(Gem::Version.new(Marcel::VERSION) >= Gem::Version.new(MARCEL_MINIMUM_VERSION), type: Error) do
+          "Plugin preview requires gem marcel #{MARCEL_MINIMUM_VERSION} or later, found #{Marcel::VERSION}"
+        end
 
         # @attr detect_mime [Boolean] `true` to determine real mime type based on file content
         attr_accessor :detect_mime

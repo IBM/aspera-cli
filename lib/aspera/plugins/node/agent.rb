@@ -10,6 +10,8 @@ require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../oauth/client/factory'
 require_relative '../../rest/poll_reader'
+require_relative '../../hash_ext'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

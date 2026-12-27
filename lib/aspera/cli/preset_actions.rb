@@ -5,7 +5,6 @@
 
 require_relative '../assert'
 require_relative '../dot_container'
-require_relative '../hash_ext'
 require_relative '../secret/hider'
 require_relative 'security'
 require_relative 'preset_manager'

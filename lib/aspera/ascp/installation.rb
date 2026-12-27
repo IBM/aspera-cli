@@ -25,6 +25,7 @@ require 'fileutils'
 require 'openssl'
 require 'singleton'
 require 'stringio'
+using Aspera::HashExt
 module Aspera
   module Ascp
     # Singleton that tells where to find ascp and other local resources (keys..) , using the "path(:name)" method.

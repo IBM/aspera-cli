@@ -6,6 +6,7 @@
 require_relative '../assert'
 require_relative '../log'
 require_relative '../string_ext'
+using Aspera::StringExt
 
 module Aspera
   module Ascp

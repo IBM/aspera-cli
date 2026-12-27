@@ -23,10 +23,12 @@ require_relative '../../rainbow'
 require_relative '../../rest/poll_reader'
 require_relative '../xfer/transfer_agent'
 require_relative '../faspex4/gateway_options'
+require_relative '../../hash_ext'
 require 'securerandom'
 require 'digest'
 require 'json'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Plugins

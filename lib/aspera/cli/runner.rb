@@ -29,9 +29,11 @@ require_relative '../log'
 require_relative '../assert'
 require_relative '../schema/documentation'
 require_relative '../schema/registry'
+require_relative '../hash_ext'
 require 'net/ssh/errors'
 require 'net/protocol'
 require 'openssl'
+using Aspera::HashExt
 
 module Aspera
   module Cli

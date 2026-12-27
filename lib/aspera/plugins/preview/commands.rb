@@ -26,6 +26,7 @@ require_relative '../../rainbow'
 require_relative '../xfer/transfer_agent'
 require 'securerandom'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Plugins

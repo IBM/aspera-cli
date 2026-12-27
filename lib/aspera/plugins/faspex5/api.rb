@@ -9,7 +9,9 @@ require_relative '../../oauth/client/base'
 require_relative '../../oauth/client/jwt'
 require_relative '../../oauth/client/web'
 require_relative '../../rest/list'
+require_relative '../../hash_ext'
 require 'digest'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

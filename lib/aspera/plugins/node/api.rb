@@ -14,11 +14,13 @@ require_relative '../../inflate'
 require_relative '../../secret/hider'
 require_relative '../../environment'
 require_relative '../../rainbow'
+require_relative '../../hash_ext'
 require 'base64'
 require 'openssl'
 require 'pathname'
 require 'zlib'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Plugins

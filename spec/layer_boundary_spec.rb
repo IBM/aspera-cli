@@ -12,6 +12,7 @@ require 'ripper'
 require 'yaml'
 require 'tmpdir'
 require 'fileutils'
+using Aspera::StringExt
 
 # Checks the layers of docs/ARCHITECTURE.md, section "Plugin bundles", by path:
 # - framework: the files of lib/aspera and the folders of FRAMEWORK_FOLDERS (the CLI is `cli/`), references only the framework

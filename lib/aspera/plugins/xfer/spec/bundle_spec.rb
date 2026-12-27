@@ -14,12 +14,14 @@ require_relative '../../../cli/plugins/config'
 require_relative '../../../yaml'
 require_relative '../helper'
 require_relative '../transfer_agent'
+require_relative '../../../string_ext'
 require 'fileutils'
 require 'json_schemer'
 require 'open3'
 require 'rbconfig'
 require 'tmpdir'
 require 'yaml'
+using Aspera::StringExt
 
 module Aspera
   module Plugins

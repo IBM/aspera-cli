@@ -18,6 +18,7 @@ require_relative '../../oauth/client/web'
 require_relative '../../rainbow'
 require 'base64'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Plugins

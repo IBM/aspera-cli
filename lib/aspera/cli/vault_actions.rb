@@ -8,6 +8,7 @@ require_relative 'result'
 require_relative '../assert'
 require_relative '../hash_ext'
 require_relative '../schema/registry'
+using Aspera::HashExt
 
 module Aspera
   module Cli

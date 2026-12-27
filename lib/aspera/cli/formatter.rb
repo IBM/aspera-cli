@@ -19,6 +19,7 @@ require_relative '../assert'
 require_relative '../markdown'
 require_relative '../dot_container'
 require_relative '../rainbow'
+require_relative '../hash_ext'
 require 'tty-spinner'
 require 'base64'
 require 'uri'
@@ -27,6 +28,7 @@ require 'yaml'
 require 'pp'
 require 'csv'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Cli

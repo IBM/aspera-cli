@@ -17,6 +17,8 @@ require_relative '../../schema/registry'
 require_relative '../../schema/validator'
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../hash_ext'
+using Aspera::HashExt
 
 module Aspera
   module Cli

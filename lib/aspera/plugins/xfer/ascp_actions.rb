@@ -13,6 +13,8 @@ require_relative '../../cli/bootstrapper'
 require_relative '../../cli/option/type'
 require_relative '../../cli/special_values'
 require_relative 'transfer_agent'
+require_relative '../../string_ext'
+using Aspera::StringExt
 
 module Aspera
   module Plugins

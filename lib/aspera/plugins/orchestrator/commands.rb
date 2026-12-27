@@ -14,7 +14,9 @@ require_relative '../../oauth/client/json_credentials'
 require_relative '../../transfer/spec'
 require_relative '../../schema/registry'
 require_relative '../../rest/aspera_errors'
+require_relative '../../hash_ext'
 require 'xmlsimple'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

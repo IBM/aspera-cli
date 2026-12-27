@@ -18,10 +18,12 @@ require_relative '../assert'
 require_relative '../units/duration'
 require_relative '../environment'
 require_relative '../schema/registry'
+require_relative '../hash_ext'
 require 'json'
 require 'base64'
 require 'open3'
 require 'English'
+using Aspera::HashExt
 
 module Aspera
   module Sync

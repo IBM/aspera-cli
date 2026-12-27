@@ -9,7 +9,9 @@ require_relative '../environment'
 require_relative '../id_generator'
 require_relative 'plugins/factory'
 require_relative '../rainbow'
+require_relative '../hash_ext'
 using Rainbow
+using Aspera::HashExt
 
 module Aspera
   module Cli

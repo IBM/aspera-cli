@@ -7,7 +7,6 @@
 # apply to the destination folder and to the sources of the user only when the transfer agent works on the local system.
 # The agent_instance is doubled; no real transfer is started.
 
-require_relative '../../../hash_ext'
 require_relative '../../../persistency_folder'
 require_relative '../../../cli/error'
 require_relative '../../../cli/security'

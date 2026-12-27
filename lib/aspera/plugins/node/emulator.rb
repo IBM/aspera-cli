@@ -17,6 +17,7 @@ require 'etc'
 require 'securerandom'
 require 'json'
 require 'time'
+using Aspera::StringExt
 
 module Aspera
   module Plugins

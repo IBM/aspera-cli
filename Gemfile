@@ -21,6 +21,7 @@ end
 
 # Used only for development
 group :development do
+  gem 'activesupport', '~> 8.1' # for spec/embedding_spec.rb: the library in the process of a Rails application
   gem 'debug', '~> 1.11', platforms: %i[ruby windows]
   gem 'grpc-tools', '~> 1.67'
   gem 'reek', '~> 6.6.0'

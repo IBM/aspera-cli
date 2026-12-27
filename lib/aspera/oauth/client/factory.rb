@@ -10,6 +10,7 @@ require 'singleton'
 require 'base64'
 require 'json'
 require 'time'
+using Aspera::StringExt
 module Aspera
   module OAuth
     # Factory to create tokens and manage their cache

@@ -10,6 +10,8 @@ require_relative '../../../cli/error'
 require_relative '../../../assert'
 require_relative '../api'
 require_relative '../../../cli/plugins/base'
+require_relative '../../../hash_ext'
+using Aspera::HashExt
 
 module Aspera
   module Plugins

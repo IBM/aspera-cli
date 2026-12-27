@@ -13,6 +13,7 @@ require_relative 'cli/info'
 require_relative 'gem_folder'
 require_relative 'write_access'
 require 'singleton'
+using Aspera::StringExt
 
 module Aspera
   # Registry of plugins: single files `<name>.rb` and bundles `<name>/plugin.yaml` of the plugin folders (sources).
