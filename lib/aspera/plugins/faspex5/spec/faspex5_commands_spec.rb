@@ -54,24 +54,8 @@ module Aspera
           instance = described_class.new(context: context)
           api_double = api
           instance.define_singleton_method(:api_v5) { api_double }
-          instance.define_singleton_method(:sleep) { |_| nil }
+          allow_any_instance_of(Aspera::Plugins::Faspex5::Packages).to(receive(:sleep))
           instance.execute_action
-        end
-
-        describe 'recipient given by its name or email' do
-          it 'is looked up in contacts' do
-            # `instance_double` refuses a method that the API client does not have
-            allow(api).to(receive(:lookup_with_q).and_return({'name' => 'user@example.com', 'type' => 'user'}))
-            context = Context.new
-            context.man_header = false
-            context.options = Parser.new('test', [])
-            instance = described_class.new(context: context)
-            api_double = api
-            instance.define_singleton_method(:api_v5) { api_double }
-            parameters = {'recipients' => ['user@example.com']}
-            instance.send(:normalize_recipients, parameters, :recipients)
-            expect(parameters).to(eq({'recipients' => [{name: 'user@example.com', recipient_type: 'user'}]}))
-          end
         end
 
         describe 'shared_folders browse' do
@@ -279,11 +263,11 @@ module Aspera
           end
 
           it 'does not create a package whose files would not be encrypted' do
-            expect { send_package(package.merge('ear_enabled' => true)) }.to(raise_error(BadArgument, /requires transfer spec parameter content_protection_password/))
+            expect { send_package(package.merge('ear_enabled' => true)) }.to(raise_error(Aspera::ParameterError, /transfer spec parameter content_protection_password/))
             user_transfer_spec['content_protection'] = 'encrypt'
-            expect { send_package(package) }.to(raise_error(BadArgument, /requires transfer spec parameter content_protection_password/))
+            expect { send_package(package) }.to(raise_error(Aspera::ParameterError, /transfer spec parameter content_protection_password/))
             user_transfer_spec['content_protection_password'] = 'the pass phrase'
-            expect { send_package(package.merge('ear_enabled' => false)) }.to(raise_error(BadArgument, /ear_enabled must be true/))
+            expect { send_package(package.merge('ear_enabled' => false)) }.to(raise_error(Aspera::ParameterError, /ear_enabled must be true/))
             expect(calls.assoc(:create)).to(be_nil)
           end
         end

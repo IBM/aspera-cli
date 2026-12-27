@@ -133,7 +133,7 @@ end
 
 before = {state: shared_state, line: other_logger_line}
 $LOAD_PATH.unshift(File.expand_path('../../../lib', __dir__))
-require 'aspera/plugins/faspex5/api'
+require 'aspera/plugins/faspex5/packages'
 require 'aspera/plugins/aoc/api'
 require 'aspera/plugins/node/api'
 # A refused certificate is not a temporary error

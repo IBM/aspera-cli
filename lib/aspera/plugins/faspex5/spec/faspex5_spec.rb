@@ -92,13 +92,14 @@ module Aspera
                 @requests = []
               end
 
-              def create(endpoint, package)
-                @created.push([endpoint, package])
-                {'id' => 'pkg1'}
-              end
+              def pub_link_context = nil
 
-              def call(**kwargs)
-                @requests.push(kwargs)
+              def create(endpoint, body, query: nil)
+                if endpoint.eql?('packages')
+                  @created.push([endpoint, body])
+                  return {'id' => 'pkg1'}
+                end
+                @requests.push({subpath: endpoint, body: body, query: query})
                 {'remote_host' => 'faspex.example.com', 'authentication' => 'token'}
               end
             end.new
@@ -111,7 +112,7 @@ module Aspera
             spec = instance.send(:faspex4_send_to_faspex5, {'delivery' => {'title' => 'T', 'note' => 'N', 'recipients' => ['user@example.com']}})
             expect(spec).to(eq({'remote_host' => 'faspex.example.com'}))
             expect(faspex_api.created).to(eq([['packages', {'title' => 'T', 'note' => 'N', 'recipients' => [{'name' => 'user@example.com'}]}]]))
-            expect(faspex_api.requests.first).to(include(operation: 'POST', subpath: 'packages/pkg1/transfer_spec/upload', query: {transfer_type: Aspera::Plugins::Faspex5::Api::TRANSFER_CONNECT}))
+            expect(faspex_api.requests.first).to(include(body: {paths: [{'destination' => '/'}]}, subpath: 'packages/pkg1/transfer_spec/upload', query: {transfer_type: Aspera::Plugins::Faspex5::Api::TRANSFER_CONNECT}))
           end
         end
 

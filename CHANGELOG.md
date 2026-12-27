@@ -45,6 +45,7 @@ Highlights:
     * `Rest::Client.new(session:)`, and the APIs of `aoc`, `faspex5` and `node`: TLS, proxy and timeouts of one client, not shared with the others.
     * OAuth tokens are kept in memory by default. A new token was requested for each HTTP request.
     * `Log.instance.logger=`: secrets are hidden in the lines sent to the logger of the application, whose level and format are not modified.
+    * `Faspex5::Packages`: functions on packages without the command line, used by the commands of `faspex5`.
     * Class `Logger` of Ruby is not modified: the other loggers of the process lost the program name and the block of `info('Program') { 'message' }`, and gave the severity to their formatter as a `Symbol`.
 * Transfer spec:
   * New parameter `filters`: include and exclude rules applied in the order of the list (`ascp` options `-N` and `-E`). `transferd` and `connect` apply the rules by kind: an order that they cannot respect is refused.
@@ -191,6 +192,7 @@ Highlights:
 * `console`:
   * `transfer current list`: a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC (it was midnight in local time).
 * `faspex5`:
+  * `packages send`: field `recipient_types` applies to all lists of recipients. It applied only to the first one: e.g. with `recipients` and `private_recipients`, the second list was looked up in contacts of all types.
   * `invitations list`, `admin nodes shared_folders list` and `user list`, and `list` of `members` and `saml_groups` of `admin shared_inboxes` and `admin workgroups`: all items are listed, with the total, and `max` and `pmax` of option `query` apply. Only the first page of the server was listed.
   * Browse with `recursive` and `paging` set to `false`: each folder is listed from its first item (the first items of the second folder and next ones were missing).
   * `packages receive` and `packages browse`: a package with several recipients was refused (`403 Forbidden`) to a user who is not the first recipient, unless admin.
