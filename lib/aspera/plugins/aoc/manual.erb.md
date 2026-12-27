@@ -525,7 +525,7 @@ The token of the transfers holds the secret: when the node has a transfer endpoi
 The activity app can be queried with:
 
 ```shell
-<%=cmd%> aoc admin analytics transfers
+<%=cmd%> aoc admin analytics transfers organizations
 ```
 
 It supports filters and can send notifications using `notify.to`.
@@ -552,7 +552,7 @@ The environment provided contains the following additional variable:
 Example:
 
 ```shell
-<%=cmd%> aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify.to=active --notify.template=@file:mytemplate.erb
+<%=cmd%> aoc admin analytics transfers organizations --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify.to=active --notify.template=@file:mytemplate.erb
 ```
 
 Options:
