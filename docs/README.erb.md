@@ -7607,6 +7607,9 @@ Keys of a transport are refused with the other transport.
 > For `stdio` servers, AI clients (Claude Desktop, VS Code, Bob, and so on) cannot retrieve the description automatically.
 > Add a `"description"` field directly in the client's `mcpServers` configuration to display it in the UI.
 
+The standard input and output of the server carry only the messages of the protocol.
+What a command prints is in its result, see [Result of a command](#result-of-a-command).
+
 #### `http` transport (Streamable HTTP)
 
 | Key | Type | Default | Description |
@@ -7713,6 +7716,17 @@ With the `http` transport, the server exposes the following endpoints:
 AI clients that support the discovery endpoint (such as Bob) read the description from it and display it in their MCP server list without any manual configuration.
 
 AI clients that support the MCP Authorization spec (such as Bob) detect the OAuth endpoints automatically via the `WWW-Authenticate` header returned on HTTP 401, register dynamically, and launch the browser-based login flow without any extra configuration.
+
+### Result of a command
+
+The commands are executed in the process of the server, which goes on after any error of a command: the client gets an error (`isError`) with its message.
+
+What a command prints (for example, the output of `config completion`, the number of items of a folder, the URL of a login) is the last text of the result, after its data.
+It is also displayed at once on the standard error of the server.
+The output of a program that a command starts (for example, `async`) goes to the standard error only.
+A command has no standard input: a question to the user (option `ui.interactive`) fails.
+
+When a command does not use all its arguments and short options, the result is an error, as on the command line, but the command was executed: the error gives what was not used, followed by the result of the command.
 
 ### Secrets entered in a web page
 

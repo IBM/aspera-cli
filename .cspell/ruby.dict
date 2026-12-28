@@ -152,3 +152,4 @@ nodename
 servname
 getobj
 ungetc
+uncolor

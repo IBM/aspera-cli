@@ -185,15 +185,10 @@ module Aspera
             display_schema(exception_info[:e].path)
           end
         end
-        # 2- processing of unprocessed arguments (skip when help was displayed: sub-commands are not consumed)
-        # With `show_config`, the command is not executed: its arguments are not consumed, but unknown options are reported
-        # Unknown options refused before the command: already reported, the other options and arguments were not used
-        # Command not executed because another instance holds a lock (option `lock`): unknown long options were refused before, the rest is not used
-        unless @option_help || @locked_out || exception_info&.fetch(:e).is_a?(Cli::UnknownOptions)
-          @context.options&.final_errors(after_error: !exception_info.nil? || @option_show_config)&.each do |msg|
-            Log.log.error { "Argument: #{msg}" }
-            exception_info = {e: Exception.new(msg), t: 'UnusedArg', exit: ExitCode::USAGE} if exception_info.nil?
-          end
+        # 2- processing of unprocessed arguments
+        unused_errors(error: exception_info&.fetch(:e)).each do |msg|
+          Log.log.error { "Argument: #{msg}" }
+          exception_info = {e: Exception.new(msg), t: 'UnusedArg', exit: ExitCode::USAGE} if exception_info.nil?
         end
         # 3- exit on error
         unless exception_info.nil?
@@ -209,6 +204,18 @@ module Aspera
           ::Process.exit(exit_code)
         end
         return
+      end
+
+      # Arguments and options of the command line that were not used: to be called once the command is executed.
+      # None when help was displayed: sub-commands are not consumed.
+      # With `show_config`, the command is not executed: its arguments are not consumed, but unknown options are reported.
+      # Unknown options refused before the command: already reported, the other options and arguments were not used.
+      # Command not executed because another instance holds a lock (option `lock`): unknown long options were refused before, the rest is not used.
+      # @param error [Exception, nil] Error of the command
+      # @return [Array<String>] Error messages
+      def unused_errors(error: nil)
+        return [] if @option_help || @locked_out || error.is_a?(Cli::UnknownOptions)
+        @context.options&.final_errors(after_error: !error.nil? || @option_show_config) || []
       end
 
       # Return usage as a Result::Text (used by run_with_result, no display, no exit).

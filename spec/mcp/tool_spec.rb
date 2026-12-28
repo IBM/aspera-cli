@@ -76,7 +76,7 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
   # Helper: stub Runner so Mcp::Tool.call never spawns a real CLI execution.
   # @param result [Aspera::Cli::Result] the result to return from run_with_result
   def call_with_result(result)
-    runner = instance_double(Aspera::Cli::Runner, run_with_result: result, context: context_stub)
+    runner = instance_double(Aspera::Cli::Runner, run_with_result: result, context: context_stub, unused_errors: [])
     allow(Aspera::Cli::Runner).to(receive(:new).and_return(runner))
     described_class.call(args: %w[config gem version])
   end
@@ -99,7 +99,7 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
       described_class.config_file = '/server/home/config.yaml'
       described_class.vault = {'default' => 'f'}
       described_class.vault_password = '<PASSWORD>'
-      runner = instance_double(Aspera::Cli::Runner, run_with_result: Aspera::Cli::Result::Nothing.new, context: context_stub)
+      runner = instance_double(Aspera::Cli::Runner, run_with_result: Aspera::Cli::Result::Nothing.new, context: context_stub, unused_errors: [])
       allow(Aspera::Cli::Runner).to(receive(:new).and_return(runner))
       described_class.call(args: %w[config gem version])
       expect(Aspera::Cli::Runner).to(have_received(:new).with(array_including('config', 'gem', 'version'), main_folder: '/server/home', config_file: '/server/home/config.yaml', vault: {'default' => 'f'}, vault_password: '<PASSWORD>'))
@@ -525,6 +525,98 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
   end
 
   # -----------------------------------------------------------------------
+  # Commands run with a real runner, in a temporary home, without configuration file
+  # -----------------------------------------------------------------------
+  describe 'command executed in the process of the server' do
+    around do |example|
+      Dir.mktmpdir do |home|
+        described_class.main_folder = home
+        described_class.config_file = nil
+        Aspera::Cli::Security.instance.reset
+        example.run
+      ensure
+        described_class.main_folder = nil
+      end
+    end
+
+    # @return [Array(Boolean, Array<String>)] Error or not, and texts of the response
+    def texts_of(*args)
+      resp = described_class.call(args: args)
+      [resp.error?, resp.content.map { |block| block[:text] }]
+    end
+
+    # An error that is not a `StandardError` would end the server
+    %w[LoadError NotImplementedError NoMemoryError SecurityError SystemStackError].each do |name|
+      it "returns an error for #{name}" do
+        expect(texts_of('config', 'test', 'throw', name, 'failure')).to(eq([true, ["#{name}: failure"]]))
+      end
+    end
+
+    it 'does not keep the interruption of the server (Ctrl-C)' do
+      expect { texts_of('config', 'test', 'throw', 'Interrupt', 'failure') }.to(raise_error(Interrupt))
+    end
+
+    it 'returns what the command prints, and nothing goes to the standard output of the server' do
+      expect do
+        expect(texts_of('config', 'echo', 'x', '--version')).to(eq([false, [Aspera::Cli::VERSION]]))
+        error, texts = texts_of('config', 'completion', 'bash')
+        expect(error).to(be(false))
+        expect(texts.first).to(start_with('# Bash completion for ascli').and(include("\n_ascli_complete()")))
+      end.to(output('').to_stdout.and(output(/^#{Regexp.escape(Aspera::Cli::VERSION)}$/o).to_stderr))
+    end
+
+    it 'returns what the command prints after its result, or after its error, without secret, and displays it at once on the standard error' do
+      secret = SecureRandom.alphanumeric(12)
+      Aspera::Secret::Hider.instance.add_secret_values(secret)
+      allow(described_class).to(receive(:run_command)) do |args|
+        $stdout.puts("open \e[31m<this>\e[0m: #{secret}")
+        MCP::Tool::Response.new([{type: 'text', text: args.first}], structured_content: {'a' => 1}, error: args.first.eql?('failed'))
+      end
+      hidden = Aspera::Secret::Hider.instance.hidden_marker
+      %w[done failed].each do |text|
+        resp = nil
+        expect { resp = described_class.call(args: [text]) }.to(output("open \e[31m<this>\e[0m: #{hidden}\n").to_stderr.and(output('').to_stdout))
+        expect(resp.content).to(eq([{type: 'text', text: text}, {type: 'text', text: "open <this>: #{hidden}"}]))
+        expect(resp.structured_content).to(eq({'a' => 1}))
+        expect(resp.error?).to(be(text.eql?('failed')))
+      end
+    end
+
+    it 'gives back the standard streams of the server, also after a failure, and with option out.file' do
+      streams = [$stdin, $stdout]
+      texts_of('config', 'echo', 'x', '--version')
+      texts_of('config', 'test', 'throw', 'LoadError', 'failure')
+      expect(texts_of('config', 'echo', 'x', '--out.file=-', '--version')).to(eq([false, [Aspera::Cli::VERSION]]))
+      expect([$stdin, $stdout]).to(match([equal(streams.first), equal(streams.last)]))
+    end
+
+    it 'has no standard input: with transport stdio, it is the stream of the protocol' do
+      server_input = $stdin
+      $stdin = StringIO.new("next message\n")
+      error, texts = texts_of('config', 'echo', '--ui.interactive=yes')
+      expect(error).to(be(true))
+      expect(texts.first).to(include('Unexpected end of standard input'))
+      expect($stdin.read).to(eq("next message\n"))
+    ensure
+      $stdin = server_input
+    end
+
+    it 'returns an error, with the result, when arguments or options were not used' do
+      executed = 'The command was executed without them, its result:'
+      expect(texts_of('config', 'echo', 'a', 'b', 'c')).to(eq([true, [%Q{Aspera::Cli::BadArgument: unprocessed values: ["b", "c"]. #{executed}}, 'a']]))
+      expect(texts_of('config', 'echo', 'a', '-Z')).to(eq([true, [%Q{Aspera::Cli::BadArgument: unprocessed options: ["-Z"]. #{executed}}, 'a']]))
+      resp = described_class.call(args: ['config', 'echo', '@json:{"a":1}', 'b'])
+      expect([resp.error?, resp.structured_content]).to(eq([true, {'a' => 1}]))
+    end
+
+    it 'does not report the arguments that help does not use' do
+      error, texts = texts_of('config', 'preset', 'set', '-h')
+      expect([error, texts.length]).to(eq([false, 1]))
+      expect(texts.first).to(include('preset'))
+    end
+  end
+
+  # -----------------------------------------------------------------------
   # @secret: entered by the user on a web page (URL mode elicitation)
   # -----------------------------------------------------------------------
   describe '@secret: in arguments' do
@@ -541,7 +633,7 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
     before do
       described_class.web_secret = web_secret
       # The command displays the secret
-      runner = instance_double(Aspera::Cli::Runner, context: context_stub)
+      runner = instance_double(Aspera::Cli::Runner, context: context_stub, unused_errors: [])
       allow(runner).to(receive(:run_with_result) { Aspera::Cli::Result::Text.new("pw=#{Aspera::Cli::Mcp::Secrets.value('pw')}") })
       allow(Aspera::Cli::Runner).to(receive(:new).and_return(runner))
     end

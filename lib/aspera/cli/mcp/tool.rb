@@ -11,9 +11,11 @@ require_relative '../error'
 require_relative 'secrets'
 require_relative '../../schema/reader'
 require_relative '../../schema/registry'
+require_relative '../../rainbow'
 require_relative '../plugins/mcp'
 require 'json'
 require 'monitor'
+require 'stringio'
 unless defined?(MCP::Tool)
   begin
     require 'mcp'
@@ -39,6 +41,43 @@ module Aspera
         # A command waiting for the user to enter a secret (`@secret:`, up to `WebSecret::TTL`) keeps the others waiting: the page of the secret is served by another thread, not by a command.
         EXECUTE_LOCK = Monitor.new
         private_constant :EXECUTE_LOCK
+
+        # Standard streams of a command, as it is executed in the process of the server: the ones of the server are not for the command
+        # (with transport `stdio`, they are the stream of the protocol).
+        module Streams
+          # Standard output of a command: what it prints is in its response.
+          # It is also displayed at once on the standard error, for the operator: e.g. the URL to open for a login, while the command waits for it.
+          class Output < StringIO
+            # @param values [Array<Object>] Values to write
+            # @return [Integer] Number of bytes written
+            def write(*values)
+              $stderr.write(Secret::Hider.instance.hide_secrets_in_string(values.join.scrub, all: true))
+              super
+            end
+          end
+          private_constant :Output
+
+          class << self
+            # Execute the block with its own standard streams: the output is kept, there is no input (nobody to answer, e.g. option `ui.interactive`)
+            # @return [Array(Object, String)] Value of the block, and the text printed, without colors
+            def capture
+              server_input = $stdin
+              server_output = $stdout
+              $stdin = StringIO.new
+              $stdout = output = Output.new(+'')
+              value = yield
+              [value, Rainbow.uncolor(output.string.scrub).chomp]
+            ensure
+              $stdin = server_input
+              $stdout = server_output
+            end
+          end
+        end
+
+        # Errors that are not a `StandardError`: they end the command, not the server.
+        # E.g. `LoadError` of an optional gem, `NotImplementedError` of a method of a plugin
+        FATAL_ERRORS = [ScriptError, NoMemoryError, SecurityError, SystemStackError].freeze
+        private_constant :Streams, :FATAL_ERRORS
 
         tool_name 'execute_ascli_command'
 
@@ -163,7 +202,21 @@ module Aspera
           # @param args [Array<String>] Arguments of the command
           # @return [MCP::Tool::Response]
           def execute(args)
-            EXECUTE_LOCK.synchronize { ProcessSettings.preserve { run_command(args) } }
+            EXECUTE_LOCK.synchronize do
+              ProcessSettings.preserve do
+                response, printed = Streams.capture { run_command(args) }
+                printed.empty? ? response : with_printed(response, printed)
+              end
+            end
+          end
+
+          # @param response [MCP::Tool::Response] Response of a command
+          # @param printed  [String]              What the command printed
+          # @return [MCP::Tool::Response] The response with this text, after its own content
+          def with_printed(response, printed)
+            text = Secret::Hider.instance.hide_secrets_in_string(printed, all: true)
+            content = response.content.reject { |block| block[:text].eql?('') }
+            MCP::Tool::Response.new([*content, {type: 'text', text: text}], structured_content: response.structured_content, error: response.error?)
           end
 
           # Executes the command in-process
@@ -180,15 +233,19 @@ module Aspera
             # Secrets never reach the AI client, whatever the output format requested in args.
             # As on the command line, `--out.query` applies to the data of an object or list, after secrets are removed
             result = runner.context.formatter.prepare(result) unless result.nil?
-            case result
-            when Result::Nothing, Result::Empty, NilClass
-              MCP::Tool::Response.new([{type: 'text', text: ''}])
-            when Result::SingleObject, Result::ObjectList, Result::ValueList
-              # Options `--out.select` and `--out.fields`, as on the command line with format `json` (both text and structuredContent)
-              data_response(runner.context.formatter.filter_on_fields(result.data))
-            else
-              text_response(result.data)
-            end
+            response =
+              case result
+              when Result::Nothing, Result::Empty, NilClass
+                MCP::Tool::Response.new([{type: 'text', text: ''}])
+              when Result::SingleObject, Result::ObjectList, Result::ValueList
+                # Options `--out.select` and `--out.fields`, as on the command line with format `json` (both text and structuredContent)
+                data_response(runner.context.formatter.filter_on_fields(result.data))
+              else
+                text_response(result.data)
+              end
+            # As on the command line: an error, though the command was executed
+            unused = runner.unused_errors
+            unused.empty? ? response : unused_response(response, unused)
           rescue Cli::SchemaRequest => e
             schema_path = e.path
             if schema_path.nil?
@@ -199,9 +256,19 @@ module Aspera
               MCP::Tool::Response.new([{type: 'text', text: JSON.generate(rows)}], structured_content: structured)
             end
           rescue SystemExit => e
-            MCP::Tool::Response.new([{type: 'text', text: "exited with status #{e.status}"}], error: !e.status.zero?)
-          rescue => e
+            # Status 0: the result is what the command printed, e.g. option `version`
+            MCP::Tool::Response.new([{type: 'text', text: e.status.zero? ? '' : "exited with status #{e.status}"}], error: !e.status.zero?)
+          rescue StandardError, *FATAL_ERRORS => e
             MCP::Tool::Response.new([{type: 'text', text: Secret::Hider.instance.hide_secrets_in_string("#{e.class}: #{dedupe_lines(e.message)}", all: true)}], error: true)
+          end
+
+          # @param response [MCP::Tool::Response] Response of a command that was executed
+          # @param unused   [Array<String>]       Errors: arguments and options that it did not use
+          # @return [MCP::Tool::Response] Error with the result: the client knows what was done, and that a part of its request was not
+          def unused_response(response, unused)
+            text = "#{BadArgument}: #{unused.join(', ')}. The command was executed without them, its result:"
+            text = Secret::Hider.instance.hide_secrets_in_string(text, all: true)
+            MCP::Tool::Response.new([{type: 'text', text: text}, *response.content], structured_content: response.structured_content, error: true)
           end
 
           # @param data [Object] Data of a result, filtered: a scalar if a single field of an object is selected

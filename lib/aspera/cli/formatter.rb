@@ -117,6 +117,8 @@ module Aspera
         @colors = nil
         # `true` if results are written to a file (`--out.file`)
         @output_to_file = false
+        # Destination of results without file: standard output, or the one of the command in `mcp server` (see `Mcp::Tool::Streams`)
+        @standard_output = $stdout
         @spinner = nil
       end
 
@@ -195,7 +197,7 @@ module Aspera
           $stdout = if @output_to_file
             File.open(value, 'w')
           else
-            STDOUT
+            @standard_output
           end
           apply_colors
         when :image

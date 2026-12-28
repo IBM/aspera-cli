@@ -171,6 +171,10 @@ Highlights:
   * `orchestrator workflows export` with dependencies, and the metadata file of `aoc packages receive`: the folder must be in `writable_paths`.
 * `mcp`:
   * `mcp server`: the agent of each asynchronous transfer (`direct`, `httpgw`) was kept in memory until the end of the server. It is released when the transfer ended, or its job is deleted.
+  * `server`: an error of a command that is not a `StandardError` of Ruby (e.g. an optional gem that is not installed) stopped the server (transport `stdio`), or gave an empty reply (`http`). The client gets the error.
+  * `server`: what a command prints (e.g. `--version`, `config completion`, the number of items of `node browse`) was written in the stream of the protocol (transport `stdio`), or lost for the client (`http`). It is in the result of the command. The output of a program that a command starts (e.g. `async`) goes to the standard error.
+  * `server`: with `--ui.interactive=yes`, a command read the next message of the client as the answer of the user (transport `stdio`). It has no standard input.
+  * `server`: arguments and short options that the command did not use were ignored. The result is an error, with the result of the command, which was executed without them.
   * `server`: `--out.fields` applies to the result of a command (list or single object), as on the command line with format `json` (it was ignored).
   * `server`: the options of a command (e.g. `--log.level`, `--ui.mode`, `--parser`, `--node-api`) changed the settings of the next commands, also of other clients: they are set back when the command ends. The server runs one command at a time.
 * `config`:

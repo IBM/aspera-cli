@@ -237,7 +237,8 @@ module Aspera
             # Secret pages are served by a local web server, started on first use of @secret:
             Cli::Mcp::Tool.web_secret = Cli::Mcp::Secrets.web_secret
             stdio_opts = mcp_options.slice(*STDIO_KEYS)
-            MCP::Server::Transports::StdioTransport.new(server, **stdio_opts).open
+            require_relative '../mcp/stdio_transport'
+            Cli::Mcp::StdioTransport.new(server, **stdio_opts).open
           when :http
             start_http_transport(server, mcp_options)
           else Aspera.error_unexpected_value(transport) { 'MCP transport' }
