@@ -7,7 +7,6 @@ require_relative 'assert'
 require_relative 'log'
 require_relative 'environment'
 require_relative 'rest/parameters'
-require 'net/ssh'
 require 'delegate'
 
 module Aspera
@@ -43,11 +42,26 @@ module Aspera
     EXCLUDE_ECDSHA2 = /^ecd(sa|h)-sha2/
 
     class << self
+      # Load `Net::SSH`, and deactivate the keys and algorithms not to be used.
+      # Only when a command is executed: the library is slow to load, and most commands of `ascli` do not use it.
+      # @return [nil]
+      def load_library
+        return if @library_loaded
+        require 'net/ssh'
+        # Deactivate ed25519 private keys from SSH identities if requested (ed25519 is natively supported by net-ssh 8 using OpenSSL)
+        disable_ed25519_keys if ENV.fetch('ASCLI_ENABLE_ED25519', 'true').eql?('false')
+        # Deactivate ecdsa algorithms with JRuby, as it usually causes problems
+        disable_ecd_sha2_algorithms if defined?(JRUBY_VERSION) && ENV.fetch('ASCLI_ENABLE_ECDSHA2', 'false').eql?('false')
+        @library_loaded = true
+        nil
+      end
+
       # Removes ed25519 keys from the default identity list used by Net::SSH.
       # Called when explicitly disabled via `ASCLI_ENABLE_ED25519=false`.
       # @return [void]
       def disable_ed25519_keys
         Log.log.debug('Disabling SSH ed25519 user keys')
+        require 'net/ssh'
         old_verbose = $VERBOSE
         $VERBOSE = nil
         Net::SSH::Authentication::Session.class_eval do
@@ -65,6 +79,7 @@ module Aspera
       # @return [Hash{Symbol => Array<String>}] `:host_key` and `:kex` filtered lists
       def no_ecd_sha2_options
         Log.log.debug('Building SSH options without ecdsa/ecdh-sha2')
+        require 'net/ssh'
         {
           host_key: Net::SSH::Transport::Algorithms::ALGORITHMS[:host_key].reject { |a| a.match?(EXCLUDE_ECDSHA2) },
           kex:      Net::SSH::Transport::Algorithms::ALGORITHMS[:kex].reject {      |a| a.match?(EXCLUDE_ECDSHA2) }
@@ -76,6 +91,7 @@ module Aspera
       # @return [void]
       def disable_ecd_sha2_algorithms
         Log.log.debug('Disabling SSH ecdsa (global)')
+        require 'net/ssh'
         Net::SSH::Transport::Algorithms::ALGORITHMS.each_value { |a| a.reject! { |a| a.match?(EXCLUDE_ECDSHA2) } }
         Net::SSH::KnownHosts::SUPPORTED_TYPE.reject! { |t| t.match?(EXCLUDE_ECDSHA2) }
       end
@@ -126,6 +142,7 @@ module Aspera
     def capture(cmd, input: nil)
       Aspera.assert_type(cmd, String)
       Log.log.debug { "cmd=#{cmd}" }
+      self.class.load_library
       # @type response [Array<String>]
       response = []
       # @type error [Array<String>]
@@ -174,8 +191,3 @@ module Aspera
     end
   end
 end
-
-# Deactivate ed25519 private keys from SSH identities if requested (ed25519 is natively supported by net-ssh 8 using OpenSSL)
-Aspera::Ssh.disable_ed25519_keys if ENV.fetch('ASCLI_ENABLE_ED25519', 'true').eql?('false')
-# Deactivate ecdsa algorithms with JRuby, as it usually causes problems
-Aspera::Ssh.disable_ecd_sha2_algorithms if defined?(JRUBY_VERSION) && ENV.fetch('ASCLI_ENABLE_ECDSHA2', 'false').eql?('false')

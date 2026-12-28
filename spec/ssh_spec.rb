@@ -8,6 +8,7 @@
 # with a fake session of `Net::SSH`.
 
 require_relative '../lib/aspera/ssh'
+require 'net/ssh'
 require 'securerandom'
 
 RSpec.describe(Aspera::Ssh) do
