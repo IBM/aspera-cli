@@ -19,6 +19,40 @@ RSpec.describe(Aspera::Cli::Option::Value) do
       expect(option.value).to(eq({'a' => 1, 'b' => 3}))
     end
 
+    # Values by source, in any order of arrival: the value is the same
+    [
+      {plugin_preset: {'a' => 1, 'b' => 1, 'c' => 1, 'n' => {'x' => 1, 'y' => 1}}, preset: {'b' => 2, 'c' => 2, 'n' => {'x' => 2}}, env: {'c' => nil}, cmdline: {'d' => 4}},
+      {default: {'a' => 0, 'l' => [0]}, preset: {'a' => [1, 2]}, code: {'l' => []}}
+    ].each do |values|
+      values.to_a.permutation.each do |order|
+        it "merges each key by priority: #{order.map(&:first).join(', ')}" do
+          option = hash_option
+          order.each { |source, value| option.assign_value(value, source: source) }
+          expect(option.value).to(eq(values.values.reduce { |a, b| a.merge(b) { |_, x, y| x.is_a?(Hash) ? x.merge(y) : y } }))
+        end
+      end
+    end
+
+    it 'sets a key by its path in the value of the lower sources, also when they come later' do
+      [%i[cmdline preset], %i[preset cmdline]].each do |order|
+        option = hash_option
+        order.each do |source|
+          case source
+          when :cmdline then option.assign_value('z', source: source, path: %w[n l 1])
+          when :preset then option.assign_value({'a' => 1, 'n' => {'l' => %w[x y], 'b' => 2}}, source: source)
+          end
+        end
+        expect(option.value).to(eq({'a' => 1, 'n' => {'l' => %w[x z], 'b' => 2}}))
+      end
+    end
+
+    it 'adds the values of a list' do
+      option = described_class.new(option: :opt, allowed: Aspera::Cli::Option::Type::STRING_ARRAY)
+      {plugin_preset: 'a', cmdline: 'b', preset: 'c'}.each { |source, value| option.assign_value(value, source: source) }
+      # A list that comes later from a lower source is before the others
+      expect(option.value).to(eq(%w[c a b]))
+    end
+
     it 'ignores a value of a lower source when the value is final, also a container' do
       option = hash_option(:vault)
       option.assign_value({'a' => 1}, source: :code, final: true)

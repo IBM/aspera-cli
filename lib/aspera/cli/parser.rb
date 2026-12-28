@@ -426,14 +426,16 @@ module Aspera
       # @param source [Symbol] `Option::Source` of value
       # @param final [Boolean] Value is final: values from a lower source (preset, environment) are ignored
       # @param configured [Boolean] Value of a preset read from the configuration, see #add_option_preset
-      def set_option(option_symbol, value, source: :code, warn_deprecation: true, final: false, configured: false)
+      # @param path       [Array<String>, nil] Dot path of the key to set, see `Option::Value#assign_value`
+      # @param converted  [Boolean] Value given by another option, see #key_setter
+      def set_option(option_symbol, value, source: :code, warn_deprecation: true, final: false, configured: false, path: nil, converted: false)
         Aspera.assert_type(option_symbol, Symbol)
-        option_def(option_symbol).assign_value(value, source: source, warn_deprecation: warn_deprecation, final: final, configured: configured)
+        option_def(option_symbol).assign_value(value, source: source, warn_deprecation: warn_deprecation, final: final, configured: configured, path: path, converted: converted)
       end
 
       # `on_set` callback of an option with the same state as a key of a `Hash` option (a deprecated option, or a shorthand).
       # The value is given to this key, with its source: the `Hash` option holds the state, and the source with the highest priority wins, whatever the option it uses
-      # (e.g. `--ui.interactive=no` with `interactive` in a preset, or the opposite).
+      # (e.g. `--ui.interactive=no` with `interactive` in a preset, or the opposite), and whatever the order in which the sources are read (see `Option::Value#merge_by_priority`).
       # The default value of the option is not given: the state has its own.
       # @param option_symbol [Symbol]      Option
       # @param key           [String]      Path of the key, e.g. `ui.interactive`, or name of the option that replaces the whole option, e.g. `http`
@@ -444,27 +446,31 @@ module Aspera
       def key_setter(option_symbol, key, convert: nil, on_set: nil, same_source: false)
         name, *path = key.split('.')
         name = name.to_sym
-        # Values given by this callback
-        converted = Set.new.compare_by_identity
+        Aspera.assert(convert.nil? || !path.empty?) { "#{option_symbol}: a value cannot be converted for a whole option" }
         lambda do |value|
           # A container has an empty value while it is declared
           next unless option_declared?(option_symbol)
           option = option_def(option_symbol)
           next if [nil, :default].include?(option.source)
           next on_set&.call(value) unless option_declared?(name)
-          value = convert.call(value) unless convert.nil?
-          value = path.reverse.reduce(Parser.symbols_to_strings(value)) { |v, k| {k => v} }
-          target = option_def(name)
-          priority = Option::Source.priority(option.source)
-          priority += 1 if same_source
-          target.givens.each do |given|
-            value = Parser.except_keys(value, given.value) if !converted.include?(given) && Option::Source.priority(given.source) >= priority
+          given = option.last_given
+          if path.empty?
+            # Same keys: only the ones given now, with their own source: the other option merges them
+            source = given.source
+            configured = given.configured
+            value = given.value
+          else
+            source = option.source
+            # Values added from several sources (list): values of the operator only if all of them are
+            configured = value.is_a?(Array) ? option.givens.all? { |g| g.configured || g.source.eql?(:default) } : given.configured
+            value = convert.call(value) unless convert.nil?
+            value = path.reverse.reduce(Parser.symbols_to_strings(value)) { |v, k| {k => v} }
           end
-          next if value.empty?
-          # Merged from several sources: a value of the operator only if the main one is
-          last = option.last_given
-          set_option(name, value, source: option.source, warn_deprecation: false, configured: last.configured && last.source.eql?(option.source))
-          converted.add(target.last_given)
+          kept = same_source ? value : keys_not_given(name, value, source)
+          next if kept.empty?
+          # Dot path (e.g. `--http-options.ssl_options.0=x`): the same key is set
+          key_path = given.path if path.empty? && kept.eql?(value)
+          set_option(name, key_path.nil? ? kept : given.leaf, source: source, warn_deprecation: false, configured: configured, path: key_path, converted: true)
         end
       end
 
@@ -848,14 +854,8 @@ module Aspera
             if tok.dot_path.nil?
               option.assign_value(value, source: :cmdline)
             else
-              # Fill a copy of the current value: the current value is not modified in place (`on_set` callback already received it),
-              # and the result is complete (e.g. `--opt.0=a --opt.1=b`): not merged again.
-              # Only the key of the dot path is checked against the security level: the other keys are the current value, checked when set, or from a source not restricted (e.g. the environment).
-              # The value is converted once: an extended value (e.g. `@secret:`) is not evaluated twice
-              converted = Parser.smart_convert(value, types: option_value_types(option, [tok.name, *tok.dot_path]))
-              current = copy_containers(option.value(log: false))
-              value = DotContainer.dotted_to_container(tok.dot_path, converted, current)
-              option.assign_value(value, source: :cmdline, merge: false, given: DotContainer.dotted_to_container(tok.dot_path, converted))
+              # The value is evaluated here, with the types of the key
+              option.assign_value(Parser.smart_convert(value, types: option_value_types(option, [tok.name, *tok.dot_path])), source: :cmdline, path: tok.dot_path)
             end
           end
         end
@@ -865,17 +865,6 @@ module Aspera
       # @param path   [Array<String>]      Name of the option, and keys of the value in the option, if any
       # @return [Array<String>, nil] Types of the value: from the schema of the option, else from its name, see `Parser.smart_convert`
       def option_value_types(option, path) = option&.key_types(path.drop(1)) || Parser.types_by_name(path.last)
-
-      # Copy nested `Hash` and `Array` containers, keep other values as-is (e.g. a `Proc` cannot be marshalled)
-      # @param value [Object] value to copy
-      # @return [Object] copy
-      def copy_containers(value)
-        case value
-        when Hash then value.transform_values { |v| copy_containers(v) }
-        when Array then value.map { |v| copy_containers(v) }
-        else value
-        end
-      end
 
       # Flags to execute for a flag token: `--help`, `-h`, or combined `-hN`
       # @param tok    [Option]      flag token
@@ -911,6 +900,15 @@ module Aspera
       def symbol_to_option(symbol, opt_val = nil)
         result = self.class.option_name_to_line(symbol)
         opt_val.nil? ? result : "#{result}#{CommandLine::Option::VALUE_SEP}#{opt_val}"
+      end
+
+      # @param option_symbol [Symbol] `Hash` option
+      # @param value         [Hash]   Value given to it by a deprecated option
+      # @param source        [Symbol] `Option::Source` of this value
+      # @return [Hash] Copy of value without the keys given to the option itself by a source of the same priority
+      def keys_not_given(option_symbol, value, source)
+        priority = Option::Source.priority(source)
+        option_def(option_symbol).givens.reject(&:converted).select { |given| Option::Source.priority(given.source).eql?(priority) }.reduce(value) { |v, given| Parser.except_keys(v, given.value) }
       end
 
       # Keep value from preset or env until option is declared

@@ -18,6 +18,7 @@ require_relative '../../schema/validator'
 require_relative '../../units/duration'
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../dot_container'
 require_relative '../../hash_ext'
 using Aspera::HashExt
 
@@ -59,14 +60,20 @@ module Aspera
         attr_accessor :block
         # [Object, nil] Default value of the declaration (set by `Parser#declare`)
         attr_accessor :default
-        # [Array<Given>] Values given to the option by the sources, in order, to know which source gives a key of a `Hash` (see `Parser#key_setter`)
+        # [Array<Given>] Values given to the option by the sources, in order of arrival: the value of a `Hash` is these values merged by priority,
+        # whatever this order (e.g. the preset of `-P` comes after the command line), see `#merge_by_priority`
         attr_reader :givens
         # [String, nil] File where the option is declared, `nil`: by the engine (set by `Parser#declare`)
         attr_accessor :origin
 
-        # Value given to an option by a source, before it is merged with the current value
-        # `value`: the keys given by the source only, `source`: `Option::Source`, `configured`: see `#assign_value`
-        Given = Struct.new(:value, :source, :configured, keyword_init: true)
+        # Value given to an option by a source, before it is merged with the other ones
+        # @!attribute value      [Object]             The keys given by the source only: for a dot path, `Hash` with this key
+        # @!attribute source     [Symbol]             `Option::Source`
+        # @!attribute configured [Boolean]            See `#assign_value`
+        # @!attribute path       [Array<String>, nil] Dot path of the key given (e.g. `--tls.ignore.0=x`), `nil`: whole value
+        # @!attribute leaf       [Object]             With `path`: value of this key
+        # @!attribute converted  [Boolean]            See `#assign_value`
+        Given = Struct.new(:value, :source, :configured, :path, :leaf, :converted, keyword_init: true)
 
         # @param option [Symbol] Name of option
         # @param description [String, nil] Description for help; if nil, derived from schema
@@ -189,19 +196,19 @@ module Aspera
 
         # Assign value to option.
         # Value can be a `String`, then evaluated with `ExtendedValue`, or directly a value.
-        # `Hash` and `Array` values are merged with current value.
+        # `Hash` values are merged by priority of their source, `Array` values are added.
         # @param value [String, Object] Value to assign to option
         # @param source [Symbol] `Option::Source` of value
         # @param warn_deprecation [Boolean] Emit deprecation warning (false for internal transfers)
-        # @param merge [Boolean] Merge `Hash` and `Array` with current value (false: value is already complete)
         # @param final [Boolean] The value is final: values from a lower source (preset, environment) are ignored, not merged nor checked
         # @param configured [Boolean] Value of a preset read from the configuration (by its name): set by the operator, not restricted by the security level
         #   (a client cannot change the configuration at levels `medium` and `high`), see `Parser#add_option_preset`
-        # @param given [Hash, Array, nil] Part of `value` that the source gives, checked against the security level instead of the whole `value`:
-        #   for a dot path (e.g. `--ui.interactive=no`), `value` is the current value with that key, the other keys are from their own source (e.g. the environment)
+        # @param path [Array<String>, nil] Dot path of the key to set in the current value (e.g. `--ui.interactive=no`): `value` is the one of this key, already evaluated.
+        #   Only this key is checked against the security level: the other keys are from their own source (e.g. the environment)
+        # @param converted [Boolean] Value given by another option, that this one replaces, see `Parser#key_setter`
         # @return [nil]
         # @raise [SchemaRequest] if value is `help` and schema is known
-        def assign_value(value, source:, warn_deprecation: true, merge: true, final: false, configured: false, given: nil)
+        def assign_value(value, source:, warn_deprecation: true, final: false, configured: false, path: nil, converted: false)
           # Value from a source with lower priority than current value: only fills containers
           lower = !@source.nil? && Option::Source.priority(source) < Option::Source.priority(@source)
           # Final value (set by the program for the whole run): a lower source is ignored, even for a container
@@ -217,38 +224,40 @@ module Aspera
           # Values set by the program, the environment or the configuration are not restricted: those from command line, a preset given by the client, interactive input are
           restricted = restricted_source?(source) && !configured
           Security.instance.check_level(@security, "option #{@option}") if restricted
-          if schema_request?(value)
+          if path.nil? && schema_request?(value)
             return if lower
             raise SchemaRequest.new(:option, @option, @schema) unless @schema.nil?
             # Schema depends on command: kept as-is, raised by Parser#get_option(schema:)
             store(value, source)
             return
           end
-          new_value = coerce(ExtendedValue.instance.evaluate(value, context: "option: #{@option}", allowed: @types))
-          check_sub_options_security(given.nil? ? new_value : given) if restricted
-          declare_provenance(given.nil? ? new_value : given, source, configured)
-          new_value = {@shorthand => shorthand_value(new_value)} if @shorthand && new_value.is_a?(String)
-          declare_secrets(new_value)
-          Log.log.trace1 { "#{source}: #{@option} <- (#{new_value.class})#{Secret::Hider.instance.hidden_copy(new_value)}" }
-          Aspera.assert_type(new_value, *@types, type: BadArgument) { "Option #{@option}" } if @types
-          new_value = @convert.call(new_value) if @convert && new_value.is_a?(Hash)
-          @givens.push(Given.new(value: given.nil? ? new_value : given, source: source, configured: configured))
-          if merge && (new_value.is_a?(Hash) || new_value.is_a?(Array))
-            current_value = @value
-            # An `Array` default value is replaced, not appended to
-            mergeable = current_value.is_a?(new_value.is_a?(Hash) ? Hash : Array) && !current_value.empty? &&
-              !(new_value.is_a?(Array) && [source, @source].include?(:default))
-            if lower
-              # Current value has priority: merge new value under it, unless explicitly emptied
-              return unless mergeable
-              new_value, current_value = current_value, new_value
-              source = @source
-            end
-            new_value = new_value.is_a?(Hash) ? current_value.deep_merge(new_value) : current_value + new_value if mergeable
+          given = Given.new(source: source, configured: configured, path: path, converted: converted)
+          if path.nil?
+            given.value = coerce(ExtendedValue.instance.evaluate(value, context: "option: #{@option}", allowed: @types))
+          else
+            given.leaf = value
+            given.value = DotContainer.dotted_to_container(path, value)
           end
+          check_sub_options_security(given.value) if restricted
+          declare_provenance(given.value, source, configured)
+          if path.nil?
+            given.value = {@shorthand => shorthand_value(given.value)} if @shorthand && given.value.is_a?(String)
+            declare_secrets(given.value)
+            Log.log.trace1 { "#{source}: #{@option} <- (#{given.value.class})#{Secret::Hider.instance.hidden_copy(given.value)}" }
+            Aspera.assert_type(given.value, *@types, type: BadArgument) { "Option #{@option}" } if @types
+            given.value = @convert.call(given.value) if @convert && given.value.is_a?(Hash)
+          end
+          # Current value has priority: a lower source does not fill a value explicitly emptied, or that is not a container
+          return if lower && !(@value.is_a?(given.value.class) && !@value.empty?)
+          @givens.push(given)
+          new_value =
+            if !lower then apply_given(given, @value)
+            elsif given.value.is_a?(Hash) then merge_by_priority
+            else given.value + @value
+            end
           # A value set by the program is not checked, e.g. `--out.img` sets option `image` with a value checked as part of option `out`
           validate_schema(new_value, partial: true) unless source.eql?(:code)
-          store(new_value, source)
+          store(new_value, lower ? @source : source)
           @final = true if final
           nil
         end
@@ -270,6 +279,49 @@ module Aspera
         end
 
         private
+
+        # Value of a `Hash` option: the values given by the sources, from the lowest priority to the highest.
+        # From the same source: in order of arrival.
+        # @return [Hash]
+        def merge_by_priority
+          @givens.each_with_index.sort_by { |given, index| [Option::Source.priority(given.source), index] }.map(&:first).reduce({}) { |current, given| apply_given(given, current) }
+        end
+
+        # @param given   [Given]  Value given by a source
+        # @param current [Object] Value given by the sources with a lower priority, not modified (`on_set` callback already received it)
+        # @return [Object] Value, with the one given
+        def apply_given(given, current)
+          return apply_path(given, current) unless given.path.nil?
+          return given.value unless [Hash, Array].any? { |type| given.value.is_a?(type) && current.is_a?(type) }
+          return current.deep_merge(given.value) if current.is_a?(Hash)
+          # An `Array` default value is replaced, not appended to
+          [given.source, @source].include?(:default) ? given.value : current + given.value
+        end
+
+        # Set one key in a copy of the current value.
+        # @param given   [Given]  Value given by a source, with a path
+        # @param current [Object] Value given by the sources with a lower priority
+        # @return [Object] Complete value (e.g. `--opt.0=a --opt.1=b`)
+        def apply_path(given, current)
+          # Keys of `Hash` only: also replaces a value of the path that is not a container
+          by_keys = current.is_a?(Hash) && !given.leaf.is_a?(Hash) && given.path.none? { |key| Integer(key, exception: false) }
+          result = coerce(by_keys ? current.deep_merge(given.value) : DotContainer.dotted_to_container(given.path, given.leaf, copy_containers(current)))
+          declare_secrets(result)
+          Log.log.trace1 { "#{given.source}: #{@option} <- (#{result.class})#{Secret::Hider.instance.hidden_copy(result)}" }
+          Aspera.assert_type(result, *@types, type: BadArgument) { "Option #{@option}" } if @types
+          @convert && result.is_a?(Hash) ? @convert.call(result) : result
+        end
+
+        # Copy nested `Hash` and `Array` containers, keep other values as-is (e.g. a `Proc` cannot be marshalled)
+        # @param value [Object] value to copy
+        # @return [Object] copy
+        def copy_containers(value)
+          case value
+          when Hash then value.transform_values { |v| copy_containers(v) }
+          when Array then value.map { |v| copy_containers(v) }
+          else value
+          end
+        end
 
         # Declare the values of the operator, so that a secret can be sent to its URLs, and only to them, see `Security#check_egress`
         # @param value      [Object]  Value given by the source, evaluated

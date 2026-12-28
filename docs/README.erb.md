@@ -2049,6 +2049,9 @@ The value for **any** options can come from the following locations (in this ord
 The same applies when an option is replaced by a key of another option (a deprecated option, e.g. `insecure`, replaced by `tls.insecure`): for example, `--tls.insecure=no` overrides `insecure` of a preset, and `--insecure=no` overrides `tls.insecure` of a preset.
 If both are given in the same location, the new option is used.
 
+In the configuration file, a preset loaded with option `preset` (`-P`) has priority over the default presets.
+For an option of type `Hash`, this order applies to each key.
+
 A list in a key of an option of type `Hash` (e.g. `tls.ignore`, `tls.trusted_certs`, `plugin.folder`) replaces the list of a location with a lower priority: give all the values.
 The values of a deprecated option that is a list (e.g. `ignore_certificate`) are added to the ones of the same option in other locations.
 

@@ -128,7 +128,7 @@ module Aspera
         Aspera.assert_type(new_options, Hash)
         new_options.each do |k, v|
           begin
-            v = self.class.duration_seconds(v) if DURATION_KEYS.include?(k.to_sym)
+            v = self.class.duration_seconds(v) if DURATION_KEYS.include?(k.to_sym) && !v.nil?
           rescue ParameterError => e
             raise BadArgument, "Option http: #{k}: #{e.message}"
           end
@@ -141,7 +141,7 @@ module Aspera
               raise BadArgument, e.message
             end
           elsif k.to_s.eql?('proxy')
-            self.proxy = v.nil? ? PROXY_KEYS.to_h { |key| [key, nil] } : v
+            self.proxy = v || {}
           elsif OAuth::Factory.instance.parameters.key?(k.to_sym)
             OAuth::Factory.instance.parameters[k.to_sym] = v
           elsif v.nil?
@@ -182,19 +182,21 @@ module Aspera
         (by_http_proxy ? @http_proxy : @proxy_credentials).merge(@proxy)
       end
 
-      # Proxy of the HTTP/S sessions: key `proxy` of option `http`, merged with the current one.
-      # @param value [Hash] Keys of `PROXY_KEYS`: `url` (empty: direct connection, whatever the environment) or `pac`, and credentials `username` and `password`; a `nil` value removes a key
+      # Proxy of the HTTP/S sessions: key `proxy` of option `http`.
+      # The deprecated options `http_proxy` and `fpac` may both be set, in any order: the PAC script is used, else the proxy of `http_proxy`.
+      # @param value [Hash] Keys of `PROXY_KEYS`: `url` (empty: direct connection, whatever the environment) or `pac`, and credentials `username` and `password`; a `nil` value: key not set
       # @return [nil]
       # @raise [BadArgument] if a key is unknown, if both `url` and `pac` are set, or if `url` is not valid
       def proxy=(value)
         Aspera.assert_type(value, Hash, type: BadArgument) { 'Option http.proxy' }
-        value.each do |k, v|
-          Aspera.assert_values(k.to_s, PROXY_KEYS, type: BadArgument) { 'Option http.proxy: key' }
-          v.nil? ? @proxy.delete(k.to_s) : @proxy[k.to_s] = v
-        end
-        # Also when the script comes after, e.g. from a preset
-        if @proxy.key?('pac') && @proxy.key?('url') && @proxy['url'].eql?(@http_proxy['url'])
-          warn_http_proxy_ignored
+        value = value.transform_keys(&:to_s)
+        value.each_key { |k| Aspera.assert_values(k, PROXY_KEYS, type: BadArgument) { 'Option http.proxy: key' } }
+        @proxy = value.compact
+        if !@proxy.key?('pac')
+          # `fpac` without value: it removed the URL of `http_proxy`, see `#proxy_of_pac`
+          @proxy['url'] ||= @http_proxy['url'] if value.key?('pac') && @http_proxy.key?('url')
+        elsif @proxy.key?('url') && @proxy['url'].eql?(@http_proxy['url'])
+          warn_http_proxy_ignored unless @proxy['url'].empty?
           @proxy.delete('url')
         end
         Aspera.assert(@proxy['url'].nil? || @proxy['pac'].nil?, type: BadArgument) { 'Option http.proxy: url and pac are exclusive' }
@@ -208,23 +210,23 @@ module Aspera
       # @param value [String, nil] URL, e.g. `http://<USER>:<PASSWORD>@proxy.example.com:3128`, empty or `nil`: no proxy
       # @return [Hash] Value of `http.proxy`
       def proxy_of_url(value)
-        return {'url' => '', 'username' => nil, 'password' => nil} if value.to_s.empty?
-        uri = parse_proxy_url(value)
-        # Credentials are percent-encoded in a URL
-        username, password = [uri.user, uri.password].map { |item| item.nil? ? nil : URI.decode_uri_component(item) }
-        Secret::Hider.instance.add_secret_values(password)
-        @http_proxy = {'url' => "#{uri.scheme}://#{uri.host}:#{uri.port}", 'username' => username, 'password' => password}.compact
-        return {'url' => @http_proxy['url'], 'username' => nil, 'password' => nil} if @proxy_pac.nil?
-        warn_http_proxy_ignored
-        {}
+        @http_proxy =
+          if value.to_s.empty? then {'url' => ''}
+          else
+            uri = parse_proxy_url(value)
+            # Credentials are percent-encoded in a URL
+            username, password = [uri.user, uri.password].map { |item| item.nil? ? nil : URI.decode_uri_component(item) }
+            Secret::Hider.instance.add_secret_values(password)
+            {'url' => "#{uri.scheme}://#{uri.host}:#{uri.port}", 'username' => username, 'password' => password}.compact
+          end
+        {'url' => @http_proxy['url'], 'username' => nil, 'password' => nil}
       end
 
-      # Deprecated option `fpac`: PAC script, used instead of the URL of `http_proxy` and its credentials
+      # Deprecated option `fpac`: PAC script, used instead of the URL of a source with a lower priority
       # @param value [String, nil] PAC script, `nil`: no script, the proxy of `http_proxy` is used, if any
       # @return [Hash] Value of `http.proxy`
       def proxy_of_pac(value)
-        return {'pac' => value, 'url' => nil} unless value.nil?
-        @proxy.key?('url') || @http_proxy.empty? ? {'pac' => nil} : {'pac' => nil, 'url' => @http_proxy['url']}
+        value.nil? ? {'pac' => nil} : {'pac' => value, 'url' => nil}
       end
 
       # Deprecated option `proxy_credentials`
