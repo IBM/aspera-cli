@@ -5,7 +5,6 @@
 
 require_relative 'environment'
 require_relative 'log'
-require 'xmlsimple'
 
 module Aspera
   # Location of Aspera products with `ascp`: one class per product (`Products::Connect`, `Products::Hsts`...), each with `APP_NAME` and `.locations`
@@ -38,6 +37,8 @@ module Aspera
           # read info from product info file if present
           product_info_file = "#{item[:app_root]}/#{INFO_META_FILE}"
           if File.exist?(product_info_file)
+            # Loaded on use: slow, and most commands do not look for products
+            require 'xmlsimple'
             res_s = XmlSimple.xml_in(File.read(product_info_file), {'ForceArray' => false})
             item[:name] = res_s['name']
             item[:version] = res_s['version']
