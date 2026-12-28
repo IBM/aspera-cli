@@ -49,4 +49,19 @@ RSpec.describe(Aspera::Plugins::Direct::Agent) do
     expect(token_after_error('Invalid bearer token', {})).to(eq('<OLD_TOKEN>'))
     expect(token_after_error('Invalid bearer token', session)).to(eq('<NEW_TOKEN>'))
   end
+
+  it 'gives the error of a session to its transfer only, also when its thread raises it' do
+    results = [RuntimeError.new('not a transfer error'), nil].map do |error|
+      allow(agent).to(receive(:start_and_monitor_process)) { raise error unless error.nil? }
+      session = {exec_spec: exec_spec}
+      session[:thread] = Thread.new do
+        Thread.current.report_on_exception = false
+        agent.send(:transfer_thread_entry, session)
+      end
+      agent.instance_variable_get(:@sessions).push(session)
+      agent.wait_for_completion
+    end
+    expect(results.first.exception.message).to(eq('not a transfer error'))
+    expect(results.last).to(be_a(Aspera::Transfer::Result::Success))
+  end
 end

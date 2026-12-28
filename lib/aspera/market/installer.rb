@@ -383,6 +383,7 @@ module Aspera
         Receipt.write(temp, receipt(step, source, temp))
         target = File.join(@folder, step.name)
         if step.action.eql?(:replace)
+          changes = Installer.differences((Receipt.read(target) || {}).fetch('files', {}), Receipt.checksums(target))
           old = File.join(@folder, ".#{step.name}.old-#{SecureRandom.hex(4)}")
           File.rename(target, old)
           begin
@@ -392,7 +393,12 @@ module Aspera
             File.rename(old, target)
             raise
           end
-          FileUtils.rm_rf(old)
+          if changes.empty?
+            FileUtils.rm_rf(old)
+          else
+            # Changes of the user are not lost. Hidden folder: not loaded
+            Log.log.warn { "Plugin #{step.name}: files changed since its installation (#{changes.join(', ')}): the former version is kept in #{old}" }
+          end
         else
           File.rename(temp, target)
         end

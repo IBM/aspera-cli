@@ -4,6 +4,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../lib/aspera/cli/runner'
+require 'open3'
+require 'rbconfig'
 
 module Aspera
   module Cli
@@ -510,6 +512,25 @@ module Aspera
             server = TCPServer.new('127.0.0.1', 0)
             stdout, messages, status = run_command('config', 'echo', 'hello', "--lock.port=#{server.addr[1]}")
             expect([stdout, messages, status]).to(eq(['', [], 0]))
+          ensure
+            server&.close
+          end
+
+          # In another process: the file is deleted at the end of the process
+          it 'leaves the PID file of the instance that holds the lock, and deletes only its own' do
+            pid_file = File.join(home, 'pid')
+            server = TCPServer.new('127.0.0.1', 0)
+            root = File.expand_path('..', __dir__)
+            command = [RbConfig.ruby, "-I#{root}/lib", File.join(root, 'bin', Info::CMD_NAME), 'config', 'echo', '--version-check-days=0', "--pid-file=#{pid_file}"]
+            File.write(pid_file, '1')
+            _, error, status = Open3.capture3({'ASCLI_HOME' => home}, *command, 'hello', "--lock.port=#{server.addr[1]}")
+            expect([status.exitstatus, File.read(pid_file)]).to(eq([0, '1']), error)
+            # During the command, its own PID; then the file is written by another process, or deleted
+            {%q(@ruby:File.read(ENV['PID_FILE']).to_i.eql?(Process.pid).to_s) => false, %q(@ruby:File.write(ENV['PID_FILE'], '1').to_s) => true, %q(@ruby:File.delete(ENV['PID_FILE']).to_s) => false}.each do |value, left|
+              output, error, status = Open3.capture3({'ASCLI_HOME' => home, 'PID_FILE' => pid_file}, *command, value)
+              expect([status.exitstatus, File.exist?(pid_file)]).to(eq([0, left]), error)
+              expect(output).to(eq("true\n")) if value.include?('eql?')
+            end
           ensure
             server&.close
           end

@@ -87,6 +87,7 @@ Highlights:
 
 ### Issues Fixed
 
+* Agents `connect` and `desktop`: a transfer in status `willretry` (the application starts a failed session again) or `paused` goes on: the command ended with `unknown status`, while the application continued the transfer.
 * `ascli`:
   * JRuby: local HTTPS servers (e.g. browser login with an `https` redirect URI, `mcp server`): a connection was sometimes closed without response after 30 seconds (TLS 1.3).
   * Windows: a local file given as an absolute path with a drive letter (e.g. `D:/folder/file.yml`) was refused with `scheme for [...]: unexpected value: "d"`: option `plugin_specs` of `orchestrator`, a local image shown with `--format=image`, and `@uri:`.
@@ -119,6 +120,7 @@ Highlights:
   * `config preset delete config`: section `config` is kept in the configuration file, with the version. Without it, the next command renamed the file and failed, and the presets were lost for the following ones.
   * The default preset of a plugin, or the global one, does not exist: the commands proposed by the error message work (option `-N`), they failed with the same error.
   * Option `lock_port` (now `lock.port`): when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (it also reported `unprocessed values`, with exit code 2).
+  * Option `pid_file`, with option `lock`: an instance that does not execute the command, because another one holds the lock, replaced the PID file of the running one, then deleted it: the running one ended with `No such file or directory` and exit code 1, although its command succeeded.
   * Email (`config email_test`, `notify_to`): a login refused by the SMTP server is reported as `Authentication` (exit code 3), with all the lines of the reply of the server. It was reported as a bug of `ascli`.
   * Option `notify_to` (now `notify.to`): the email sent after a transfer shows the transfer spec without its secrets (e.g. `remote_password`, `token`): they were in clear in the message.
   * Shell completion: an option that takes a value is completed with `=` and no space (e.g. `--format=`): it was followed by a space.

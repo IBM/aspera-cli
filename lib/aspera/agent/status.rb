@@ -25,12 +25,13 @@ module Aspera
           status, error = transfer.values_at('status', 'error_desc')
           state, message =
             case status
-            when 'initiating', 'queued' then [:waiting, status]
-            when 'running'              then [:running, nil]
-            when 'completed'            then [:completed, nil]
-            when 'failed'               then [:failed, error]
-            when 'cancelled'            then [:cancelled, 'Transfer cancelled by user']
-            else                             [:unknown, "unknown status: #{status}: #{error}"]
+            # `willretry`: a session failed, the application starts it again. `paused`: by the user, who can resume it
+            when 'initiating', 'queued', 'willretry', 'paused' then [:waiting, status]
+            when 'running'   then [:running, nil]
+            when 'completed' then [:completed, nil]
+            when 'failed'    then [:failed, error]
+            when 'cancelled' then [:cancelled, 'Transfer cancelled by user']
+            else                  [:unknown, "unknown status: #{status}: #{error}"]
             end
           new(state, transferred: transfer['bytes_written'], expected: transfer['bytes_expected'], message: message)
         end

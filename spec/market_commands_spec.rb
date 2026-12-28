@@ -64,6 +64,15 @@ module Aspera
         expect(result.data.map { |row| row[:status] }).to(eq(['ok', 'ok', 'archive /nowhere/market.tgz: not found']))
       end
 
+      it 'lists the other markets when there is no network for one' do
+        allow(Log.log).to(receive(:warn))
+        allow(Market::Github).to(receive(:new).and_return(instance_double(Market::Github, cleanup: nil).tap { |source| allow(source).to(receive(:index).and_raise(SocketError, 'no network')) }))
+        options = [*markets, '--plugin.market.remote.url=https://github.com/example/plugins']
+        expect(ascli('config', 'plugins', 'market', 'list', *options).data.map { |row| row[:status] }).to(eq(['ok', 'ok', 'no network']))
+        expect(ascli('config', 'plugins', 'market', 'browse', *options).data.length).to(eq(4))
+        expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(eq('Market remote is not read: no network')) }
+      end
+
       it 'lists no market by default' do
         expect(ascli('config', 'plugins', 'market', 'list').data).to(be_empty)
       end

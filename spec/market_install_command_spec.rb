@@ -278,6 +278,48 @@ module Aspera
         expect([status, error]).to(match([1, /plugin spec_bundle_chat 2.0.0 is withdrawn from market public: broken/]))
       end
 
+      it 'goes on with the other plugins when a market cannot be read' do
+        other = File.join(root, 'market2')
+        FileUtils.mkdir_p(other)
+        File.write(File.join(other, 'market.yaml'), {'name' => 'second', 'title' => 'Second'}.to_yaml)
+        write_bundle(other, 'spec_bundle_alone', manifest: {'version' => '1.0.0', 'engine' => '~> 1.0'})
+        Market::Folder.new(other).write_index
+        rows('install', 'second/spec_bundle_alone', plugins, "--plugin.market.second.url=#{other}")
+        change_manifest('spec_bundle_chat', 'version' => '1.3.0')
+        Market::Folder.new(market).write_index
+        broken = '--plugin.market.second.url=/nowhere/market.tgz'
+        expect(rows('outdated', broken).map { |row| row.values_at('plugin', 'market', 'installed', 'status') }).to(eq([
+          ['spec_bundle_alone', 'second', '1.0.0', 'market is not read: archive /nowhere/market.tgz: not found'],
+          ['spec_bundle_chat', 'public', '1.2.0', 'newer version'],
+          ['spec_bundle_lib', 'public', '1.0.0', 'up to date']
+        ]))
+        output, error, status = ascli('config', 'plugins', 'update', broken)
+        expect(status).to(eq(0), error)
+        expect(JSON.parse(output).map { |row| row['name'] }).to(include('spec_bundle_chat'))
+        expect(error).to(include('Plugin spec_bundle_alone: market is not read: archive /nowhere/market.tgz: not found'))
+        _, error, status = ascli('config', 'plugins', 'update', 'spec_bundle_alone', broken)
+        expect([status, error]).to(match([1, /archive .*not found/]))
+      end
+
+      it 'keeps the former version when its files were changed since the installation' do
+        kept = -> { Dir.glob('.spec_bundle_chat.old-*', File::FNM_DOTMATCH, base: plugins) }
+        change_manifest('spec_bundle_chat', 'version' => '1.3.0')
+        Market::Folder.new(market).write_index
+        rows('update')
+        expect(kept.call).to(be_empty)
+        File.write(File.join(plugins, 'spec_bundle_chat', 'commands.rb'), '# changed', mode: 'a')
+        File.write(File.join(plugins, 'spec_bundle_chat', 'notes.txt'), 'mine')
+        change_manifest('spec_bundle_chat', 'version' => '1.4.0')
+        Market::Folder.new(market).write_index
+        _, error, status = ascli('config', 'plugins', 'update')
+        expect(status).to(eq(0), error)
+        expect(kept.call.length).to(eq(1))
+        folder = File.join(plugins, kept.call.first)
+        expect(error).to(include("Plugin spec_bundle_chat: files changed since its installation (changed: commands.rb, added: notes.txt): the former version is kept in #{folder}"))
+        expect(File.read(File.join(folder, 'notes.txt'))).to(eq('mine'))
+        expect(rows('verify').map { |row| row['status'] }.uniq).to(eq(['ok']))
+      end
+
       it 'detects the files changed, added or removed since the installation' do
         expect(rows('verify')).to(eq([{'plugin' => 'spec_bundle_chat', 'market' => 'public', 'status' => 'ok'}, {'plugin' => 'spec_bundle_lib', 'market' => 'public', 'status' => 'ok'}]))
         File.write(File.join(plugins, 'spec_bundle_chat', 'commands.rb'), '# changed', mode: 'a')

@@ -122,10 +122,11 @@ module Aspera
         @locked_out = !acquire_locks
         execute_command = !@locked_out
         pid_file = @context.options.get_option(:pid_file)
-        if !pid_file.nil?
+        # Another instance that holds the lock keeps its file
+        if !pid_file.nil? && execute_command
           File.write(pid_file, ::Process.pid)
           Log.log.debug { "Wrote pid #{::Process.pid} to #{pid_file}" }
-          at_exit { File.delete(pid_file) }
+          at_exit { delete_pid_file(pid_file) }
         end
         begin
           result = command_plugin.execute_action if execute_command
@@ -294,6 +295,16 @@ module Aspera
       end
 
       private
+
+      # Delete the file of option `pid_file` at the end of the process that wrote it: not the one of another process
+      # @param path [String] File
+      # @return [nil]
+      def delete_pid_file(path)
+        File.delete(path) if File.read(path).to_i.eql?(::Process.pid)
+        nil
+      rescue Errno::ENOENT
+        nil
+      end
 
       # Take the locks of option `lock`, released by `release_locks`.
       # @return [Boolean] `true` if all the locks set are taken (or none is set), `false` if another process holds one

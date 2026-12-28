@@ -230,12 +230,15 @@ module Aspera
         # @return [Array] list of :success or error message
         def wait_for_transfers_completion
           Log.log.debug('wait_for_transfers_completion')
-          # set to non-nil to exit loop
-          result = []
-          @sessions.each do |session|
+          result = @sessions.map do |session|
             Log.log.debug { "join #{session[:thread]}" }
-            session[:thread].join
-            result.push(session[:error] || :success)
+            begin
+              session[:thread].join
+            rescue StandardError => e
+              # Raised by the thread if it is not an error of the transfer, or at log level `debug`: result of this session only
+              session[:error] ||= e
+            end
+            session[:error] || :success
           end
           Log.log.debug('all transfers joined')
           # since all are finished and we return the result, clear statuses

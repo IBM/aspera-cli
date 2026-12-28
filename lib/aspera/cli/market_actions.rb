@@ -17,6 +17,9 @@ require_relative '../market/lock'
 require_relative '../market/pack'
 require_relative '../market/source'
 require 'fileutils'
+require 'openssl'
+require 'socket'
+require 'timeout'
 
 module Aspera
   module Cli
@@ -25,6 +28,9 @@ module Aspera
     module MarketActions
       # Files of a bundle that document it, by preference
       DOCUMENTATION_FILES = %w[SKILL.md README.md].freeze
+      # Errors of a market that cannot be read (also without network): a command on all markets, or all plugins, goes on with the others
+      UNREADABLE_ERRORS = [Cli::Error, Aspera::Error, SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError].freeze
+      private_constant :UNREADABLE_ERRORS
 
       # Validate the folder of a market, then write the generated part of its index, or check that it is up to date
       def action_plugins_market_index(folder:, mode:, **)
@@ -57,7 +63,7 @@ module Aspera
               reason = Market.engine_reason(index, Info::PLUGIN_API_VERSION)
               row[:status] = "incompatible: #{reason}" unless reason.nil?
             end
-          rescue Cli::Error, ParameterError => e
+          rescue *UNREADABLE_ERRORS => e
             row[:status] = e.message
           end
           row
@@ -153,7 +159,13 @@ module Aspera
         superseded = superseded_plugins(offline: false)
         with_markets(required: false) do |sources, declarations|
           rows = plugin_environment.installed_from_markets.map do |plugin|
-            row = plugin_environment.installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin)
+            row =
+              begin
+                plugin_environment.installer_in(File.dirname(plugin.path), sources, declarations).outdated(plugin)
+              rescue *UNREADABLE_ERRORS => e
+                receipt = Market::Receipt.read(plugin.path) || {}
+                {plugin: plugin.name.to_s, market: receipt['market'], installed: receipt['version'], available: nil, update: false, status: "market is not read: #{e.message}"}
+              end
             superseded.key?(plugin.name) ? row.merge(status: "#{row[:status]}; #{superseded[plugin.name]}") : row
           end
           Result::ObjectList.new(rows, fields: %w[plugin market installed available status])
@@ -170,7 +182,14 @@ module Aspera
         with_markets do |sources, declarations|
           steps = plugins.flat_map do |installed|
             installer = plugin_environment.installer_in(File.dirname(installed.path), sources, declarations)
-            status = installer.outdated(installed)
+            status =
+              begin
+                installer.outdated(installed)
+              rescue *UNREADABLE_ERRORS => e
+                raise unless plugin.nil?
+                Log.log.warn { "Plugin #{installed.name}: market is not read: #{e.message}" }
+                next []
+              end
             Log.log.warn { "Plugin #{installed.name}: #{status[:status]}" } if status[:status].include?('withdrawn') || status[:status].include?('not installable')
             next [] unless status[:update]
             plan = installer.plan("#{status[:market]}/#{installed.name}")
@@ -260,7 +279,7 @@ module Aspera
         indexes = plugin_environment.declared_markets.filter_map do |name, declaration|
           source = plugin_environment.market_source(declaration, offline: offline)
           [name, source.index]
-        rescue Aspera::Error => e
+        rescue *UNREADABLE_ERRORS => e
           Log.log.debug { "Market #{name} not read: #{e.message}" }
           nil
         ensure
@@ -443,7 +462,7 @@ module Aspera
         end
         markets.flat_map do |name, declaration|
           with_source(declaration) { |source| yield(name, source) }
-        rescue Cli::Error, ParameterError => e
+        rescue *UNREADABLE_ERRORS => e
           Log.log.warn { "Market #{name} is not read: #{e.message}" }
           []
         end

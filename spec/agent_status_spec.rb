@@ -13,6 +13,14 @@ RSpec.describe(Aspera::Agent::Status) do
     expect(described_class.new(:failed, message: 'long: reason', error: 'reason').to_async).to(include('status' => 'failed', 'error' => 'reason'))
   end
 
+  it 'gives the status of a transfer of a local application' do
+    states = {
+      'initiating' => :waiting, 'queued' => :waiting, 'willretry' => :waiting, 'paused' => :waiting, 'running' => :running,
+      'completed' => :completed, 'failed' => :failed, 'cancelled' => :cancelled, 'other' => :unknown
+    }
+    expect(states.keys.to_h { |status| [status, described_class.from_client_app({'status' => status, 'error_desc' => 'reason'}).state] }).to(eq(states))
+  end
+
   it 'refuses a state that is not of the common terms' do
     expect { described_class.new(:canceled) }.to(raise_error(Aspera::AssertError))
   end
