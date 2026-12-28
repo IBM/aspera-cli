@@ -152,6 +152,8 @@ module Aspera
           ts = {'remote_host' => 'h', 'source_root' => nil, 'delete_source' => false, 'ssh_args' => nil}
           expect(described_class.restrict_to_peer(ts, direction: 'send')).to(eq(['ssh_args']))
           expect(ts).to(eq({'remote_host' => 'h'}))
+          # HSTS answers so to `files/upload_setup`
+          expect(described_class.restrict_to_peer({'source_root' => ''}, direction: 'send')).to(be_empty)
         end
 
         it 'refuses an unknown direction' do

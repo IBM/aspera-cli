@@ -129,6 +129,16 @@ RSpec.describe(Aspera::Ascp::ManagedProcess, if: !Gem.win_platform?) do
     expect(states).to(eq(%i[started]))
   end
 
+  it 'gives the exit code of a program that ends before its first event' do
+    trap = "Signal.trap('INT', 'IGNORE')"
+    expect { run(fake_process("#{trap}; exit(4)")) }.to(raise_error(Aspera::Transfer::Error, /\Aascp ended before the start of the session: ascp failed \(pid \d+ exit 4\)\z/))
+    expect { run(fake_process("#{trap}; exit(4)", exec: :async)) }.to(raise_error(Aspera::Transfer::Error, /\Aasync ended .* exit 4\)\z/))
+    # Not connected
+    process = fake_process("#{trap}; exit(4)", connect: false)
+    process.instance_variable_set(:@spawn_timeout_sec, 1)
+    expect { run(process) }.to(raise_error(Aspera::Transfer::Error, /\Atimeout waiting mgt port connect .*: ascp failed \(pid \d+ exit 4\)\z/))
+  end
+
   it 'only waits for the end of the program without management port' do
     run(fake_process("mark(ARGV.join(' '))", connect: false, monitor: false, args: %w[-a]))
     expect(File.read(marker)).to(eq('-a'))

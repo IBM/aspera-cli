@@ -85,7 +85,7 @@ module Aspera
           end
           Log.log.debug('management io closed')
           # check that last status was received before process exit
-          Aspera.assert_type(last_event, Hash, type: Transfer::Error) { 'management event' }
+          Aspera.assert(!last_event.nil?, type: Transfer::Error) { "#{exec} ended before the start of the session" }
           case last_event['Type']
           when 'DONE'
             Log.log.trace1 { 'Graceful shutdown, DONE message received' }
@@ -120,6 +120,8 @@ module Aspera
               message = "#{exec} failed (#{status})"
               # raise error only if there was not already an exception (`$ERROR_INFO`)
               raise Transfer::Error, message unless $ERROR_INFO
+              # No event of the program that gives the cause (e.g. license or `aspera.conf` not valid): its exit code is the only information
+              raise Transfer::Error, "#{$ERROR_INFO.message}: #{message}" if last_event.nil? && status&.exited? && $ERROR_INFO.is_a?(Transfer::Error) && !$ERROR_INFO.cause.is_a?(Interrupt)
               # else the main exception gives the cause: pid and exit code only for debug
               Log.log.debug(message)
             end

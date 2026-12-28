@@ -44,6 +44,11 @@ RSpec.describe('Aspera::Plugins::Node::Agent.transfer_status') do
     expect(result['bytes_transferred']).to(eq(1024))
   end
 
+  it 'tells which parameter is missing: the password is not saved with the job' do
+    expect { Aspera::Plugins::Node::Agent.transfer_status('tid-running', params.except('password')) }
+      .to(raise_error(Aspera::ParameterError, 'missing in option transfer: password'))
+  end
+
   it 'returns completed status with ended_at' do
     result = Aspera::Plugins::Node::Agent.transfer_status('tid-completed', params)
     expect(result['status']).to(eq('completed'))

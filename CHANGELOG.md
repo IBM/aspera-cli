@@ -142,6 +142,7 @@ Highlights:
   * `content_protection` is given for agents `connect`, `direct` and `node` only: the others encrypt and decrypt when `content_protection_password` is set.
   * `connect`: `exclude_newer_than` and `exclude_older_than` are no longer converted: Connect ignores them, and a negative value was refused.
   * `lock_target_rate`, `lock_min_rate` and `target_rate_percentage` have a description. `target_rate_percentage` is an integer, `compression` is a method name (was an integer).
+* `config agents jobs status|list`, transfer of agent `node` without its password in option `transfer`: the message tells it (it was an internal error: `undefined method 'start_with?' for nil`).
 * `sync` commands without parameters of `async`: the second one of the same process (e.g. `mcp server`) failed: `Parameter local.path shall not be in sync_info`.
 * Security levels `medium` and `high` (`mcp server`):
   * A secret of the configuration could be sent to a host chosen by the client. These are now sent only to a URL of the configuration:

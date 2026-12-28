@@ -102,7 +102,7 @@ module Aspera
         # - a key that is not a parameter of the schema: an agent could read it, e.g. `extra_opts` of `transferd` (any `ascp` option), or the keys of the transfer spec v2 of `transferd`
         # - with `direction`: a parameter that acts on the local host in that direction (`x-local-effect` in the schema), e.g. `remove_after_transfer` of an upload deletes local files,
         #   `source_root` of an upload chooses the local folder of the sources, `proxy` receives the proxy password of the local environment (`ASPERA_PROXY_PASS`)
-        # A parameter with a local effect left unset by the peer (`null`, `false`: no effect) is removed, not reported: the Node API returns `source_root: null` for an upload.
+        # A parameter with a local effect left unset by the peer (`null`, empty, `false`: no effect) is removed, not reported: the Node API returns an empty `source_root` for an upload.
         # @param transfer_spec [Hash]        Transfer spec, modified in place
         # @param from          [Symbol, nil] Agent whose names the transfer spec uses (e.g. `node` for the Node API emulator), `nil`: names of the schema
         # @param direction     [String, nil] Direction of the command on the local host (`send`, `receive`), `nil`: parameters with a local effect are kept (the Node API emulator: its client sets them as on a real node)
@@ -115,7 +115,7 @@ module Aspera
           removed = transfer_spec.keys.reject { |key| allowed.include?(key.to_s) && !local.include?(key.to_s) }
           removed.filter_map do |key|
             value = transfer_spec.delete(key)
-            key.to_s unless local.include?(key.to_s) && (value.nil? || value.eql?(false))
+            key.to_s unless local.include?(key.to_s) && (value.nil? || value.eql?(false) || value.eql?(''))
           end
         end
 

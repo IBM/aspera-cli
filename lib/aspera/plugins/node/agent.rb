@@ -23,7 +23,10 @@ module Aspera
           # Re-query a previously started transfer via the Node REST API.
           # agent_params must contain 'url', 'username', 'password' (and optionally 'root_id').
           # @return [Hash] normalized status hash
+          # @raise [ParameterError] A parameter is missing: the password of the agent is not saved with the job
           def transfer_status(transfer_id, agent_params)
+            missing = %w[url password].select { |name| agent_params[name].nil? }
+            Aspera.assert(missing.empty?, type: ParameterError) { "missing in option transfer: #{missing.join(', ')}" }
             rest_params = {base_url: agent_params['url']}
             if OAuth::Factory.bearer_auth?(agent_params['password'])
               rest_params[:headers] = Api.bearer_headers(agent_params['password'], access_key: agent_params['username'])
