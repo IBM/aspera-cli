@@ -635,6 +635,8 @@ RSpec.describe(Aspera::Rest) do
             @sockets.push(socket)
             header = +''
             header << socket.gets.to_s until header.end_with?("\r\n\r\n") || socket.eof?
+            # Else the system resets the connection when it is closed, if the body has arrived: another error than the end of the connection
+            socket.read(header[/^content-length: *(\d+)/i, 1].to_i)
             @requests.push(header.lines.first.split.first)
             answer = answers.length > 1 ? answers.shift : answers.first
             next if answer.eql?(:wait)
