@@ -28,9 +28,11 @@ module Aspera
       CREDENTIAL_PARAMS = %w[assertion code code_verifier].freeze
       # Hexadecimal characters of the digest of the API client in the cache id: enough to separate the few clients of a user on a server
       CLIENT_DIGEST_LENGTH = 8
+      # Hexadecimal characters of the digest of a secret that identifies the token (API key, token of a public link): two of them do not share a token
+      ID_DIGEST_LENGTH = 24
       # Key of the digests of credentials (see {#cache_key}): only in the memory of this process
       CREDENTIAL_DIGEST_KEY = SecureRandom.bytes(32).freeze
-      private_constant :CREDENTIAL_PARAMS, :CLIENT_DIGEST_LENGTH, :CREDENTIAL_DIGEST_KEY
+      private_constant :CREDENTIAL_PARAMS, :CLIENT_DIGEST_LENGTH, :ID_DIGEST_LENGTH, :CREDENTIAL_DIGEST_KEY
       class << self
         # @param path [String] Path of an end point
         # @return [Boolean] `true` if `path` is an absolute URL (`http` or `https`)
@@ -40,9 +42,16 @@ module Aspera
         # A digest, of fixed size, keeps the name of the cache file short, whatever the length of the identifier of the client.
         # @param client_id [String, nil] Identifier of the API client
         # @return [String, nil] Digest of the API client in the cache id, `nil`: no client (cache id unchanged)
-        def client_id_digest(client_id)
-          return if client_id.nil?
-          OpenSSL::Digest::SHA256.hexdigest(client_id.to_s)[0, CLIENT_DIGEST_LENGTH]
+        def client_id_digest(client_id) = id_digest(client_id, length: CLIENT_DIGEST_LENGTH)
+
+        # The cache id is the name of the cache file, shown by `config tokens list` and in logs:
+        # an opaque identifier or a secret that tells tokens apart is there as a digest of fixed size, never as is.
+        # @param value  [String, nil] Opaque identifier, or secret (API key, token of a public link), not a password
+        # @param length [Integer]     Hexadecimal characters kept
+        # @return [String, nil] Digest for the cache id, `nil`: no value (cache id unchanged)
+        def id_digest(value, length: ID_DIGEST_LENGTH)
+          return if value.nil?
+          OpenSSL::Digest::SHA256.hexdigest(value.to_s)[0, length]
         end
       end
       # @param params         [Hash]    Parameters for token creation (client_id, client_secret, scope, etc...)

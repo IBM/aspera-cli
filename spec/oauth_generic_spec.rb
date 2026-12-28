@@ -52,9 +52,16 @@ RSpec.describe(Aspera::OAuth::Generic) do
     expect(token_store.data.size).to(eq(2))
   end
 
-  it 'keeps the cache id of a grant without client' do
-    apikey = SecureRandom.alphanumeric(12)
-    creator = described_class.new(base_url: 'https://iam.cloud.ibm.com/identity', grant_type: 'urn:ibm:params:oauth:grant-type:apikey', response_type: 'cloud_iam', apikey: apikey)
-    expect(creator.instance_variable_get(:@token_cache_id)).to(eq("token_iam_cloud_ibm_com_generic_apikey_#{apikey.downcase}_cloud_iam"))
+  # The cache id is the name of the cache file, shown by `config tokens list` and in logs
+  it 'has a digest of the API key in the cache id of a grant without client, not the key' do
+    cache_ids = Array.new(2) { SecureRandom.alphanumeric(20) }.to_h do |apikey|
+      creator = described_class.new(base_url: 'https://iam.cloud.ibm.com/identity', grant_type: 'urn:ibm:params:oauth:grant-type:apikey', response_type: 'cloud_iam', apikey: apikey)
+      [apikey, creator.instance_variable_get(:@token_cache_id)]
+    end
+    cache_ids.each do |apikey, cache_id|
+      expect(cache_id).to(match(/\Atoken_iam_cloud_ibm_com_generic_apikey_[0-9a-f]{24}_cloud_iam\z/))
+      expect(cache_id).not_to(include(apikey.downcase))
+    end
+    expect(cache_ids.values.uniq.length).to(eq(2))
   end
 end

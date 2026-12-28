@@ -17,7 +17,7 @@ module Aspera
         json:,
         **generic_params
       )
-        super(**generic_params, cache_ids: [json[:url_token]], credential: json.to_s)
+        super(**generic_params, cache_ids: [Base.id_digest(json[:url_token])], credential: json.to_s)
         @body = json
         @query = url
       end

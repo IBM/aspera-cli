@@ -4,7 +4,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'base'
-require 'digest'
 
 module Aspera
   module OAuth
@@ -16,7 +15,7 @@ module Aspera
         json:,
         **generic_params
       )
-        cache_id = json[:username] || Digest::SHA256.hexdigest(json[:apikey] || json.to_s)[0..23]
+        cache_id = json[:username] || Base.id_digest(json[:apikey] || json.to_s)
         super(**generic_params, cache_ids: [cache_id], credential: json.to_s)
         @body = json
       end

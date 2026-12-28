@@ -643,7 +643,8 @@ Modular OAuth 2.0 support, instantiated through `OAuth::Factory` (which also cac
 
 A token is cached under a cache id (`Factory.cache_id`): the host of the base URL, the name of the creator, the `cache_ids` of the creator and of its caller, the client and the scope.
 The cache id is also the name of the file in the persistency folder, it is shown by `config tokens list` and in logs.
-Its parts are readable values (host, grant type, organization, user name) kept as is, and digests of fixed size of opaque identifiers (client ID, access key ID) and of secrets (API key, token of a public link): never the value itself (`Base.client_id_digest`: 8 hexadecimal characters of SHA-256).
+Its parts are readable values (host, grant type, organization, user name) kept as is, and digests of fixed size of opaque identifiers (client ID, access key ID) and of secrets (API key, token of a public link): never the value itself (`Base.id_digest`: 24 hexadecimal characters of SHA-256 for a secret that identifies the token; `Base.client_id_digest`: 8 for the client).
+Not yet a digest: the access key ID in the scope of a node (`node.<ACCESS_KEY>:<SCOPE>`).
 A password is never part of a cache id, not even as a digest: the user name identifies the token.
 
 ### FASP Transfer Layer
