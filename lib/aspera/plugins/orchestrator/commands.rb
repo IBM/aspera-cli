@@ -191,9 +191,9 @@ module Aspera
         command :processes,  read_only: true, description: 'Show Orchestrator background process status', action: ->(**) { processes_result(call_ao('processes_status', accept: Mime::XML, xml_opts: PROCESSES_XML_OPTS)) }
         command :control,    description: 'Start, stop or kill the engine, the monitor or workers of Orchestrator, and show the process status',
           arguments: [
-            {name: :process, type: Symbol, allowed: PROCESS_TYPES},
-            {name: :operation, type: Symbol, allowed: PROCESS_COMMANDS},
-            {name: :worker_ids, mandatory: false}
+            {name: :process, description: 'Process to act on', type: Symbol, allowed: PROCESS_TYPES},
+            {name: :operation, description: 'Action on the process', type: Symbol, allowed: PROCESS_COMMANDS},
+            {name: :worker_ids, description: 'Comma-separated worker identifiers, for process worker', mandatory: false}
           ],
           action: ->(process:, operation:, worker_ids: nil, **) { processes_result(call_ao("control_process/#{process}", query: {command: operation, worker_id: worker_ids}.compact, accept: Mime::XML, xml_opts: PROCESSES_XML_OPTS)) }
         command :users,      description: 'Manage users'
@@ -215,33 +215,33 @@ module Aspera
 
         commands_under :tasks do
           command :list, description: 'List tasks waiting for a user (only an administrator can list the tasks of another user)',
-            arguments: [{name: :user, mandatory: false, default: SELF_USER}],
+            arguments: [{name: :user, description: 'User login or identifier (default: self)', mandatory: false, default: SELF_USER}],
             action: ->(user:, **) { Cli::Result::ObjectList.new(call_ao("list_tasks/#{URI.encode_uri_component(user)}")['tasks'] || []) }
           command :show, description: 'Show a task: its user inputs and its parameters. Id is a task id, or WO<work order id> with the step name when the work order has several',
             arguments: [
-              {name: :task_id},
-              {name: :step_name, mandatory: false}
+              {name: :task_id, description: 'Task identifier, or WO<WORK_ORDER_ID>'},
+              {name: :step_name, description: 'Step name, when the work order has several user inputs', mandatory: false}
             ],
             action: ->(task_id:, step_name: nil, **) { Cli::Result::SingleObject.new(call_ao("task_details/#{task_id}", query: {step_name: step_name, Step_name: step_name}.compact)) }
           command :submit, description: 'Complete a task with values of its user inputs (all required inputs must be given)',
             arguments: [
-              {name: :task_id, type: :identifier},
-              {name: :inputs, type: Hash, schema: 'orchestrator:components.schemas.TaskUserInputs'}
+              {name: :task_id, description: 'Task identifier', type: :identifier},
+              {name: :inputs, description: 'Values of the user inputs, by name', type: Hash, schema: 'orchestrator:components.schemas.TaskUserInputs'}
             ],
             action: ->(task_id:, inputs:, **) { Cli::Result::SingleObject.new(call_ao("submit_task/#{task_id}", query: inputs.transform_keys { |name| :"outputs[#{name}]" })) }
         end
 
         commands_under :monitors do
           command :snapshot, read_only: true, description: 'Show status of monitors, of all types or of one type',
-            arguments: [{name: :type, type: Symbol, mandatory: false, allowed: MONITOR_SNAPSHOT_TYPES}],
+            arguments: [{name: :type, description: 'Type of monitor (default: all types)', type: Symbol, mandatory: false, allowed: MONITOR_SNAPSHOT_TYPES}],
             action: ->(type: nil, **) { Cli::Result::SingleObject.new(call_ao(type.nil? ? 'monitor_snapshot' : "monitor_snapshot/#{type}")['monitor']) }
           command :list, description: 'List monitors of a type: remote node monitors give the names of remote nodes',
-            arguments: [{name: :type, type: Symbol, allowed: MONITOR_TYPES}]
+            arguments: [{name: :type, description: 'Type of monitor', type: Symbol, allowed: MONITOR_TYPES}]
           command :activate, description: 'Activate a monitor',
-            arguments: [{name: :type, type: Symbol, allowed: MONITOR_TYPES}, {name: :monitor_id, type: :identifier}],
+            arguments: [{name: :type, description: 'Type of monitor', type: Symbol, allowed: MONITOR_TYPES}, {name: :monitor_id, description: 'Monitor identifier or portable identifier', type: :identifier}],
             action: ->(type:, monitor_id:, **) { Cli::Result::SingleObject.new(call_ao("activate_monitor/#{monitor_id}", query: {monitor_type: type})) }
           command :deactivate, description: 'Deactivate a monitor',
-            arguments: [{name: :type, type: Symbol, allowed: MONITOR_TYPES}, {name: :monitor_id, type: :identifier}],
+            arguments: [{name: :type, description: 'Type of monitor', type: Symbol, allowed: MONITOR_TYPES}, {name: :monitor_id, description: 'Monitor identifier or portable identifier', type: :identifier}],
             action: ->(type:, monitor_id:, **) { Cli::Result::SingleObject.new(call_ao("deactivate_monitor/#{monitor_id}", query: {monitor_type: type})) }
         end
 
@@ -249,13 +249,13 @@ module Aspera
           command :list, description: 'List portlets with their version',
             action: ->(**) { Cli::Result::ObjectList.new(call_ao('portlet_version')['Portlet'] || []) }
           command :show, description: 'Show the version of a portlet',
-            arguments: [{name: :portlet}],
+            arguments: [{name: :portlet, description: 'Portlet name, as shown by `portlets list`'}],
             action: ->(portlet:, **) { Cli::Result::ObjectList.new(call_ao("portlet_version/#{URI.encode_uri_component(portlet)}")['Portlet'] || []) }
         end
 
         commands_under :users do
           command :create, description: 'Create a user',
-            arguments: [{name: :user, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'api/create_user/{id}.post')}],
+            arguments: [{name: :user, description: 'Fields of the new user', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'api/create_user/{id}.post')}],
             action: ->(user:, **) { Cli::Result::Status.new(call_ao("create_user/#{ANY_ID}", body: user).dig('create_user', 'success').to_s) }
         end
 
@@ -265,68 +265,68 @@ module Aspera
           command :list, description: 'List managed queues',
             action: ->(**) { Cli::Result::ObjectList.new(call_ao('queues_list').dig('Queues', 'queue') || []) }
           command :items, read_only: true, description: 'List items of a queue',
-            arguments: [{name: :queue}],
+            arguments: [{name: :queue, description: 'Queue name'}],
             action: ->(queue:, **) { Cli::Result::ObjectList.new(call_ao("queued_items/#{URI.encode_uri_component(queue)}")['queued_items'] || []) }
           command :lookup, read_only: true, description: 'Find queued items, with option query: by item id, by item or by description (optionally in a queue)',
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/lookup_queued_item'),
             action: ->(**) { Cli::Result::ObjectList.new(call_ao('lookup_queued_item')['queued_items'] || []) }
           command :add, description: 'Add an item to a queue (priority, weight, description and tags with option query)',
-            arguments: [{name: :queue}, {name: :item}],
+            arguments: [{name: :queue, description: 'Queue name'}, {name: :item, description: 'Item to add to the queue'}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/queue_item/{id}'),
             action: ->(queue:, item:, **) { Cli::Result::SingleObject.new(call_ao("queue_item/#{URI.encode_uri_component(queue)}", query: {queued_item: item})) }
           command :move, description: "Move a queued item: #{QUEUE_MOVES.join(', ')}",
-            arguments: [{name: :operation, type: Symbol, allowed: QUEUE_MOVES}, {name: :item_id, type: :identifier}],
+            arguments: [{name: :operation, description: 'Direction of the move', type: Symbol, allowed: QUEUE_MOVES}, {name: :item_id, description: 'Identifier of the queued item', type: :identifier}],
             action: ->(operation:, item_id:, **) { Cli::Result::ObjectList.new(call_ao('reorder_queued_item', query: {operation: operation, queued_item_id: item_id})['queued_items'] || []) }
           command :bulk_move, description: "Move several queued items (comma-separated ids): #{QUEUE_MOVES.join(', ')}",
-            arguments: [{name: :operation, type: Symbol, allowed: QUEUE_MOVES}, {name: :item_ids}],
+            arguments: [{name: :operation, description: 'Direction of the move', type: Symbol, allowed: QUEUE_MOVES}, {name: :item_ids, description: 'Comma-separated identifiers of queued items'}],
             action: ->(operation:, item_ids:, **) { Cli::Result::ObjectList.new(call_ao('bulk_reorder_queue', query: {operation: operation, queued_item_ids: item_ids})['queued_items'].map { |entry| entry['queued_item'] }) }
           # Asks for XML: on success, the JSON response of this endpoint is a plain text that is not valid JSON
           command :delete, description: 'Delete a queued item',
-            arguments: [{name: :queue}, {name: :item_id, type: :identifier}],
+            arguments: [{name: :queue, description: 'Queue name'}, {name: :item_id, description: 'Identifier of the queued item', type: :identifier}],
             action: ->(queue:, item_id:, **) { Cli::Result::Status.new(call_ao('delete_queued_item', query: {queue_name: queue, queued_item_id: item_id}, accept: Mime::XML, xml_opts: {'ForceArray' => false}).fetch('Success')) }
         end
 
         commands_under :pools do
           command :status, description: 'Show resources of a resource pool and their status',
-            arguments: [{name: :pool_name}],
+            arguments: [{name: :pool_name, description: 'Name of the resource pool'}],
             action: ->(pool_name:, **) { Cli::Result::ObjectList.new(call_ao("pool_status/#{ANY_ID}", query: {name: pool_name}, json_opts: RESOURCE_JSON_OPTS)['ManagedResource'] || []) }
           command :add_resource, description: 'Add a resource to a resource pool (capacity and tags with option query)',
-            arguments: [{name: :pool_name}, {name: :resource_name}],
+            arguments: [{name: :pool_name, description: 'Name of the resource pool'}, {name: :resource_name, description: 'Name of the resource'}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/add_resource/{id}'),
             action: ->(pool_name:, resource_name:, **) { Cli::Result::SingleObject.new(call_ao("add_resource/#{ANY_ID}", query: {pool_name: pool_name, resource_name: resource_name}, json_opts: RESOURCE_JSON_OPTS)['ManagedResource']) }
           command :resource_capacity, description: 'Change the capacity of a resource',
-            arguments: [{name: :pool_name}, {name: :resource_name}, {name: :capacity, type: Integer}],
+            arguments: [{name: :pool_name, description: 'Name of the resource pool'}, {name: :resource_name, description: 'Name of the resource'}, {name: :capacity, description: 'New capacity of the resource, a positive integer', type: Integer}],
             action: ->(pool_name:, resource_name:, capacity:, **) { Cli::Result::SingleObject.new(call_ao("edit_resource_capacity/#{capacity}", query: {pool_name: pool_name, resource_name: resource_name}, json_opts: RESOURCE_JSON_OPTS)['ManagedResource']) }
           command :capacity, description: 'Change the capacity of a resource pool',
-            arguments: [{name: :pool_name}, {name: :capacity, type: Integer}],
+            arguments: [{name: :pool_name, description: 'Name of the resource pool'}, {name: :capacity, description: 'New capacity of the pool, a positive integer', type: Integer}],
             action: ->(pool_name:, capacity:, **) { Cli::Result::ObjectList.new(call_ao("edit_pool_capacity/#{capacity}", query: {pool_name: pool_name}, json_opts: RESOURCE_JSON_OPTS)['ManagedResource']) }
           command :online, description: 'Take a resource online',
-            arguments: [{name: :pool_name}, {name: :resource_name}],
+            arguments: [{name: :pool_name, description: 'Name of the resource pool'}, {name: :resource_name, description: 'Name of the resource'}],
             action: ->(pool_name:, resource_name:, **) { Cli::Result::SingleObject.new(call_ao("resource_online/#{ANY_ID}", query: {pool_name: pool_name, resource_name: resource_name})['ManagedResource']) }
           command :offline, description: 'Take a resource offline',
-            arguments: [{name: :pool_name}, {name: :resource_name}],
+            arguments: [{name: :pool_name, description: 'Name of the resource pool'}, {name: :resource_name, description: 'Name of the resource'}],
             action: ->(pool_name:, resource_name:, **) { Cli::Result::SingleObject.new(call_ao("resource_offline/#{ANY_ID}", query: {pool_name: pool_name, resource_name: resource_name})['ManagedResource']) }
         end
 
         commands_under :journal do
           command :files, read_only: true, description: 'List files recorded in a journal book (filters with option query)',
-            arguments: [{name: :book}],
+            arguments: [{name: :book, description: 'Journal book name or identifier'}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/journal_files/{id}')
         end
 
         commands_under :plugins do
           command :list, description: 'List plugins with their version', action: ->(**) { Cli::Result::ObjectList.new(call_ao('plugin_version')['Plugin']) }
           command :reload, description: 'Reload a plugin (class name), or all enabled plugins',
-            arguments: [{name: :plugin, mandatory: false}],
+            arguments: [{name: :plugin, description: 'Plugin class name (default: all enabled plugins)', mandatory: false}],
             action: ->(plugin: nil, **) { Cli::Result::SingleObject.new(call_ao('reload_plugin', query: {action_type: plugin}.compact)) }
           command :enable, description: 'Enable a plugin (class name), or all plugins. Orchestrator 4.1.6: never for a plugin imported with `import`, it deletes its folder',
-            arguments: [{name: :plugin, mandatory: false}],
+            arguments: [{name: :plugin, description: 'Plugin class name (default: all plugins)', mandatory: false}],
             action: ->(plugin: nil, **) { Cli::Result::SingleObject.new(call_ao("enable_plugin/#{ANY_ID}", query: {action_type: plugin}.compact)) }
           command :import, description: 'Import and enable a plugin from an archive present on the Orchestrator host, readable by aspweb. Orchestrator 4.1.6: its migration files stay in the load folder, and prevent the next start',
-            arguments: [{name: :file_path}],
+            arguments: [{name: :file_path, description: 'Path of the plugin archive on the Orchestrator host'}],
             action: ->(file_path:, **) { Cli::Result::SingleObject.new(call_ao("import_plugin/#{ANY_ID}", query: {file: file_path})) }
           command :reload_set, description: 'Reload a set of plugins',
-            arguments: [{name: :plugin_set, type: Hash, schema: 'orchestrator_opts:components.schemas.OrchestratorReloadPluginSet'}],
+            arguments: [{name: :plugin_set, description: 'Plugins to reload', type: Hash, schema: 'orchestrator_opts:components.schemas.OrchestratorReloadPluginSet'}],
             action: ->(plugin_set:, **) { Cli::Result::SingleObject.new(call_ao('reload_plugin_set', body: plugin_set.transform_keys(&:to_sym))) }
           # Specifications of action plugins, read from GitHub (no access to Orchestrator)
           commands_under :spec, description: 'Specifications of action plugins, from GitHub (no access to Orchestrator)' do
@@ -334,8 +334,8 @@ module Aspera
               action: ->(**) { plugin_spec_toc }
             command :show, description: "Show the specification of a plugin, with `manual_anchor` for `workflows development manual section`: whole, or one section (#{SPEC_SECTIONS.join(', ')})",
               arguments: [
-                {name: :plugin},
-                {name: :section, type: Symbol, mandatory: false, allowed: SPEC_SECTIONS}
+                {name: :plugin, description: 'Plugin class name, as shown by `plugins spec toc`'},
+                {name: :section, description: 'Section to show (default: whole specification)', type: Symbol, mandatory: false, allowed: SPEC_SECTIONS}
               ],
               action: ->(plugin:, section: nil, **) { plugin_spec_show(plugin, section) }
           end
@@ -344,45 +344,45 @@ module Aspera
         commands_under :workflows do
           command :list, description: 'List all workflows'
           command :status,     description: 'Show running status of a workflow',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier, or ALL', type: :identifier}],
             action: ->(workflow_id:, **) { Cli::Result::ObjectList.new(call_ao(workflow_id.eql?(Cli::SpecialValues::ALL) ? 'workflows_status' : "workflows_status/#{workflow_id}")['workflows']['workflow']) }
           command :inputs,     read_only: true, description: 'Show input specification of a workflow',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(call_ao("workflow_inputs_spec/#{workflow_id}")['workflow_inputs_spec']) }
           command :details,    read_only: true, description: 'Show detailed running status of a workflow (period with option query: `start_date`, `end_date`)',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/workflow_details/{id}'),
             action: ->(workflow_id:, **) { Cli::Result::ObjectList.new(call_ao("workflow_details/#{workflow_id}")['workflows']['workflow']['statuses']) }
           command :start,      description: 'Start a workflow: create a work order (sync or async)',
             arguments: [
-              {name: :workflow_id, type: :identifier},
-              {name: :parameters, type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorInitiateParameters'},
-              {name: :execution, type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowStart'}
+              {name: :workflow_id, description: 'Workflow identifier', type: :identifier},
+              {name: :parameters, description: 'Input parameters, as shown by `workflows inputs`', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorInitiateParameters'},
+              {name: :execution, description: 'Synchronous call, and output variable to return', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowStart'}
             ]
           command :import,     description: 'Import a workflow from a file created by `workflows export`, local problems are reported as warnings (see `check_import`)',
             arguments: [
-              {name: :file_path, complete: :file, access: :read},
-              {name: :import, type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowImport'}
+              {name: :file_path, description: 'Workflow file (.yml or .wkf)', complete: :file, access: :read},
+              {name: :import, description: 'Target folder, publication and sub-workflow links', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowImport'}
             ]
           command :check_import, description: 'Check a workflow file (no access to Orchestrator): rules that Orchestrator does not check on import, but that make the workflow fail to publish or to run',
-            arguments: [{name: :file_path, complete: :file, access: :read}]
+            arguments: [{name: :file_path, description: 'Workflow file (.yml or .wkf)', complete: :file, access: :read}]
           command :find_constraints, description: 'List the conflicts and missing plugins of a workflow file present on the Orchestrator host, before `import_with_constraints`',
             arguments: [
-              {name: :filename},
-              {name: :add_as_revision, type: :identifier, mandatory: false}
+              {name: :filename, description: 'Path of the workflow file on the Orchestrator host'},
+              {name: :add_as_revision, description: 'Identifier of the workflow that gets a new revision', type: :identifier, mandatory: false}
             ]
           command :publish,    description: 'Publish a workflow',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             action: ->(workflow_id:, **) { Cli::Result::Status.new(call_ao('publish_workflow', body: {id: workflow_id}).eql?(true) ? 'published' : 'not published') }
           command :import_with_constraints, description: 'Import a workflow file present on the Orchestrator host, with resolution of conflicts',
-            arguments: [{name: :payload, type: Hash, schema: 'orchestrator_opts:components.schemas.OrchestratorImportWithConstraints'}]
+            arguments: [{name: :payload, description: 'File to import, and resolution of its conflicts', type: Hash, schema: 'orchestrator_opts:components.schemas.OrchestratorImportWithConstraints'}]
           command :export,     description: 'Export a workflow: display it, or save it with its dependencies',
             arguments: [
-              {name: :workflow_id, type: :identifier},
-              {name: :export, type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowExport'}
+              {name: :workflow_id, description: 'Workflow identifier', type: :identifier},
+              {name: :export, description: 'Options of the export', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowExport'}
             ]
           command :workorders, read_only: true, description: 'List work orders of a workflow (filters with option query)',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/work_orders_list/{id}'),
             action: ->(workflow_id:, **) { Cli::Result::ObjectList.new(call_ao("work_orders_list/#{workflow_id}")['work_orders']) }
           # Documentation for workflow development, read from GitHub (no access to Orchestrator)
@@ -391,53 +391,53 @@ module Aspera
               command document, description: DOC_DESCRIPTIONS[document]
               commands_under document do
                 command :toc, description: "List the sections of the document: level, title, anchor (headings up to level #{DOC_TOC_LEVELS[document]}, or argument level)",
-                  arguments: [{name: :level, type: Integer, mandatory: false}],
+                  arguments: [{name: :level, description: 'Maximum level of headings listed', type: Integer, mandatory: false}],
                   action: ->(level: nil, **) { development_toc(document, level) }
                 command :full, description: 'Display the whole document',
                   action: ->(**) { Cli::Result::Text.new(development_document(document)) }
                 command :section, description: 'Display one section of the document (anchor given by `toc`)',
-                  arguments: [{name: :name}],
+                  arguments: [{name: :name, description: 'Anchor of the section, as shown by `toc`'}],
                   action: ->(name:, **) { development_section(document, name) }
               end
             end
           end
           command :outputs,    read_only: true, description: 'Show output specification of a workflow',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             action: ->(workflow_id:, **) { Cli::Result::ObjectList.new(call_ao("workflow_outputs_spec/#{workflow_id}")['workflow_outputs_spec']['output']) }
           command :parents,    read_only: true, description: 'List published workflows that use a sub-workflow',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             action: ->(workflow_id:, **) { Cli::Result::ValueList.new(call_ao("list_by_subworkflow/#{workflow_id}")['parent_workflows'] || [], name: 'workflow') }
           command :steps,      read_only: true, description: 'List steps of a type (plugin class, e.g. CustomRuby) in published workflows, with their work orders',
-            arguments: [{name: :step_type}],
+            arguments: [{name: :step_type, description: 'Step type (plugin class name), e.g. CustomRuby'}],
             action: ->(step_type:, **) { Cli::Result::ObjectList.new(call_ao("retrieve_steps/#{ANY_ID}", query: {type: step_type})) }
           command :test_step,  description: 'Launch the test cases of workflow steps: returns the id of the test run (`synchronous`, `step`, `case` with option query)',
-            arguments: [{name: :workflow_id, type: :identifier}],
+            arguments: [{name: :workflow_id, description: 'Workflow identifier', type: :identifier}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/test_step/{id}'),
             action: ->(workflow_id:, **) { Cli::Result::SingleObject.new(call_ao("test_step/#{workflow_id}")) }
           command :test_status, read_only: true, description: 'Show the status of a test run launched by `test_step`',
-            arguments: [{name: :test_run_id}],
+            arguments: [{name: :test_run_id, description: 'Test run identifier, returned by `workflows test_step`'}],
             action: ->(test_run_id:, **) { Cli::Result::SingleObject.new(call_ao("test_step_status/#{test_run_id}")) }
         end
 
         commands_under :workorders do
           command :status, description: 'Show status of a work order',
-            arguments: [{name: :workorder_id, type: :identifier}],
+            arguments: [{name: :workorder_id, description: 'Work order identifier', type: :identifier}],
             action: ->(workorder_id:, **) { Cli::Result::SingleObject.new(call_ao("work_order_status/#{workorder_id}")['work_order']) }
           command :worksteps, read_only: true, description: 'List work steps of a work order (not the steps of its sub-workflows)',
-            arguments: [{name: :workorder_id, type: :identifier}]
+            arguments: [{name: :workorder_id, description: 'Work order identifier', type: :identifier}]
           command :cancel, description: 'Cancel a work order (option query: `force`)',
-            arguments: [{name: :workorder_id, type: :identifier}],
+            arguments: [{name: :workorder_id, description: 'Work order identifier', type: :identifier}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/work_order_cancel/{id}'),
             action: ->(workorder_id:, **) { Cli::Result::SingleObject.new(call_ao("work_order_cancel/#{workorder_id}")['work_order']) }
           command :reset,  description: 'Reset a work order',
-            arguments: [{name: :workorder_id, type: :identifier}],
+            arguments: [{name: :workorder_id, description: 'Work order identifier', type: :identifier}],
             action: ->(workorder_id:, **) { Cli::Result::SingleObject.new(call_ao("work_order_reset/#{workorder_id}")['work_order']) }
           command :output, read_only: true, description: 'Show output of a work order (filters with option query: `step_name`, `variable_name`)',
-            arguments: [{name: :workorder_id, type: :identifier}],
+            arguments: [{name: :workorder_id, description: 'Work order identifier', type: :identifier}],
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/work_order_output/{id}'),
             action: ->(workorder_id:, **) { Cli::Result::ObjectList.new(call_ao("work_order_output/#{workorder_id}", accept: Mime::XML, xml_opts: {'ForceArray' => %w[variable], 'SuppressEmpty' => nil})['variable']) }
           command :delete, description: 'Delete a work order and its dependents',
-            arguments: [{name: :workorder_id, type: :identifier}],
+            arguments: [{name: :workorder_id, description: 'Work order identifier', type: :identifier}],
             action: ->(workorder_id:, **) { Cli::Result::Status.new(call_ao("work_order_destroy/#{workorder_id}").strip) }
           command :stats, read_only: true, description: 'Statistics of work orders: of the last 30 days, or of one day (filters `workflow_id`, `label`, `date` with option query)',
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/work_order_stats/{id}'),
@@ -446,12 +446,12 @@ module Aspera
 
         commands_under :worksteps do
           command :status, description: 'Show status of a work step',
-            arguments: [{name: :workstep_id, type: :identifier}]
+            arguments: [{name: :workstep_id, description: 'Work step identifier', type: :identifier}]
           command :cancel, description: 'Cancel a work step',
-            arguments: [{name: :workstep_id, type: :identifier}],
+            arguments: [{name: :workstep_id, description: 'Work step identifier', type: :identifier}],
             action: ->(workstep_id:, **) { Cli::Result::SingleObject.new(call_ao("work_step_cancel/#{workstep_id}")) }
           command :reset, description: 'Restart the work order from a work step (several work steps: comma-separated ids)',
-            arguments: [{name: :workstep_id, type: :identifier}],
+            arguments: [{name: :workstep_id, description: 'Work step identifier, or comma-separated identifiers', type: :identifier}],
             action: ->(workstep_id:, **) { Cli::Result.auto(call_ao("workstep_reset/#{workstep_id}")) }
           command :stats, read_only: true, description: 'Statistics of work steps: of the last 30 days, or of one day (filters `workflow_id`, `step_id`, `step_type`, `date` with option query)',
             query_schema: Schema::Registry.query_params(API_SCHEMA, 'api/work_step_stats/{id}'),
