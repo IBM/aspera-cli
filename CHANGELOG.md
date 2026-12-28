@@ -97,6 +97,7 @@ Highlights:
   * A value given with a dot-path or `@:`, whose type is not known: the digits of a secret are kept (e.g. `password=0123` was converted to the number `123`), also with `config preset set`. A number too large (e.g. `1E999`) is kept as text (it failed: `Infinity not allowed in JSON`).
   * A secret given as a number (e.g. in JSON) is hidden in results: only a text was hidden.
   * Option `http` (and `http_options`), key `ssl_options`: names are added to, or removed from, the default options, as the manual says (they were applied to an empty list), and an integer is accepted (it was refused).
+  * Key `ssl_options` of option `http`: the names with lower case letters are accepted, e.g. `NO_TLSv1_1` (they were reported as unknown).
   * `--temp.clean` and `--temp.folder` on the command line, with the deprecated `clean_temp` and `temp_folder` in a preset loaded with `-P`: the value of the preset was used.
   * Option `poll`: the locks of option `lock` are held, and temporary files are kept, until polling ends. They were released and deleted before the first run: another instance could run at the same time.
   * Option `cache_tokens=no`: a command creates one token, kept in memory until it ends. It created a token for each HTTP request (with `--auth=web`: one login per request).
@@ -112,6 +113,8 @@ Highlights:
   * Help (`-h`, or `help` as argument) of `node access_keys modify`, `shares admin smtp_server modify` and `faspex5 admin file_processing modify`: it failed with `assertion failed: schema`. `aoc admin email_template list --query=help` failed with `stack level too deep`.
   * An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration: it was renamed and the command failed.
   * A configuration file that is a symbolic link: the file it points to is saved. The link was replaced with a regular file, also by a command that only reads, after a change of version.
+  * The configuration file, and the ones of the token cache, are replaced at once by a complete file, and kept if the disk is full. A command started while another one was saving the configuration found no file, and could save a new one without the presets.
+  * `config preset delete config`: section `config` is kept in the configuration file, with the version. Without it, the next command renamed the file and failed, and the presets were lost for the following ones.
   * Option `lock_port` (now `lock.port`): when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (it also reported `unprocessed values`, with exit code 2).
   * Email (`config email_test`, `notify_to`): a login refused by the SMTP server is reported as `Authentication` (exit code 3), with all the lines of the reply of the server. It was reported as a bug of `ascli`.
   * Option `notify_to` (now `notify.to`): the email sent after a transfer shows the transfer spec without its secrets (e.g. `remote_password`, `token`): they were in clear in the message.
@@ -287,6 +290,9 @@ Highlights:
   * Plugin folders (option `plugin.folder`, not on Windows): a folder or a plugin that the group or others can write, or that is owned by another user than the current one or `root`, is not used: another user could make `ascli` run code as the current user. The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
   * Plugins of a plugin folder: an option that `ascli` or a mounted plugin also declares must have the same definition (the description can differ), else the plugin cannot be loaded. The definition declared first was used, without message.
   * Option `log.format`, custom formatter with `@ruby:`: the severity is a `String` (e.g. `'DEBUG'`), as in the documentation of Ruby, and `'ANY'` for level `unknown`. It was a `Symbol`: a comparison such as `s == :DEBUG` must be changed.
+  * `--out.fields` with one field, on a single object, with format `json`, `yaml`...: the result is the value of the field (e.g. `"4.4.6"`), as for a list. It was the whole object: a script that reads the field in the object (e.g. `--fields=version --format=json | jq -r .version`) must select no field, or several.
+  * Option `ts`: a value of `compression` that is not a method name (e.g. `1`), or of `target_rate_percentage` that is not an integer (e.g. `"50"`), is refused, also in a preset. They were accepted.
+  * Plugins outside of the gem: the methods that the gem added to classes `Hash` (`deep_merge`, `deep_do`, `symbolize_keys`, `stringify_keys`) and `String` (`snake_to_capital`, `capital_to_snake`) are now refinements: add `using Aspera::HashExt` or `using Aspera::StringExt` in the files that use them. Method `start` of the transfer service (`transfer.start`) requires parameter `direction` (`send` or `receive`).
 * `config`:
   * `plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` or `market` for a plugin of a plugin folder (was the folder, which `path` gives).
 * `preview`:

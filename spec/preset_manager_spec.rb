@@ -98,6 +98,15 @@ RSpec.describe(Aspera::Cli::PresetManager) do
       expect(File.read(config_file)).to(eq(content))
     end
 
+    it 'keeps section config with the version, so that the file can be loaded, when a command removes it' do
+      [->(presets) { presets.delete('config') }, ->(presets) { presets['config'].delete('version') }].each do |change|
+        pm = manager("config: {version: '1'}\np1: {key: val}\n")
+        change.call(pm.config_presets)
+        expect(pm.save_if_needed).to(be(true))
+        expect(described_class.new(config_file: config_file).config_presets).to(eq({'config' => {'version' => Aspera::Cli::VERSION}, 'p1' => {'key' => 'val'}}))
+      end
+    end
+
     it 'saves only when changed' do
       pm = manager
       expect(pm.save_if_needed).to(be(true))

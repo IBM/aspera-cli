@@ -143,6 +143,8 @@ module Aspera
       # @raise [Cli::BadArgument] If the presets were changed, at security level `medium` or `high`, or without configuration file
       def save_if_needed
         Aspera.assert(!@config_presets.nil?, type: Cli::Error) { 'no configuration loaded' }
+        # Section `config` may have been removed (e.g. `config preset delete config`): a file without version is refused by the next load
+        stamp_version
         current = checksum
         return false if @checksum_on_disk.eql?(current)
         Security.instance.check_level(:low, 'saving the configuration file') unless current.eql?(@checksum_loaded)
@@ -407,15 +409,20 @@ module Aspera
       # @return [void]
       def write_config_file
         content = @config_presets.to_yaml
-        if File.symlink?(@config_file)
-          # Not `write_file_restricted`: it deletes the file first, i.e. the link. Here the system follows the link
-          # (`File.realdirpath` of JRuby does not, if the file does not exist yet).
-          # Access is restricted before the new content is written.
-          Environment.restrict_file_access(@config_file) if File.exist?(@config_file)
-          File.write(@config_file, content, perm: 0o600)
+        if File.exist?(@config_file)
+          # `write_file_restricted` replaces the file: not the link
+          Environment.write_file_restricted(File.realpath(@config_file), force: true) { content }
         else
-          Environment.write_file_restricted(@config_file, force: true) { content }
+          # The system follows a link to a file that does not exist yet (`File.realdirpath` of JRuby does not)
+          File.write(@config_file, content, perm: 0o600)
         end
+      end
+
+      # Set the version of the program in section `config`, created if needed
+      # @return [void]
+      def stamp_version
+        @config_presets[Key::CONFIG] = {} unless @config_presets[Key::CONFIG].is_a?(Hash)
+        @config_presets[Key::CONFIG][Key::VERSION] = Cli::VERSION
       end
 
       # Structural validation and compatibility fixes on @config_presets, stamped with the current version.
@@ -432,8 +439,7 @@ module Aspera
         @config_presets[Key::DEFAULTS].delete(true) if @config_presets[Key::DEFAULTS].is_a?(Hash)
         # Migrate deprecated vault format in presets if present
         migrate_vault_configs!
-        # Stamp with current version
-        @config_presets[Key::CONFIG][Key::VERSION] = Cli::VERSION
+        stamp_version
       end
 
       # Migrates deprecated vault options in presets to the new format (stores and default)

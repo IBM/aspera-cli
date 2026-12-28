@@ -4780,6 +4780,9 @@ The credentials are given in `username` and `password`: the password is hidden i
 The hosts listed in environment variable `no_proxy` are connected directly.
 With an empty `url` (`--http.proxy.url=`), the connection is direct, also if environment variable `http_proxy` is set.
 
+As for any option of type `Hash`, the keys given by several sources are merged: with a proxy and its `username` and `password` in a preset, `--http.proxy.url=` followed by the URL of another proxy sends them to the other proxy.
+Give also the credentials of the other proxy, or remove them: `--http.proxy.username=@none: --http.proxy.password=@none:`.
+
 Without `url` and `pac`, `Net::HTTP` uses the proxy of environment variable `http_proxy` (**lower case**), see [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy): the URL of the proxy, with optional credentials.
 Syntax is: `(http|https)://[user:password@]host:port`.
 For example, `http://myproxy.org.net:3128`.

@@ -13,6 +13,8 @@ require 'open3'
 require 'English'
 require 'io/console'
 require 'shellwords'
+require 'fileutils'
+require 'securerandom'
 using Rainbow
 
 # cspell:words bccwin conhost Cmder
@@ -64,6 +66,11 @@ module Aspera
     RB_EXT = '.rb'
 
     PROCESS_MODES = %i[execute background capture].freeze
+
+    # A file cannot be replaced by another one, but it may be written: e.g. mounted alone in a container, folder without write access, opened by another process on Windows.
+    # Not the other errors (e.g. disk full): the file would be lost.
+    REPLACE_ERRORS = [Errno::EACCES, Errno::EPERM, Errno::EBUSY, Errno::EROFS, Errno::EXDEV].freeze
+    private_constant :REPLACE_ERRORS
 
     # System CA certificate bundles, used when the default locations of Ruby's OpenSSL do not exist
     CA_BUNDLE_FILES = [
@@ -216,22 +223,44 @@ module Aspera
         end
       end
 
-      # Write content to a file, with restricted access
+      # Write content to a file, with restricted access.
+      # An existing file is replaced by a complete one: another process reads the former content or the new one, and it is kept if the write fails.
       # @param path [String] the file path
       # @param force [Boolean] if true, overwrite the file
       # @param mode [Integer] the file mode (permissions)
       # @yieldreturn [String] The content to write to the file
       def write_file_restricted(path, force: false, mode: nil)
         Aspera.assert(block_given?, 'block required for write_file_restricted', type: Aspera::InternalError)
-        if force || !File.exist?(path)
-          # Windows may give error
-          File.unlink(path) rescue nil
-          # content provided by block, file created with restricted access: never readable by others, even briefly
-          File.write(path, yield, perm: mode || 0o600)
-          restrict_file_access(path, mode: mode)
-        end
+        return path if File.exist?(path) && !force
+        content = yield
+        # A device (e.g. `/dev/null`) is not replaced
+        return path if (!File.exist?(path) || File.file?(path)) && replace_file(path, content, mode)
+        restrict_file_access(path, mode: mode) if File.file?(path)
+        File.write(path, content, perm: mode || 0o600)
+        restrict_file_access(path, mode: mode)
         return path
       end
+
+      # Write content in a temporary file of the same folder, renamed to `path`
+      # @param path    [String]       File path
+      # @param content [String]       Content of the file
+      # @param mode    [Integer, nil] See `write_file_restricted`
+      # @return [Boolean] `false` if the file cannot be replaced
+      def replace_file(path, content, mode)
+        temp_path = "#{path}.#{SecureRandom.hex(4)}.tmp"
+        # File created with restricted access: never readable by others, even briefly
+        File.write(temp_path, content, perm: mode || 0o600)
+        restrict_file_access(temp_path, mode: mode)
+        File.rename(temp_path, path)
+        true
+      rescue *REPLACE_ERRORS => e
+        Log.log.debug { "Written in place: #{path}: #{e.message}" }
+        false
+      ensure
+        # Not there anymore once renamed
+        FileUtils.rm_f(temp_path)
+      end
+      private :replace_file
 
       # Restrict access to a file or folder to the current user only (chmod 600/700)
       # @param path [String]       Path to the file or directory

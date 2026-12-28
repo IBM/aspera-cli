@@ -234,6 +234,48 @@ RSpec.describe(Aspera::Environment) do
         expect(File.stat(path).mode & 0o777).to(eq(0o600)) unless Gem.win_platform?
       end
     end
+
+    context 'with an existing file' do
+      around { |example| Dir.mktmpdir { |dir| (@dir = dir) && example.run } }
+
+      let(:path) { File.join(@dir, 'data') }
+
+      before { File.write(path, 'former', perm: 0o644) }
+
+      def replace = described_class.write_file_restricted(path, force: true) { 'new' }
+
+      it 'replaces it: the file is always there, and complete' do
+        # What another process reads when the content is written, and just before the end
+        seen = []
+        allow(File).to(receive(:write).and_wrap_original { |original, *args, **opts| original.call(*args, **opts).tap { seen.push(File.read(path)) } })
+        allow(File).to(receive(:rename).and_wrap_original { |original, *args| seen.push(File.read(path)) && original.call(*args) })
+        replace
+        expect(seen).to(eq(%w[former former]))
+        expect(File.read(path)).to(eq('new'))
+        expect(File.stat(path).mode & 0o777).to(eq(0o600)) unless Gem.win_platform?
+        expect(Dir.children(@dir)).to(eq(%w[data]))
+      end
+
+      it 'keeps it when the disk is full' do
+        allow(File).to(receive(:write).and_raise(Errno::ENOSPC))
+        expect { replace }.to(raise_error(Errno::ENOSPC))
+        expect(File.read(path)).to(eq('former'))
+      end
+
+      it 'writes it in place when it cannot be replaced, e.g. mounted alone in a container' do
+        allow(File).to(receive(:rename).and_raise(Errno::EBUSY))
+        inode = File.stat(path).ino
+        replace
+        expect(File.read(path)).to(eq('new'))
+        expect(File.stat(path)).to(have_attributes(ino: inode, mode: 0o100600)) unless Gem.win_platform?
+        expect(Dir.children(@dir)).to(eq(%w[data]))
+      end
+
+      it 'keeps it without force' do
+        described_class.write_file_restricted(path) { raise 'not called' }
+        expect(File.read(path)).to(eq('former'))
+      end
+    end
   end
 
   describe 'path traversal' do

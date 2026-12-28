@@ -26,12 +26,15 @@ module Aspera
           when Integer
             @extra_options = opt
           when String
-            name = "OP_#{opt.start_with?('-') ? opt[1..] : opt}".upcase
-            Aspera.assert(OpenSSL::SSL.const_defined?(name), type: ParameterError) { "Unknown ssl_option: #{name}, use one of: #{OpenSSL::SSL.constants.grep(/^OP_/).map { |c| c.to_s.sub(/^OP_/, '') }.join(', ')}" }
+            name = "OP_#{opt.delete_prefix('-')}"
+            names = OpenSSL::SSL.constants.select { |constant| constant.start_with?('OP_') }
+            # Some names have lower case letters, e.g. `NO_TLSv1_1`
+            constant = names.find { |known| known.to_s.casecmp?(name) }
+            Aspera.assert(!constant.nil?, type: ParameterError) { "Unknown ssl_option: #{name}, use one of: #{names.map { |known| known.to_s.delete_prefix('OP_') }.join(', ')}" }
             if opt.start_with?('-')
-              @extra_options = current_options & ~OpenSSL::SSL.const_get(name)
+              @extra_options = current_options & ~OpenSSL::SSL.const_get(constant)
             else
-              @extra_options = current_options | OpenSSL::SSL.const_get(name)
+              @extra_options = current_options | OpenSSL::SSL.const_get(constant)
             end
           end
         end

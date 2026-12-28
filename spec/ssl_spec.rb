@@ -65,6 +65,13 @@ RSpec.describe(Aspera::SSL) do
       expect(described_class.extra_options).to(eq(0))
     end
 
+    it 'finds the options whose name has lower case letters, whatever the case' do
+      %w[NO_TLSv1_1 NO_TLSV1_1 no_tlsv1_1].each do |name|
+        described_class.option_list = [0, name]
+        expect(described_class.extra_options).to(eq(OpenSSL::SSL::OP_NO_TLSv1_1))
+      end
+    end
+
     it 'raises a framework error for an unknown option' do
       expect { described_class.option_list = ['NO_SUCH_OPTION'] }.to(raise_error(Aspera::ParameterError, /Unknown ssl_option: OP_NO_SUCH_OPTION, use one of: /))
     end
