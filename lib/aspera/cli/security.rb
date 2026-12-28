@@ -352,7 +352,6 @@ module Aspera
       # `writable_path` accepts it, as the client did not choose it. Do not use it for a folder given by the client.
       # @param folder [String] Folder, that exists
       # @return [Object] Value of the block
-      # @api public
       def with_own_folder(folder)
         previous = @own_folders
         @own_folders = [*previous, File.realpath(folder)]
