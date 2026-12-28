@@ -223,7 +223,7 @@ module Aspera
               paths = [nil, '', ['/user1', '/user2'].join(File::PATH_SEPARATOR)].map do |value|
                 stub_const('ENV', ENV.to_h.merge('MAGICK_CONFIGURE_PATH' => value).compact)
                 path = nil
-                allow(Environment).to(receive(:secure_execute)) { |*, env:, **| path = env['MAGICK_CONFIGURE_PATH'] }
+                allow(Utils).to(receive(:execute)) { |*, env:, **| path = env['MAGICK_CONFIGURE_PATH'] }
                 Utils.magick('null:', folder: folder, read: [])
                 path
               end

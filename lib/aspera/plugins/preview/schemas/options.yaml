@@ -20,6 +20,15 @@ properties:
     type: integer
     minimum: 1
     default: 16777216
+  tool_timeout:
+    description: >-
+      Maximum time (in seconds) of each execution of an external tool, e.g. `ffmpeg` or `soffice`.
+      Then it is stopped, with the processes that it started, and the file gets the error image.
+    type: integer
+    minimum: 1
+    # A client (e.g. of `mcp server`) cannot make a command wait without end
+    x-security: low
+    default: 600
   thumb_vid_scale:
     description: 'PNG thumbnail of video: frame size, as `ffmpeg` scale filter argument.'
     type: string

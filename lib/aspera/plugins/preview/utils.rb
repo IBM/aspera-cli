@@ -5,6 +5,7 @@
 
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../environment'
 require 'English'
 require 'tmpdir'
 require 'fileutils'
@@ -38,11 +39,19 @@ module Aspera
         GHOSTSCRIPT_DELEGATES = %w[ps:alpha ps:cmyk ps:color ps:mono gs].freeze
         # Coders always allowed: the previews are PNG
         MAGICK_OUTPUT_CODERS = %w[PNG].freeze
+        # Default maximum time of one execution of a tool, in seconds
+        TOOL_TIMEOUT = 600
         private_constant :EXTERNAL_TOOLS, :OPTIONAL_TOOLS, :TEMP_FORMAT, :FFMPEG_DEFAULT_PARAMS, :H264_ENCODER_PREFERENCE, :MAGICK_OUTPUT_CODERS
 
         class << self
           # @param tool [Symbol] either `unoconv` or `soffice`
           attr_accessor :office_tool
+
+          # @param value [Integer] Maximum time of one execution of a tool, in seconds
+          attr_writer :tool_timeout
+
+          # @return [Integer] Maximum time of one execution of a tool, in seconds
+          def tool_timeout = @tool_timeout || TOOL_TIMEOUT
 
           # Return the first H.264 encoder available in the local ffmpeg installation.
           # Result is memoized after the first call.
@@ -143,12 +152,14 @@ module Aspera
 
           # Execute external command, verify it is in the supported list.
           # @param args [Array] command name followed by CLI arguments
+          # @param mode [Symbol] `:capture`: wait for its end, at most `tool_timeout`, see {#capture}. Else, mode of {Environment.secure_execute}: no maximum time
           # @param kwargs [Hash] execution options passed to {Environment.secure_execute}
           # @raise [Aspera::AssertError] if the command is not in {EXTERNAL_TOOLS}
-          # @return [Array<String>] captured stdout and stderr lines depending on mode
-          def execute(*args, **kwargs)
+          # @return [Array(String, String, Process::Status), Object] For `:capture`: stdout, stderr and status. Else, result of {Environment.secure_execute}
+          def execute(*args, mode: :execute, **kwargs)
             Aspera.assert_values(args.first, EXTERNAL_TOOLS) { 'command' }
-            Environment.secure_execute(*args, **kwargs)
+            return capture(*args, **kwargs) if mode.eql?(:capture)
+            Environment.secure_execute(*args, mode: mode, **kwargs)
           end
 
           # Execute external command, capturing and discarding output unless it fails.
@@ -291,6 +302,59 @@ module Aspera
           end
 
           private
+
+          # Execute a tool that reads a file of anybody: the file may be made so that the tool never ends.
+          # After `tool_timeout`, or if this process is interrupted, it is stopped with the processes that it started
+          # (e.g. LibreOffice by its script, Ghostscript by ImageMagick): they are in its process group.
+          # @param args      [Array]   Command name followed by CLI arguments
+          # @param exception [Boolean] `true`: raise if the tool fails
+          # @param kwargs    [Hash]    Options of {Environment.secure_execute}
+          # @raise [Error] if it is not finished after the maximum time
+          # @return [Array(String, String, Process::Status)] stdout, stderr, and status
+          def capture(*args, exception: true, **kwargs)
+            deadline = monotonic_time + tool_timeout
+            pipes = Array.new(2) { IO.pipe }
+            # A process group that is not the one of the terminal cannot read it: no input
+            pid = Environment.secure_execute(*args, mode: :background, in: File::NULL, out: pipes[0].last, err: pipes[1].last, **process_group, **kwargs)
+            waiter = ::Process.detach(pid)
+            pipes.map(&:last).each(&:close)
+            readers = pipes.map { |reader, _| Thread.new { reader.read }.tap { |thread| thread.report_on_exception = false } }
+            # The output ends when all the processes that write it have ended
+            finished = [waiter, *readers].all? { |thread| thread.join([deadline - monotonic_time, 0].max) }
+            Aspera.assert(finished, type: Error) { "#{args.first}: stopped, not finished in #{tool_timeout} seconds" }
+            stdout, stderr = readers.map(&:value)
+            Log.dump(:stdout, stdout, level: :trace1)
+            Log.dump(:stderr, stderr, level: :trace1)
+            status = waiter.value
+            Log.dump(:status, status)
+            raise "Process failed: #{status.exitstatus} (#{stderr})" if exception && !status.success?
+            [stdout, stderr, status]
+          ensure
+            stop(pid, waiter) unless waiter.nil? || finished
+            readers&.each(&:kill)
+            pipes&.flatten&.each(&:close)
+          end
+
+          def monotonic_time = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
+
+          # @return [Hash] Option of `Process.spawn`: the tool is the leader of a new process group (not on Windows)
+          def process_group = Environment.instance.os.eql?(Environment::OS_WINDOWS) ? {} : {pgroup: true}
+
+          # Stop a tool and the processes of its group, also if only these still run. Windows: only the tool.
+          # @param pid    [Integer] Process of the tool
+          # @param waiter [Thread]  Waits for the end of the tool
+          def stop(pid, waiter)
+            if !process_group.empty?
+              ::Process.kill(:KILL, -pid)
+            elsif waiter.alive?
+              ::Process.kill(:KILL, pid)
+            end
+            waiter.join
+            nil
+          rescue Errno::ESRCH, Errno::EPERM
+            # ended meanwhile (`EPERM`: macOS, ended but not waited yet)
+            nil
+          end
 
           # Input options of `ffmpeg` and `ffprobe`: the input is a local file, of one of the formats
           # @param formats [Array<String>] Formats (demuxers) allowed

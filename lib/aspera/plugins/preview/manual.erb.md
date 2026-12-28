@@ -411,6 +411,10 @@ So, at any security level, the tools do not choose by themselves how to read a f
   <%=tool%> checks once that ImageMagick applies its policy: if not (for example on Windows, or when a policy of the system allows all formats), images, text, and PDF without `pdftoppm`, get the error image, and the log tells why.
 - **Video**: `ffmpeg` and `ffprobe` read only the local file, in a format of video or audio container found in its content (MP4, QuickTime, Matroska, WebM, AVI, MPEG-TS, MPEG-PS, ASF, MXF, Ogg, FLV, DV, GXF, raw streams...): not a list of files (`concat`, HLS, DASH) nor a sequence of images, which open other files.
 - **Office documents** are converted by LibreOffice with the settings of the user that runs <%=tool%>: keep macros disabled (the default).
+- **Time**: a tool that is not finished after 600 seconds is stopped, with the processes that it started (on Windows: only the tool), and the file gets the error image.
+  Option `tool_timeout` (in seconds) changes this maximum, for example if `reencode_ffmpeg` converts whole videos.
+  It applies to each execution of a tool: some previews need several.
+  It is available at security level `low` only, or in the configuration.
 
 ### Generation: Read source files and write preview
 

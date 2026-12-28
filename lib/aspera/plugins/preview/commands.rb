@@ -126,6 +126,7 @@ module Aspera
           @option_overwrite = options.get_option(:overwrite)
           # Tell which tool we will use for office docs
           Utils.office_tool = @gen_options.office_conversion
+          Utils.tool_timeout = @gen_options.tool_timeout
           Node::Api.api_options[:cache] = !@option_folder_reset_cache.eql?(:header)
           # Start from the full supported format list, then remove any skipped format.
           @preview_formats_to_generate = Generator::PREVIEW_FORMATS.dup
