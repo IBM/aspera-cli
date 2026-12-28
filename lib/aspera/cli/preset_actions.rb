@@ -23,6 +23,11 @@ module Aspera
 
       # Class-level DSL methods added to the plugin class that includes this module.
       module ClassMethods
+        # Descriptions of the arguments of preset commands
+        PRESET_NAME_DESCRIPTION = 'Preset name, or GLOBAL for the global default preset'
+        PARAM_NAME_DESCRIPTION = 'Option name, or dot-path in an option'
+        private_constant :PRESET_NAME_DESCRIPTION, :PARAM_NAME_DESCRIPTION
+
         # Declare `config preset` and its sub-commands
         def preset_commands
           command :preset, description: 'Manage configuration presets'
@@ -30,28 +35,28 @@ module Aspera
             command :list,     description: 'List all presets', action: ->(**) { Result::ValueList.new(presets.config_presets.keys, name: 'name') }
             command :overview, description: 'Show all options from all presets'
             command :lookup,   description: 'Find preset matching URL and username',
-              arguments: [{name: :criteria, type: Hash, schema: Schema::Registry::PRESET_LOOKUP_CRITERIA}]
+              arguments: [{name: :criteria, description: 'URL and username of the preset to find', type: Hash, schema: Schema::Registry::PRESET_LOOKUP_CRITERIA}]
             command :secure,   description: 'Move secrets to vault', security: :low,
-              arguments: [{name: :config_name, mandatory: false, complete: :preset}]
+              arguments: [{name: :config_name, description: 'Preset to secure (default: all presets)', mandatory: false, complete: :preset}]
             command :show,       description: 'Show a preset',
-              arguments: [{name: :name, type: :identifier, complete: :preset}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset}]
             command :delete,     description: 'Delete a preset', security: :low,
-              arguments: [{name: :name, type: :identifier, complete: :preset}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset}]
             command :get,        description: 'Show a single parameter of a preset',
-              arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :param_name, complete: :preset_parameter}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset}, {name: :param_name, description: PARAM_NAME_DESCRIPTION, complete: :preset_parameter}]
             command :unset,      description: "Remove a parameter from a preset (#{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: 'use set <name> <param> @none:')})", security: :low,
-              arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :param_name, complete: :preset_parameter}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset}, {name: :param_name, description: PARAM_NAME_DESCRIPTION, complete: :preset_parameter}]
             command :set, description: 'Merge into presets: <Hash> of presets, <name> <Hash>, or <name> <param> <value> (@none: removes)', security: :low,
-              arguments: [{name: :name, type: [String, Hash], complete: :preset},
-                          {name: :param_name, type: [String, Hash], mandatory: false, omit_absent: true, complete: :preset_parameter},
-                          {name: :param_value, type: nil, mandatory: false, omit_absent: true, evaluate: :smart, value_of: :param_name}]
+              arguments: [{name: :name, description: 'Preset name, or Hash of presets to merge', type: [String, Hash], complete: :preset},
+                          {name: :param_name, description: 'Option name (dot-path), or Hash of options', type: [String, Hash], mandatory: false, omit_absent: true, complete: :preset_parameter},
+                          {name: :param_value, description: 'Value of the option, `@none:` removes it', type: nil, mandatory: false, omit_absent: true, evaluate: :smart, value_of: :param_name}]
             command :initialize, description: "Initialize a preset with a value (#{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: 'use delete, then set <name> <Hash>')})", security: :low,
-              arguments: [{name: :name, type: :identifier, complete: :preset}, {name: :preset, type: Hash}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset}, {name: :preset, description: 'Options and values of the preset', type: Hash}]
             command :update,     description: "Update a preset with option values (#{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: 'use set <name> <Hash>')})", security: :low,
-              arguments: [{name: :name, type: :identifier, complete: :preset}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset}]
             command :ask,        description: 'Ask for option values interactively', security: :low,
-              arguments: [{name: :name, type: :identifier, complete: :preset},
-                          {name: :option_names, multiple: true, interactive: true}]
+              arguments: [{name: :name, description: PRESET_NAME_DESCRIPTION, type: :identifier, complete: :preset},
+                          {name: :option_names, description: 'Names of the options whose value is asked', multiple: true, interactive: true}]
           end
         end
       end

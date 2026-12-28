@@ -20,6 +20,11 @@ module Aspera
 
       # Class-level DSL methods added to the plugin class that includes this module.
       module ClassMethods
+        # Descriptions of the arguments of vault commands
+        LABEL_DESCRIPTION = 'Label of the secret'
+        ID_DESCRIPTION = 'Secret identifier, for stores that have one'
+        private_constant :LABEL_DESCRIPTION, :ID_DESCRIPTION
+
         # Declare `config vault` and its sub-commands
         def vault_commands
           command :vault, description: 'Manage secrets in the vault'
@@ -36,12 +41,12 @@ module Aspera
               action: ->(**) { Result::ObjectList.new(vault_required.ids.map { |i| {'label' => i[:label], 'fields' => context.vault.fields(i[:label])} }) }
             command(
               :field,    description: 'List field names of a secret by label, without values',
-              arguments: [{name: :label}],
+              arguments: [{name: :label, description: LABEL_DESCRIPTION}],
               action: ->(label:, **) { Result::ValueList.new(context.vault.fields(label), name: 'field') }
             )
             command(
               :show,     description: 'Show a secret by label (or id)',
-              arguments: [{name: :label}, {name: :id, mandatory: false, default: nil}],
+              arguments: [{name: :label, description: LABEL_DESCRIPTION}, {name: :id, description: ID_DESCRIPTION, mandatory: false, default: nil}],
               action: lambda do |label:, id: nil, **|
                 v = vault_required
                 kwargs = id && v.method(:get).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
@@ -50,17 +55,17 @@ module Aspera
             )
             command(
               :create,   description: 'Add a new secret to the vault', security: :low,
-              arguments: [{name: :secret, type: Hash, schema: Schema::Registry::VAULT_SECRET}],
+              arguments: [{name: :secret, description: 'Secret to store, with its label', type: Hash, schema: Schema::Registry::VAULT_SECRET}],
               action: lambda do |secret:, **|
                 vault_required.set(secret.symbolize_keys)
                 Result::Status.new('Secret added')
               end
             )
             command :delete, description: 'Delete a secret by label (or id)', security: :low,
-              arguments: [{name: :label}, {name: :id, mandatory: false, default: nil}]
+              arguments: [{name: :label, description: LABEL_DESCRIPTION}, {name: :id, description: ID_DESCRIPTION, mandatory: false, default: nil}]
             command(
               :password, description: 'Set a new password for the vault', security: :low,
-              arguments: [{name: :new_password}],
+              arguments: [{name: :new_password, description: 'New password of the vault'}],
               action: lambda do |new_password:, **|
                 Aspera.assert(vault_required.respond_to?(:change_password), 'Vault does not support password change', type: Cli::BadArgument)
                 vault_required.change_password(new_password)
@@ -68,9 +73,9 @@ module Aspera
               end
             )
             command :import, description: 'Import secrets from a JSON array (supports --bulk)', security: :low,
-              arguments: [{name: :secrets, type: Array, schema: {type: 'array', items: {'$ref' => Schema::Registry::VAULT_SECRET}}}]
+              arguments: [{name: :secrets, description: 'Secrets to store, each with its label', type: Array, schema: {type: 'array', items: {'$ref' => Schema::Registry::VAULT_SECRET}}}]
             command :check, description: 'Check that a reference to a store of option vault can be read, without its value',
-              arguments: [{name: :reference, evaluate: :none}]
+              arguments: [{name: :reference, description: 'Reference //<STORE>/<PATH>[#<FIELD>], with or without @vault:', evaluate: :none}]
           end
         end
       end

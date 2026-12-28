@@ -24,25 +24,30 @@ module Aspera
 
       # Class-level DSL methods added to the plugin class that includes this module.
       module ClassMethods
+        # Descriptions of arguments used by several commands
+        FOLDER_DESCRIPTION = 'Plugin folder (default: folder plugins of the configuration folder)'
+        MARKET_DESCRIPTION = 'Name of a declared market, or URL or path of a market (security level low)'
+        private_constant :FOLDER_DESCRIPTION, :MARKET_DESCRIPTION
+
         # Declare the sub-commands of `config plugins`
         def plugins_commands
           commands_under :plugins do
             command :list, description: 'List all plugins, with their version, source (builtin, local or market), market and status'
             command :show, description: 'Show the details of a plugin: source, version, form, capabilities, dependencies, gems, security level',
-              arguments: [{name: :name}]
+              arguments: [{name: :name, description: 'Plugin name'}]
             command :create, description: 'Create the skeleton of a new plugin bundle: manifest, commands, spec', security: :low,
               arguments: [
-                {name: :name},
-                {name: :folder, mandatory: false, complete: :folder, access: :write}
+                {name: :name, description: 'Name of the new plugin: lowercase letters, digits, _'},
+                {name: :folder, description: FOLDER_DESCRIPTION, mandatory: false, complete: :folder, access: :write}
               ]
             commands_under :market, description: 'Markets of plugins (option plugin, key market)' do
               command :list, description: 'List the declared markets: URL, number of plugins, status'
               command :browse, description: 'List the plugins of a market, or of all declared markets: version, title, families, compatibility, version installed',
-                arguments: [{name: :market, description: 'Name of a declared market, or URL or path of a market (security level low)', mandatory: false, default: nil}]
+                arguments: [{name: :market, description: MARKET_DESCRIPTION, mandatory: false, default: nil}]
               command :show, description: 'Show the manifest of a plugin of a market, its compatibility, the version installed, and its documentation (SKILL.md, else README.md)',
                 arguments: [{name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'}]
               command :search, description: 'Find the plugins of the declared markets whose name, title, description or keywords contain all the words',
-                arguments: [{name: :words, multiple: true}]
+                arguments: [{name: :words, description: 'Words to find, all of them must match', multiple: true}]
               command :pack, description: 'Write a pack of plugins for a host without access to the markets: plugins, family:<FAMILY>, and their dependencies; engine:<VERSION>: plugin API of the target', security: :low,
                 arguments: [
                   {name: :file, description: 'Pack to write (.tgz)', complete: :file, access: :write},
@@ -50,35 +55,35 @@ module Aspera
                 ]
               command :index, description: 'Validate the bundles of the folder of a market, then write the plugins of its index market.yaml, or check that it is up to date', security: :low,
                 arguments: [
-                  {name: :folder, complete: :folder, access: :write},
-                  {name: :mode, mandatory: false, default: :write, allowed: %i[write check]}
+                  {name: :folder, description: 'Folder of the market', complete: :folder, access: :write},
+                  {name: :mode, description: 'write the index, or only check it (default: write)', mandatory: false, default: :write, allowed: %i[write check]}
                 ]
             end
             command :outdated, description: 'Plugins installed from markets: newer version in their market, installed version withdrawn'
             command :update, description: 'Install the newest compatible version of the plugins installed from markets, or of one (option dry_run: only show them)', security: :low,
-              arguments: [{name: :plugin, mandatory: false, default: nil}]
+              arguments: [{name: :plugin, description: 'Name of an installed plugin (default: all)', mandatory: false, default: nil}]
             command :verify, description: 'Plugins installed from markets: files changed since their installation (SHA-256 of the receipt)'
             command :export, description: 'Write a lock file of the plugins installed from markets: version, commit, SHA-256 of their files',
-              arguments: [{name: :file, complete: :file, access: :write}]
+              arguments: [{name: :file, description: 'Lock file to write', complete: :file, access: :write}]
             command :import, description: 'Install the plugins of a lock file, in its versions, their files checked (option dry_run: only show them)', security: :low,
               arguments: [
-                {name: :file, complete: :file, access: :read},
-                {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
+                {name: :file, description: 'Lock file to read', complete: :file, access: :read},
+                {name: :folder, description: FOLDER_DESCRIPTION, mandatory: false, complete: :folder, access: :write}
               ]
             command :uninstall, description: 'Remove a plugin installed from a market, if no plugin needs it; lists what it leaves (presets, vault entries, cache)', security: :low,
-              arguments: [{name: :plugin}]
+              arguments: [{name: :plugin, description: 'Name of an installed plugin'}]
             command :install, description: 'Install a plugin of a market, and its dependencies (option dry_run: only show them)', security: :low,
               arguments: [
                 {name: :plugin, description: '<MARKET>/<PLUGIN>, or <PLUGIN> if a single market has it'},
-                {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
+                {name: :folder, description: FOLDER_DESCRIPTION, mandatory: false, complete: :folder, access: :write}
               ]
             commands_under :family, description: 'Families of plugins of the markets' do
               command :list, description: 'List the families of a market, or of all declared markets, with their plugins',
-                arguments: [{name: :market, mandatory: false, default: nil}]
+                arguments: [{name: :market, description: MARKET_DESCRIPTION, mandatory: false, default: nil}]
               command :install, description: 'Install the plugins of a family and their dependencies: all or nothing (option dry_run: only show them)', security: :low,
                 arguments: [
                   {name: :family, description: '<MARKET>/<FAMILY>, or <FAMILY> if a single market declares it'},
-                  {name: :folder, description: 'Plugin folder (default: folder plugins of the configuration folder)', mandatory: false, complete: :folder, access: :write}
+                  {name: :folder, description: FOLDER_DESCRIPTION, mandatory: false, complete: :folder, access: :write}
                 ]
             end
           end

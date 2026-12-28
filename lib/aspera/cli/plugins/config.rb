@@ -104,8 +104,8 @@ module Aspera
         # Starts the browser
         command :documentation, description: 'Open the documentation in the default browser', security: :medium,
           arguments: [
-            {name: :location, type: Symbol, mandatory: false, default: :github, allowed: %i[github local toc]},
-            {name: :section, mandatory: false}
+            {name: :location, description: 'github: web page, local: installed manual, toc: its titles', type: Symbol, mandatory: false, default: :github, allowed: %i[github local toc]},
+            {name: :section, description: 'Anchor of the section of the manual to show', mandatory: false}
           ]
         command(
           :skill, description: 'Display the agent skill: how an AI drives IBM Aspera products with ascli (same as llms.txt)',
@@ -118,8 +118,8 @@ module Aspera
         command(
           :genkey, description: 'Generate a new RSA private key',
           arguments: [
-            {name: :private_key_path, complete: :file, access: :write},
-            {name: :private_key_length, type: Integer, mandatory: false, default: OAuth::Jwt::DEFAULT_PRIV_KEY_LENGTH}
+            {name: :private_key_path, description: 'File to write the private key to', complete: :file, access: :write},
+            {name: :private_key_length, description: 'Size of the key in bits (default: 4096)', type: Integer, mandatory: false, default: OAuth::Jwt::DEFAULT_PRIV_KEY_LENGTH}
           ],
           action: lambda do |private_key_path:, private_key_length: OAuth::Jwt::DEFAULT_PRIV_KEY_LENGTH, **|
             OAuth::Jwt.generate_rsa_private_key(path: private_key_path, length: private_key_length)
@@ -127,32 +127,32 @@ module Aspera
           end
         )
         command :pubkey, description: 'Show the public key of an RSA private key',
-          arguments: [{name: :private_key_pem}],
+          arguments: [{name: :private_key_pem, description: 'PEM private key, e.g. `@file:<PATH>`'}],
           action: ->(private_key_pem:, **) { Result::Text.new(OpenSSL::PKey::RSA.new(private_key_pem).public_key.to_s) }
         command :remote_certificate, description: 'Retrieve the certificate chain of a remote HTTPS server'
         command :echo, read_only: true, description: 'Show the value of a given argument',
-          arguments: [{name: :value, type: nil}],
+          arguments: [{name: :value, description: 'Value to show, e.g. an extended value', type: nil}],
           action: ->(value:, **) { Result.auto(value) }
         command :download, description: 'Download a file from a URL',
           arguments: [
-            {name: :file_url},
-            {name: :file_dest, mandatory: false, complete: :file, access: :write}
+            {name: :file_url, description: 'URL of the file'},
+            {name: :file_dest, description: 'Destination file (default: in folder of option to_folder)', mandatory: false, complete: :file, access: :write}
           ]
         command :web_login, description: 'Web login for ascli on another host (option ui.web_auth=paste): open the login page, show a code to paste there',
           security: :low,
-          arguments: [{name: :code}]
+          arguments: [{name: :code, description: 'Login code given by ascli on the other host'}]
         command :tokens, description: 'Manage OAuth tokens'
         command :plugins, description: 'Manage CLI plugins'
         command(
           :detect, description: 'Detect the Aspera product from a URL (interactive)',
-          arguments: [{name: :params, type: Hash, mandatory: false, default: {}, schema: Schema::Registry::DETECT_OPTIONS}],
+          arguments: [{name: :params, description: 'URL to look at and plugin to try (else asked)', type: Hash, mandatory: false, default: {}, schema: Schema::Registry::DETECT_OPTIONS}],
           action: lambda do |params:, **|
             Result::ObjectList.new(@wizard.identify_plugins_for_url(url: ask_url(params), plugin_name: params['plugin']).freeze)
           end
         )
         command(
           :wizard, description: 'Run the setup wizard for an Aspera product (interactive)', security: :low,
-          arguments: [{name: :params, type: Hash, mandatory: false, default: {}, schema: Schema::Registry::WIZARD_OPTIONS}],
+          arguments: [{name: :params, description: 'URL, plugin and preset settings of the wizard', type: Hash, mandatory: false, default: {}, schema: Schema::Registry::WIZARD_OPTIONS}],
           action: lambda do |params:, **|
             apps = @wizard.identify_plugins_for_url(url: ask_url(params), plugin_name: params['plugin']).freeze
             # Options of the plugin (`--username`, `--password`, `--private-key`, ...) are read from the command line.
@@ -170,7 +170,7 @@ module Aspera
         command :coffee, description: 'Show a coffee image', action: ->(**) { Result::Image.new(COFFEE_IMAGE_URL) }
         command(
           :image, description: 'Show an image',
-          arguments: [{name: :image_uri, type: nil}],
+          arguments: [{name: :image_uri, description: 'URL of the image', type: nil}],
           # A `file:` URL reads a local file chosen by the client: checked against the security level (refused at `high`), like `access: :read`.
           action: lambda do |image_uri:, **|
             image_uri = UriReader.file_url(Security.instance.readable_path(UriReader.file_path(image_uri))) if image_uri.is_a?(String) && UriReader.file?(image_uri)
@@ -190,7 +190,7 @@ module Aspera
         command :smtp_settings, description: 'Show the current SMTP settings', action: ->(**) { Result::SingleObject.new(context.mailer.email_settings) }
         command(
           :proxy_check, description: 'Check the proxies used for a given URL: of option http.proxy (PAC script or URL)',
-          arguments: [{name: :server_url}],
+          arguments: [{name: :server_url, description: 'URL to reach through the proxy'}],
           action: lambda do |server_url:, **|
             proxy_list = http_config.proxies(server_url)
             Aspera.assert(!proxy_list.nil?, type: Cli::BadArgument) { 'No proxy configured, use --http.proxy.pac or --http.proxy.url' }
@@ -201,10 +201,10 @@ module Aspera
         command :initdemo, description: 'Initialize the demo server preset', security: :low
         vault_commands
         command :commands, description: 'List all available commands, of all plugins or only the given one, optionally under a command path',
-          arguments: [{name: :plugin_name, mandatory: false, default: nil},
-                      {name: :command_path, multiple: true, mandatory: false, default: nil}]
+          arguments: [{name: :plugin_name, description: 'Plugin whose commands are listed (default: all)', mandatory: false, default: nil},
+                      {name: :command_path, description: 'Command under which commands are listed', multiple: true, mandatory: false, default: nil}]
         command :options, description: 'List all options available for a plugin',
-          arguments: [{name: :plugin_name}]
+          arguments: [{name: :plugin_name, description: 'Plugin name'}]
         command :test, description: 'Internal test commands'
         command :platform, description: 'Show the current platform/architecture', action: ->(**) { Result::Text.new(Environment.instance.architecture) }
         command :completion, description: 'Shell completion: activation scripts and next words'
@@ -213,17 +213,17 @@ module Aspera
         commands_under :remote_certificate do
           command(
             :chain, description: 'Show the full certificate chain as PEM',
-            arguments: [{name: :remote_url}],
+            arguments: [{name: :remote_url, description: 'URL of the HTTPS server'}],
             action: ->(remote_url:, **) { Result::Text.new(remote_certificate_chain(remote_url).map(&:to_pem).join("\n")) }
           )
           command(
             :only, description: 'Show only the server certificate as PEM',
-            arguments: [{name: :remote_url}],
+            arguments: [{name: :remote_url, description: 'URL of the HTTPS server'}],
             action: ->(remote_url:, **) { Result::Text.new(remote_certificate_chain(remote_url).first.to_pem) }
           )
           command(
             :name, description: 'Show the CN of the server certificate',
-            arguments: [{name: :remote_url}],
+            arguments: [{name: :remote_url, description: 'URL of the HTTPS server'}],
             action: ->(remote_url:, **) { Result::Text.new(remote_certificate_chain(remote_url).first.subject.to_a.find { |name, _, _| name == 'CN' }[1]) }
           )
         end
@@ -244,7 +244,7 @@ module Aspera
             end
           )
           command :show, description: 'Show details of a cached OAuth token',
-            arguments: [{name: :token_id, type: :identifier}]
+            arguments: [{name: :token_id, description: 'Token identifier, as shown by `tokens list`', type: :identifier}]
         end
 
         plugins_commands
@@ -282,8 +282,8 @@ module Aspera
           command(
             :throw, description: 'Raise an exception (for testing)',
             arguments: [
-              {name: :exception_class_name},
-              {name: :exception_text}
+              {name: :exception_class_name, description: 'Ruby exception class to raise'},
+              {name: :exception_text, description: 'Message of the exception'}
             ],
             action: lambda do |exception_class_name:, exception_text:, **|
               type = Object.const_get(exception_class_name)

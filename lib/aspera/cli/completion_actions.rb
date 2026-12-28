@@ -27,9 +27,9 @@ module Aspera
         def completion_commands
           commands_under :completion do
             command :words, description: 'List words that can follow the given words',
-              arguments: [{name: :words, multiple: true, mandatory: false, evaluate: :none}]
+              arguments: [{name: :words, description: 'Words of the command line to complete', multiple: true, mandatory: false, evaluate: :none}]
             command :candidates, description: 'Complete the last word, with descriptions and a directive for the shell (used by completion scripts)',
-              arguments: [{name: :words, multiple: true, mandatory: false, evaluate: :none}]
+              arguments: [{name: :words, description: 'Words of the command line to complete', multiple: true, mandatory: false, evaluate: :none}]
             COMPLETION_SHELLS.each_key do |shell|
               command shell, description: "Generate #{shell} completion script, to evaluate in shell",
                 action: ->(**) { completion_script(shell) }
