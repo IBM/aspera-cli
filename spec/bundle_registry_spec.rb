@@ -465,13 +465,14 @@ module Aspera
         expect(resolved { 2.times { registry.plugin_of_file(__FILE__) } }).to(match_array([*bundles, single, __FILE__]))
       end
 
-      it 'resolves the path of each plugin each time a command adds sources, not for each option declared' do
-        paths = BundleRegistry.instance.names.map { |name| BundleRegistry.instance[name].path }
+      it 'resolves the folder of each bundle each time a command adds sources, not for each option declared' do
+        # Not single files: `config.rb` is also resolved as the file of its options
+        paths = BundleRegistry.instance.names.map { |name| BundleRegistry.instance[name] }.select(&:bundle?).map(&:path)
         Dir.mktmpdir do |home|
           2.times do
             calls = resolved { Cli::Runner.new(%w[config echo x --version-check-days=0], main_folder: home, config_file: nil).run_with_result }
             # Folder of the gem, folders of option `plugin.folder`
-            expect(calls.tally.slice(*paths).values).to(all(be <= 3))
+            expect(calls.tally.slice(*paths).values).to(all(be <= 3).and(have_attributes(size: paths.size)))
           end
         end
       end
