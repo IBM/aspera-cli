@@ -374,11 +374,11 @@ RSpec.describe(Aspera::Secret::Hider) do
         # many `://` not after a scheme, in what would be the rest of a URL: the rest is not read again at each one
         '1://' * 270_000, '-a://' * 210_000
       ].each do |text|
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        started = Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID)
         expect(hider.hide_serialized_secrets(text)).to(be(text))
         text = "#{text} #{link}"
         expect(hider.hide_serialized_secrets(text)).to(eq(text.sub("Xb.#{token}", '🔑')))
-        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to(be < max_seconds)
+        expect(Process.clock_gettime(Process::CLOCK_PROCESS_CPUTIME_ID) - started).to(be < max_seconds)
       end
     end
 
@@ -430,9 +430,11 @@ RSpec.describe(Aspera::Secret::Hider) do
       token = SecureRandom.urlsafe_base64(200)
       expect(hider.url_tokens("https://dl.example.com/d/1/#{token}/download")).to(eq([token]))
       expect(hider.url_tokens("/files/1?sig=#{token}&lang=en")).to(eq([token]))
-      expect(hider.url_tokens("https://host/x/#{SecureRandom.alphanumeric(32)}").size).to(eq(1))
+      # Different characters, and the three kinds: random characters only do not always look like a token (about 1 in 250)
+      characters = [*'c'..'z', *'C'..'Z', *'2'..'9']
+      expect(hider.url_tokens("https://host/x/#{characters.sample(29, random: SecureRandom).join}a1B").size).to(eq(1))
       # A segment with a short prefix, e.g. the signature of a signed link: `XZ.<SIGNATURE>`
-      signature = "#{SecureRandom.alphanumeric(29)}a1B"
+      signature = "#{characters.sample(29, random: SecureRandom).join}a1B"
       expect(hider.url_tokens("https://host/v2/Xg.14170963/XZ.#{signature}/file.pdf")).to(eq(["XZ.#{signature}"]))
     end
 
