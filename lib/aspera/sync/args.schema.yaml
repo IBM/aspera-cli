@@ -72,6 +72,13 @@ properties:
         direction:
           type: string
           x-cli-option: true
+        symbolic_links:
+          type: string
+          enum:
+            - copy
+            - skip
+            - follow
+          x-cli-option: true
         checksum:
           type: string
           x-cli-option: true

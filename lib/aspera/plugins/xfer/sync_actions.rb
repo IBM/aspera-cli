@@ -264,7 +264,7 @@ module Aspera
             end
           end
           sync_local_paths('sync_info: local_db_dir (database of the session, by default in the local folder)', Sync::Operations.local_db_folder(sync_info)) { |path| security.writable_path(path) }
-          check_sync_links(session, direction) if sync_info.key?('local')
+          check_sync_links(session, direction)
           nil
         end
 
@@ -279,7 +279,7 @@ module Aspera
           raise Cli::BadArgument, "#{what}: #{e.message}"
         end
 
-        # Symbolic links of a sync in `conf` format, at level `medium`: `follow` sends the file that a link of the local folder leads to, maybe outside of
+        # Symbolic links of a sync (both formats of `sync_info`), at level `medium`: `follow` sends the file that a link of the local folder leads to, maybe outside of
         # `allowed_paths`, and `copy` (the default of `async`, except on Windows) creates in the local folder the links of the remote folder, which lead anywhere.
         # @param session   [Hash]   Parameters of `async`: `symbolic_links` is set to `skip` when links would be created by default
         # @param direction [Symbol] Direction of the sync

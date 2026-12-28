@@ -14,6 +14,8 @@ require_relative '../lib/aspera/plugins/orchestrator/commands'
 require_relative '../lib/aspera/plugins/cos/commands'
 require_relative '../lib/aspera/plugins/transferd/commands'
 require_relative '../lib/aspera/plugins/preview/commands'
+require 'base64'
+require 'json'
 require 'securerandom'
 require 'fileutils'
 require 'tmpdir'
@@ -148,6 +150,25 @@ module Aspera
           # The parameters of a sync are not kept for the next one of the process
           sync
           expect(started.size).to(eq(2))
+        end
+
+        # The links of the server are not created in the local folder: same rule in both formats of the parameters of async
+        it 'does not let a pull create symbolic links, whatever the format of the parameters' do
+          executed = []
+          allow(Aspera::Ascp::Installation.instance).to(receive(:path).and_call_original)
+          allow(Aspera::Ascp::Installation.instance).to(receive(:path).with(:async).and_return('async'))
+          allow(Aspera::Environment).to(receive(:secure_execute)) { |*args, **| executed.push(args) }
+          security = {level: 'medium', allowed_paths: [home], writable_paths: [home]}
+          pull = lambda do |sync_info|
+            Runner.new(['server', 'sync', 'pull', '/remote', "@json:#{sync_info.to_json}", "--to-folder=#{home}", '--preset=srv', "--security=@json:#{security.to_json}", '--version-check-days=0']).run_with_result
+          end
+          pull.call({sessions: [{name: 'x'}]})
+          expect(executed.size).to(eq(1))
+          expect(executed.first.each_cons(2)).to(include(%w[--symbolic-links skip]))
+          pull.call({name: 'x'})
+          expect(started.size).to(eq(1))
+          expect(JSON.parse(Base64.strict_decode64(started.first.args.first.delete_prefix('--conf64=')))).to(include('symbolic_links' => 'skip'))
+          expect { pull.call({sessions: [{name: 'x', symbolic_links: 'copy'}]}) }.to(raise_error(BadArgument, /sync_info: symbolic_links: copy.*disabled by security level medium/))
         end
 
         it 'refuses another host or a proxy, in the parameters of async or in option ts' do

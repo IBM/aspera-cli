@@ -168,6 +168,40 @@ module Aspera
           expect(pushed).not_to(have_key('symbolic_links'))
         end
 
+        it 'does not let links lead outside in the format of the command line: same rule' do
+          session = {'name' => 's', 'direction' => 'pull', 'local_dir' => writable, 'remote_dir' => '/'}
+          expect { host.check_sync_local_access({'sessions' => [session.merge('symbolic_links' => 'copy')]}) }
+            .to(raise_error(BadArgument, /sync_info: symbolic_links: copy.*disabled by security level medium/))
+          expect(host.check_sync_local_access({'sessions' => [session.merge('symbolic_links' => 'follow')]})).to(be_nil)
+          # Not given: links are not created by a pull
+          pulled = {'sessions' => [session.dup]}
+          host.check_sync_local_access(pulled)
+          expect(pulled['sessions'].first['symbolic_links']).to(eq('skip'))
+          push = session.merge('direction' => 'push', 'local_dir' => allowed, 'local_db_dir' => writable)
+          expect { host.check_sync_local_access({'sessions' => [push.merge('symbolic_links' => 'follow')]}) }
+            .to(raise_error(BadArgument, /sync_info: symbolic_links: follow.*disabled by security level medium/))
+          pushed = {'sessions' => [push.dup]}
+          host.check_sync_local_access(pushed)
+          expect(pushed['sessions'].first).not_to(have_key('symbolic_links'))
+        end
+
+        it 'checks the file of a filter rule that reads its patterns from a file, not a pattern' do
+          patterns = File.join(allowed, 'patterns').tap { |path| File.write(path, "*.tmp\n") }
+          %w[include_from exclude_from].each do |rule|
+            expect { host.check_sync_local_access(conf('pull', writable, 'filters' => [{'rule' => 'exclude', 'value' => '*.tmp'}, {'rule' => rule, 'value' => File.join(outside, 'x')}])) }
+              .to(raise_error(BadArgument, /sync_info: filters.1.value: no such file in security.allowed_paths/))
+            expect(host.check_sync_local_access(conf('pull', writable, 'filters' => [{'rule' => rule, 'value' => patterns}]))).to(be_nil)
+          end
+          # A pattern is not a path
+          expect(host.check_sync_local_access(conf('pull', writable, 'filters' => [{'rule' => 'include', 'value' => File.join(outside, '*')}, {'rule' => 'exclude', 'value' => '/etc/*'}]))).to(be_nil)
+        end
+
+        it 'refuses a key that is not a parameter in an element of a list' do
+          expect { host.check_sync_local_access(conf('pull', writable, 'filters' => [{'rule' => 'exclude', 'value' => '*.tmp', 'other_key' => 1}])) }
+            .to(raise_error(BadArgument, /sync_info: filters.0.other_key.*disabled by security level medium/))
+          expect(host.check_sync_local_access(conf('pull', writable, 'transfer_threads' => [{'size' => -1, 'threads' => 2}]))).to(be_nil)
+        end
+
         it 'checks the parameters given in the format of the command line' do
           session = {'name' => 's', 'direction' => 'pull', 'local_dir' => outside, 'remote_dir' => '/'}
           expect { host.check_sync_local_access({'sessions' => [session]}) }

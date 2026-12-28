@@ -9,6 +9,7 @@ $comment: >-
   x-unit         [String]         Time unit of the integer value (e.g. `ms`), the command line option is a DURATION
   x-security     [String]         Most restrictive security level that allows the parameter (it executes, or cannot be checked)
   x-local-path   [String]         Local file or folder: `read`, `write`, or `sync` (the synchronized folder)
+  x-local-path-unless [Hash]      Key of the same object, and its values for which the value is not a local path (e.g. a pattern)
   `x-` fields are also documented in `command_line_builder.rb`
 type: object
 required:
@@ -151,6 +152,12 @@ properties:
             On include or exclude, the filter's pattern. On include_from
             or exclude_from, the path containing filter specifications
           type: string
+          # A local file that `async` reads, unless the rule takes a pattern
+          x-local-path: read
+          x-local-path-unless:
+            rule:
+              - include
+              - exclude
   exclude_dirs_older_than:
     description:
       Don't scan directories with a recursive modified time older than

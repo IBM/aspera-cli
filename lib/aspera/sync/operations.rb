@@ -301,20 +301,39 @@ module Aspera
             sync_info['sessions'].each_with_index.flat_map { |session, index| schema_local_parameters(session, ARGS_SESSION_SCHEMA.current, ['sessions', index]) }
         end
 
-        # @param value  [Object] Parameters of `async`, or a part of them
+        # @param value  [Object] Parameters of `async`, or a part of them: an object, or a list of objects (e.g. `filters`)
         # @param schema [Hash]   Schema of `value`
-        # @param path   [Array]  Keys from the parameters to `value`
+        # @param path   [Array]  Keys, and indexes in lists, from the parameters to `value`
         # @return [Array<Array(String, Symbol, Object)>] See `local_parameters`
         def schema_local_parameters(value, schema, path)
+          if value.is_a?(Array)
+            items = schema['items']
+            return [] unless items.is_a?(Hash) && items.key?('properties')
+            return value.each_with_index.flat_map { |item, index| schema_local_parameters(item, items, path + [index]) }
+          end
           return [] unless value.is_a?(Hash)
           value.flat_map do |key, item|
             name = (path + [key]).join('.')
             property = schema['properties']&.fetch(key.to_s, nil)
             next [[name, :unknown, item]] if property.nil?
-            kind = property['x-security'] || property['x-local-path']
+            kind = property['x-security'] || local_path_kind(property, value)
             next [[name, kind.to_sym, item]] unless kind.nil?
-            property.key?('properties') ? schema_local_parameters(item, property, path + [key]) : []
+            property.key?('properties') || property.key?('items') ? schema_local_parameters(item, property, path + [key]) : []
           end
+        end
+
+        # A value is a local path or not after another key of the same object, e.g. the `value` of a filter is a file or a pattern, after its `rule`.
+        # It is a path unless that key has a value listed in `x-local-path-unless`: also when the key is missing, or has a value that is not known.
+        # @param property [Hash] Schema of the parameter
+        # @param object   [Hash] Object that has the parameter
+        # @return [String, nil] `x-local-path` of the parameter if its value is a local path
+        def local_path_kind(property, object)
+          kind = property['x-local-path']
+          return kind if kind.nil? || !property.key?('x-local-path-unless')
+          not_a_path = property['x-local-path-unless'].any? do |key, values|
+            values.include?(object.find { |name, _| name.to_s.eql?(key) }&.last)
+          end
+          not_a_path ? nil : kind
         end
 
         def session_name(sync_info)

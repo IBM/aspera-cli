@@ -108,6 +108,12 @@ RSpec.describe(Aspera::Sync::Operations) do
       {'sessions' => [{'name' => 's2', 'local_dir' => '/l', 'remote_dir' => '/r'}.merge(session)]}
     end
 
+    it 'gives the handling of symbolic links to async (args)' do
+      expect(start_args(args_info('direction' => 'pull', 'symbolic_links' => 'skip'), {}).each_cons(2)).to(include(%w[--symbolic-links skip]))
+      expect(start_args(args_info('direction' => 'pull'), {}).grep(/symbolic/)).to(be_empty)
+      expect { start_args(args_info('symbolic_links' => 'other'), {}) }.to(raise_error(Aspera::ParameterError, /symbolic_links/))
+    end
+
     it 'runs async without a transfer agent (conf)' do
       expect(Aspera::Agent::Factory).not_to(receive(:instance))
       expect(start_conf(conf_info, {}).dig('remote', 'host')).to(eq('h'))
@@ -286,6 +292,25 @@ RSpec.describe(Aspera::Sync::Operations) do
       names = ->(method) { method.parameters.filter_map { |type, name| name if type.eql?(:key) } }
       agent = [Aspera::Plugins::Direct::Agent, Aspera::Agent::Base].flat_map { |klass| names.call(klass.instance_method(:initialize)) }
       expect(names.call(described_class.method(:run_async)) + described_class.const_get(:IGNORED_AGENT_OPTIONS)).to(match_array(agent))
+    end
+  end
+
+  describe '.local_parameters' do
+    it 'lists, in the elements of a list, the file of a filter rule and the keys that are not parameters' do
+      filters = [
+        {'rule' => 'exclude', 'value' => '*.tmp'},
+        {'rule' => 'exclude_from', 'value' => '/f/excluded'},
+        {'rule' => 'include_from', 'value' => '/f/included'},
+        # Only the rules that take a pattern have a value that is not a file
+        {'rule' => 'other', 'value' => '/f/other', 'key' => 1}
+      ]
+      expect(described_class.local_parameters(conf_local.merge('filters' => filters))).to(contain_exactly(
+        ['local.path', :sync, '/l'],
+        ['filters.1.value', :read, '/f/excluded'],
+        ['filters.2.value', :read, '/f/included'],
+        ['filters.3.value', :read, '/f/other'],
+        ['filters.3.key', :unknown, 1]
+      ))
     end
   end
 
