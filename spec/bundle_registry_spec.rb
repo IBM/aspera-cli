@@ -380,6 +380,103 @@ module Aspera
       end
     end
 
+    describe '#plugin_of_file' do
+      # @return [Array<String>] Paths given to `File.realpath` by the block
+      def resolved
+        paths = []
+        allow(File).to(receive(:realpath).and_wrap_original) do |original, *args|
+          paths.push(args.first)
+          original.call(*args)
+        end
+        yield
+        paths
+      end
+
+      it 'gives the bundle whose folder holds the file, the plugin of a single file, or none' do
+        bundle = write_bundle(folder, 'spec_bundle_two')
+        single = write_single(folder, 'spec_bundle_one')
+        write_bundle(folder, 'spec_bundle_two_more')
+        scan(folder)
+        2.times do
+          expect(registry.plugin_of_file(File.join(bundle, 'commands.rb'))).to(be(registry[:spec_bundle_two]))
+          expect(registry.plugin_of_file(File.join(folder, 'spec_bundle_two_more', 'commands.rb'))).to(be(registry[:spec_bundle_two_more]))
+          expect(registry.plugin_of_file(single)).to(be(registry[:spec_bundle_one]))
+          # A file that does not exist, a folder of plugins, a file of the engine
+          expect(registry.plugin_of_file(File.join(folder, 'missing', 'commands.rb'))).to(be_nil)
+          expect(registry.plugin_of_file(folder)).to(be_nil)
+          expect(registry.plugin_of_file(__FILE__)).to(be_nil)
+        end
+      end
+
+      it 'resolves links: a plugin is found by the path of the link, and by the path of its target' do
+        skip('links need a privilege on Windows') if Environment.instance.os.eql?(Environment::OS_WINDOWS)
+        target = write_bundle(other, 'spec_bundle_two')
+        single = write_single(other, 'spec_bundle_one')
+        link = File.join(folder, 'spec_bundle_two')
+        File.symlink(target, link)
+        File.symlink(single, File.join(folder, 'spec_bundle_one.rb'))
+        scan(folder)
+        [link, target].each { |path| expect(registry.plugin_of_file(File.join(path, 'commands.rb'))).to(be(registry[:spec_bundle_two])) }
+        [File.join(folder, 'spec_bundle_one.rb'), single].each { |path| expect(registry.plugin_of_file(path)).to(be(registry[:spec_bundle_one])) }
+      end
+
+      it 'finds the plugins of a folder added later, and gives a plugin with its current security level' do
+        scan(folder)
+        bundle = write_bundle(other, 'spec_bundle_two')
+        file = File.join(bundle, 'commands.rb')
+        expect(registry.plugin_of_file(file)).to(be_nil)
+        scan(other)
+        expect(registry.plugin_of_file(file)&.name).to(eq(:spec_bundle_two))
+        registry.add_source(other, security: :low)
+        expect(registry.plugin_of_file(file).security).to(eq(:low))
+      end
+
+      it 'finds a plugin installed in a folder already scanned, once it is registered' do
+        write_bundle(folder, 'spec_bundle_two')
+        scan(folder)
+        file = File.join(folder, 'spec_bundle_new', 'commands.rb')
+        expect(registry.plugin_of_file(file)).to(be_nil)
+        write_bundle(folder, 'spec_bundle_new')
+        registry.scan
+        expect(registry.plugin_of_file(file)&.name).to(eq(:spec_bundle_new))
+      end
+
+      it 'resolves again the links after a source is added, as each command does' do
+        skip('links need a privilege on Windows') if Environment.instance.os.eql?(Environment::OS_WINDOWS)
+        targets = %w[before after].map { |name| write_bundle(File.join(other, name).tap { |path| FileUtils.mkdir_p(path) }, 'spec_bundle_two') }
+        link = File.join(folder, 'spec_bundle_two')
+        File.symlink(targets.first, link)
+        scan(folder)
+        expect(registry.plugin_of_file(File.join(targets.first, 'commands.rb'))&.name).to(eq(:spec_bundle_two))
+        File.delete(link)
+        File.symlink(targets.last, link)
+        registry.add_source(folder)
+        expect(registry.plugin_of_file(File.join(targets.last, 'commands.rb'))&.name).to(eq(:spec_bundle_two))
+        expect(registry.plugin_of_file(File.join(targets.first, 'commands.rb'))).to(be_nil)
+      end
+
+      it 'resolves each path once until the plugins or the sources change' do
+        bundles = %w[spec_bundle_two spec_bundle_three].map { |name| write_bundle(folder, name) }
+        single = write_single(folder, 'spec_bundle_one')
+        files = [*bundles.map { |bundle| File.join(bundle, 'commands.rb') }, __FILE__]
+        scan(folder)
+        expect(resolved { 5.times { files.each { |file| registry.plugin_of_file(file) } } }).to(match_array([*bundles, single, *files]))
+        registry.add_source(other)
+        expect(resolved { 2.times { registry.plugin_of_file(__FILE__) } }).to(match_array([*bundles, single, __FILE__]))
+      end
+
+      it 'resolves the path of each plugin each time a command adds sources, not for each option declared' do
+        paths = BundleRegistry.instance.names.map { |name| BundleRegistry.instance[name].path }
+        Dir.mktmpdir do |home|
+          2.times do
+            calls = resolved { Cli::Runner.new(%w[config echo x --version-check-days=0], main_folder: home, config_file: nil).run_with_result }
+            # Folder of the gem, folders of option `plugin.folder`
+            expect(calls.tally.slice(*paths).values).to(all(be <= 3))
+          end
+        end
+      end
+    end
+
     describe 'permissions of a plugin folder' do
       # Real path: the messages give the path of the file found (macOS: temporary folders are links)
       let(:plugins) { File.join(File.realpath(folder), 'plugins') }

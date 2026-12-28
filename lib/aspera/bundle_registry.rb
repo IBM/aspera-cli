@@ -241,7 +241,7 @@ module Aspera
       @scanned = false
       # Cache of `claims`
       @claims = nil
-      # Cache of `extensions` (key `[:extensions, <point>]`), of `unavailable_extensions` (key `[:unavailable_extensions, <point>]`), of `mounts` (key `[:mounts, <target>]`), of `services` (key `:services`) and of `schemas` (key `:schemas`): emptied when plugins, sources or security checks change
+      # Cache of `extensions` (key `[:extensions, <point>]`), of `unavailable_extensions` (key `[:unavailable_extensions, <point>]`), of `mounts` (key `[:mounts, <target>]`), of `services` (key `:services`), of `schemas` (key `:schemas`), of `plugin_of_file` (key `:plugin_of_file`: names of plugins by file) and of the real paths of plugins (key `:real_paths`): emptied when plugins, sources or security checks change
       @cache = {}
       # Compiled schemas of extension points, by file
       @point_schemas = {}
@@ -351,10 +351,10 @@ module Aspera
     # @param file [String] Path of a file of code (e.g. where an option is declared)
     # @return [Plugin, nil] Registered plugin of the file: bundle whose folder holds it, or plugin of a single file; `nil` if none (e.g. a file of the engine)
     def plugin_of_file(file)
-      path = real_path(file)
-      @plugins.each_value.find do |plugin|
-        plugin.bundle? ? path.start_with?("#{real_path(plugin.path)}#{File::SEPARATOR}") : path.eql?(real_path(plugin.path))
-      end
+      # Called for each option declared: each path is resolved once until the plugins or the sources change (each command adds its sources)
+      found = @cache[:plugin_of_file] ||= {}
+      found[file] = plugin_name_of(real_path(file)) unless found.key?(file)
+      @plugins[found[file]]
     end
 
     # @param name [Symbol] Name of a registered plugin
@@ -520,6 +520,13 @@ module Aspera
       File.realpath(path)
     rescue SystemCallError
       File.expand_path(path)
+    end
+
+    # @param path [String] Real path of a file of code
+    # @return [Symbol, nil] Name of the first registered plugin that holds it, `nil` if none
+    def plugin_name_of(path)
+      @cache[:real_paths] ||= @plugins.transform_values { |plugin| real_path(plugin.path) }
+      @cache[:real_paths].find { |name, plugin_path| @plugins[name].bundle? ? path.start_with?("#{plugin_path}#{File::SEPARATOR}") : path.eql?(plugin_path) }&.first
     end
 
     # @return [Array<Plugin>] Available plugins, by name
