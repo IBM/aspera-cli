@@ -115,6 +115,7 @@ Highlights:
   * Option `out` in a preset or in the environment: its keys have the priority of their source, as other options. A key of `out` in a preset (e.g. `format`) replaced an individual option (e.g. `--format`) with a higher priority: of a preset over the default preset of the plugin, of the environment, or of the command line with option `preset` (`-P`). On the command line, the last value is used (`--out.format=json --format=yaml --out.format=json` displayed YAML).
   * `--out=help`: the default of `level` is `info` with format `table`, else `data` (was shown as `data`).
   * Help (`-h`, or `help` as argument) of `node access_keys modify`, `shares admin smtp_server modify` and `faspex5 admin file_processing modify`: it failed with `assertion failed: schema`. `aoc admin email_template list --query=help` failed with `stack level too deep`.
+  * `@ruby:` with a syntax error: refused with a message, it ended with a Ruby stack trace.
   * An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration: it was renamed and the command failed.
   * A configuration file that is a symbolic link: the file it points to is saved. The link was replaced with a regular file, also by a command that only reads, after a change of version.
   * The configuration file, and the ones of the token cache, are replaced at once by a complete file, and kept if the disk is full. A command started while another one was saving the configuration found no file, and could save a new one without the presets.
@@ -267,6 +268,7 @@ Highlights:
   * `events`, `trevents`: only a file or folder that no longer exists is skipped, any other error of the Node API is raised (it was silently taken as a deleted file).
 * `server`:
   * `logs`: the argument `-` is refused with an error (the command never ended).
+  * Transfer with an `https` URL and a token (Web Socket Session): the user of the transfer is option `username`, else `xfer`: it failed with `Missing mandatory parameter: remote_user`.
   * The detection of an SSH server (also `config detect`) has a timeout of 5 seconds, and closes its connection: a host that does not answer blocked it.
   * An empty or unreadable default public key file (e.g. `~/.ssh/id_ed25519-cert.pub`) is logged as a warning (was an error at each command, even when the authentication succeeded).
   * Windows SSH servers: messages with non-ASCII characters no longer cause encoding errors, and an invalid file name or path is reported as not found.
@@ -301,6 +303,7 @@ Highlights:
   * `--out.fields` with one field, on a single object, with format `json`, `yaml`...: the result is the value of the field (e.g. `"4.4.6"`), as for a list. It was the whole object: a script that reads the field in the object (e.g. `--fields=version --format=json | jq -r .version`) must select no field, or several.
   * Option `ts`: a value of `compression` that is not a method name (e.g. `1`), or of `target_rate_percentage` that is not an integer (e.g. `"50"`), is refused, also in a preset. They were accepted.
   * Plugins outside of the gem: the methods that the gem added to classes `Hash` (`deep_merge`, `deep_do`, `symbolize_keys`, `stringify_keys`) and `String` (`snake_to_capital`, `capital_to_snake`) are now refinements: add `using Aspera::HashExt` or `using Aspera::StringExt` in the files that use them. Method `start` of the transfer service (`transfer.start`) requires parameter `direction` (`send` or `receive`).
+  * Plugins outside of the gem: an option that a plugin declares only during a command (`options.declare` in an action) is refused as unknown before the command. Declare it in the class (`option`).
 * `config`:
   * `plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` or `market` for a plugin of a plugin folder (was the folder, which `path` gives).
 * `preview`:

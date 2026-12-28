@@ -54,6 +54,16 @@ module Aspera
         e.message
       end
 
+      describe 'URL scheme https with a token' do
+        it 'transfers with Web Socket, with the user of option username, else the one of access keys' do
+          url = ['server', 'download', '/file', '--url=https://server.example.com:9443', '--ts.token=<TOKEN>', '--dry-run=yes']
+          expected = {'remote_host' => 'server.example.com', 'wss_enabled' => true, 'wss_port' => 9443}
+          expect(run('low', *url).data).to(include(expected.merge('remote_user' => 'xfer')))
+          expect(run('low', *url, '--username=user1').data).to(include(expected.merge('remote_user' => 'user1')))
+          expect(run('low', *url, '--ts.remote_user=user2').data).to(include(expected.merge('remote_user' => 'user2')))
+        end
+      end
+
       describe 'URL scheme local' do
         it 'is refused at level high' do
           expect { run('high', 'server', 'health', '--url=local:', '--username=user1') }.to(raise_error(BadArgument, /URL scheme local: disabled by security level high/))

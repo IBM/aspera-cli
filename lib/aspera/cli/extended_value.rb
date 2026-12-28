@@ -252,7 +252,8 @@ module Aspera
           if SECRET_HANDLERS.include?(handler)
             value.is_a?(String) ? Secret::Hider.instance.add_secret_values(value) : Secret::Hider.instance.add_secrets_in(value)
           end
-        rescue => e
+        rescue StandardError, ScriptError => e
+          # ScriptError: syntax error in `@ruby:`
           raise BadArgument, "Evaluation of #{MARKER_START}#{handler}#{MARKER_END} for #{context}: #{e.message}"
         end
         # Only where a command reads a file, see `Argument#stdin`

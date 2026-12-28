@@ -26,8 +26,8 @@ module Aspera
           file = File.join(bundle, FILE)
           return unless File.file?(file)
           data = Yaml.safe_load(File.read(file))
-          return data if data.is_a?(Hash)
-          Log.log.warn { "Receipt #{file} is not a mapping" }
+          return data if data.is_a?(Hash) && Gem::Version.correct?(data['version'].to_s) && data.fetch('files', {}).is_a?(Hash)
+          Log.log.warn { "Receipt #{file} is not valid" }
           nil
         rescue Psych::Exception, AssertError, SystemCallError => e
           Log.log.warn { "Receipt #{file} cannot be read: #{e.message}" }

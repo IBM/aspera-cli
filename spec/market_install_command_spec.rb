@@ -278,6 +278,21 @@ module Aspera
         expect([status, error]).to(match([1, /plugin spec_bundle_chat 2.0.0 is withdrawn from market public: broken/]))
       end
 
+      it 'ignores a receipt that is not valid, with a warning' do
+        file = File.join(plugins, 'spec_bundle_chat', Market::Receipt::FILE)
+        receipt = YAML.safe_load(File.read(file))
+        commands = %w[outdated update verify]
+        [{'version' => 'abc'}, {'files' => ['commands.rb']}].each do |fields|
+          File.write(file, receipt.merge(fields).to_yaml)
+          commands.each do |command|
+            output, error, status = ascli('config', 'plugins', command)
+            expect(status).to(eq(0), error)
+            expect(output).not_to(include('spec_bundle_chat'))
+            expect(error).to(include("Receipt #{file} is not valid"))
+          end
+        end
+      end
+
       it 'goes on with the other plugins when a market cannot be read' do
         other = File.join(root, 'market2')
         FileUtils.mkdir_p(other)

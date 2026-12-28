@@ -157,6 +157,7 @@ module Aspera
             @connection_type = :local
             return server_transfer_spec
           elsif transfer.user_transfer_spec['token'].is_a?(String) && server_uri.scheme.eql?(HTTPS_SCHEME)
+            server_transfer_spec['remote_user'] = options.get_option(:username) || Aspera::Transfer::Spec::ACCESS_KEY_TRANSFER_USER
             server_transfer_spec['wss_enabled'] = true
             server_transfer_spec['wss_port'] = server_uri.port
             @connection_type = :wss

@@ -29,6 +29,10 @@ module Aspera
           expect(evaluate(value)).to(eq(value))
         end
 
+        it 'refuses a syntax error in @ruby:' do
+          expect { evaluate('@ruby:[1,2') }.to(raise_error(BadArgument, /\AEvaluation of @ruby: for test: /))
+        end
+
         it 'evaluates embedded values anywhere with @extend:' do
           ENV['ASCLI_TEST_EXTEND'] = 'value'
           expect(evaluate("@extend:line 1\nx @env:ASCLI_TEST_EXTEND@ y")).to(eq("line 1\nx value y"))
