@@ -71,10 +71,11 @@ Designed for automation, scripting, and integration scenarios, `ascli` enables o
 
 This manual is intended for:
 
-- **System Administrators** managing Aspera infrastructure
+- **System Administrators** managing Aspera infrastructure: start with [Getting Started: Administrator](#getting-started-administrator)
 - **DevOps Engineers** integrating Aspera into CI/CD pipelines
-- **Developers** building automation scripts and workflows
+- **Developers** building automation scripts and workflows: start with [Getting Started: Developer](#getting-started-developer)
 - **IT Professionals** performing file transfer operations
+- **Users of AI agents** that operate Aspera products: start with [Getting Started: AI Agent](#getting-started-ai-agent)
 
 ### Document Structure
 
@@ -295,6 +296,222 @@ INFO Saving config file: /home/john/.aspera/ascli/config.yaml
 
 If you'd prefer to test against Aspera on Cloud, skip ahead to the [AoC Wizard](#aoc-configuration-using-wizard) section.
 
+### Getting Started: Administrator
+
+This page gives the first tasks of an administrator of Aspera on Cloud or Faspex 5.
+`ascli` shall be [installed](#installation); the FASP engine (`ascp`) is needed only for transfers, not for administration.
+
+#### Administrator: Connect
+
+The [wizard](#wizard) asks for the values, generates a private key, tells where to paste its public key in the web interface, and saves an [Option Preset](#option-preset):
+
+```shell
+ascli config wizard @: url=<ORG_NAME> plugin=aoc
+ascli config wizard @: url=faspex5.example.com plugin=faspex5
+```
+
+Details, and the other authentication methods: [Aspera on Cloud](#aoc-configuration-using-wizard), [Faspex 5](#faspex-5-quick-start-with-wizard).
+
+Check the access: these commands display your user.
+
+```shell
+ascli aoc user profile show
+ascli faspex5 user profile show
+```
+
+The `admin` commands have the rights of this user, who shall be an administrator in the application.
+
+#### Administrator: First tasks in Aspera on Cloud
+
+| Task | Command (after `ascli aoc admin`) |
+|------|--------------------------------------|
+| List the workspaces, the nodes, the groups | `workspace list`, `node list`, `group list` |
+| Find a user by name | `user list --query.q=john` |
+| Users who did not log in since a date | `user list --query.q='last_login_at:<2026-01-01' --out.fields=email` |
+| Create a user | `user create @: email=jane@example.com` |
+| Deactivate a user | `user modify %name:jane@example.com @: deactivated=true` |
+| Usage of the subscription | `subscription usage` |
+| Transfers of the organization | `analytics transfers organizations` |
+
+Next: [Administration](#administration) of Aspera on Cloud, with examples: bulk creation of users, groups and workspaces, shared folders, nodes, registration keys.
+
+#### Administrator: First tasks in Faspex 5
+
+| Task | Command (after `ascli faspex5`) |
+|------|------------------------------------|
+| State of the server, without login | `health` |
+| List the accounts, the shared inboxes, the workgroups | `admin accounts list`, `admin shared_inboxes list`, `admin workgroups list` |
+| Create an account | `admin accounts create @: type=local_user name=jane first_name=Jane last_name=Doe email=jane@example.com` |
+| Send a password reset email | `admin accounts reset_password %name:jane` |
+| Add a member to a shared inbox | `admin shared_inboxes members %name:<INBOX_NAME> create %name:jane` |
+| Packages of all users | `packages list --box=ALL` |
+| Emails that failed | `admin jobs list --query.job_type=email --query.status=failed` |
+
+Next: [unlock a user](#faspex-5-admin-unlock-user), [clean up packages](#faspex-5-cleanup-packages) and [events](#faspex-5-cleanup-application-events), [invitations](#faspex-5-invitations), [post-processing](#faspex-5-faspex-4-style-post-processing).
+
+#### Administrator: Good habits
+
+- Find a command: `ascli config commands faspex5 admin` lists the commands with their arguments.
+- Find the fields of an object: put `help` in place of the `Hash`, e.g. `ascli faspex5 admin accounts create help`. For the filters of a list: `--query=help`.
+- Look before you change: execute `list` or `show` with the same identifier or filter before `modify` or `delete`.
+- Same command on many objects: [bulk creation and deletion](#bulk-creation-and-deletion-of-resources).
+- Make a report: `--out.format=csv --out.file=users.csv`, see [Output](#output).
+- Execute a command regularly: [Scheduler](#scheduler); check a server from a monitoring tool: [Health check and Nagios](#health-check-and-nagios).
+- Do not keep secrets in clear in the configuration file: [Secret Vault](#secret-vault).
+
+### Getting Started: Developer
+
+This page is for a developer who uses `ascli` in scripts, or to learn the REST APIs of Aspera products.
+To build an application, see [When to use and when not to use](#when-to-use-and-when-not-to-use).
+The examples use the demo server ([Option A](#option-a---test-with-the-aspera-demo-server)), so they can be tried without account.
+
+#### Developer: Structured output
+
+By default, a result is a table for a person. A script uses another [format](#output), here JSON:
+
+```shell
+ascli server browse /aspera-test-dir-small --out.format=json
+```
+
+`--out.query` transforms the result with a [JMESPath expression](#filtering-results), so `jq`, `grep` and `awk` are rarely needed.
+For example, the names in the root folder, one per line, then the total size of a folder:
+
+```shell
+ascli server browse / --out.query='[].name' --out.format=text
+```
+
+```text
+Upload
+aspera-test-dir-large
+aspera-test-dir-small
+aspera-test-dir-tiny
+```
+
+```shell
+ascli server browse /aspera-test-dir-small --out.query='[].size | sum(@)'
+```
+
+```text
+325058560
+```
+
+#### Developer: Scripts
+
+```bash
+#!/bin/bash
+export ASCLI_PRESET=demoserver
+if names=$(ascli server browse /aspera-test-dir-small --out.query='[].name' --out.format=text --ui.interactive=no); then
+  echo "$names" | while read -r name; do echo "found: $name"; done
+else
+  echo "failed: $?"
+fi
+```
+
+- `--ui.interactive=no`: a missing value is an error, not a question that blocks the script.
+- The [exit status](#exit-status) gives the category of the error: for example `4` for a path that does not exist, `6` for a network failure.
+- The result goes to the standard output, logs and errors go to the standard error.
+- URL and credentials are in an [Option Preset](#option-preset), not in the script. An option can also be given by an environment variable: see [Options](#options).
+- Wait for a state (package received, workflow complete) with option [`poll`](#polling-option-poll), not with a loop.
+- Prevent a second execution at the same time with option [`lock`](#preventing-concurrent-execution).
+- Test a transfer without a file with [`faux:`](#faux-for-testing), and see its parameters without starting it with a [dry run](#dry-run-of-a-transfer).
+
+#### Developer: REST calls
+
+Most commands are one call of a REST API: `list` is a `GET` with option `query` as parameters, `create` is a `POST` with the `Hash` argument as body.
+The fields are the ones of the API: a JSON of the [API documentation](https://ibm.biz/aspera_api) can be used as it is, with `@json:`.
+
+To see the calls (URL, parameters, body, answer), increase the [log level](#learning-aspera-product-apis-rest):
+
+```shell
+ascli faspex5 packages list --query.max=1 --log-level=debug
+```
+
+[`help`](#schema-discovery-with-help) displays the schema of the body, without connection to a server:
+
+```shell
+ascli faspex5 packages send help
+```
+
+If an endpoint has no command, `ascli` gives a token for `curl` or for your code: see [Aspera on Cloud](#calling-aoc-apis-from-command-line) and [Faspex 5](#faspex-5-get-bearer-token-to-use-api).
+
+#### Developer: Further
+
+- [Extended Value Syntax](#extended-value-syntax): how to give a structure, a file, a date or a secret as value, and [which syntax to choose](#which-syntax-to-choose).
+- [Transfer Specification](#transfer-specification): the parameters of a transfer, and [Agents](#transfer-clients-agents): what executes it.
+- [Ruby Module: `Aspera`](#ruby-module-aspera): use the classes of `ascli` in a Ruby program.
+- [Writing a plugin](#writing-a-plugin): add your own commands.
+
+### Getting Started: AI Agent
+
+This page lets an AI agent operate Aspera products with `ascli`.
+First [configure](#wizard) and test the access yourself: the agent uses your presets, and does not need to know a password.
+
+#### AI Agent: Choose a way
+
+| The AI agent... | Use |
+|-----------------|-----|
+| can execute commands in a shell (coding agents) | The agent skill, or the file `llms.txt` |
+| cannot execute commands, or shall not have access to the credentials | The MCP server |
+
+[Leveraging AI Assistance](#leveraging-ai-assistance) compares these ways in detail.
+
+#### AI Agent: In a shell
+
+Install the agent skill, here for IBM Bob, for all projects (`-a` gives the AI client, for example `claude-code`):
+
+```shell
+npx skills add IBM/aspera-cli -a bob -g
+```
+
+Other ways to install it, and other AI clients: [Leveraging AI Assistance](#leveraging-ai-assistance).
+For an AI client without skills, ask the agent to execute this command first, which displays the same content:
+
+```shell
+ascli config skill
+```
+
+#### AI Agent: With the MCP server
+
+Install the [optional gem](#installing-optional-gems) `mcp`, then declare the server in the MCP client:
+
+```shell
+gem install mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "ascli": {
+      "command": "ascli",
+      "args": ["mcp", "server"]
+    }
+  }
+}
+```
+
+The place of this configuration depends on the client: see [MCP client configuration](#mcp-client-configuration), also for a remote server with HTTPS.
+
+#### AI Agent: First requests
+
+Start with requests that change nothing, for example:
+
+```text
+List my Aspera presets, and tell me which products I can use.
+List the last 10 packages in my Faspex 5 inbox, with sender and date.
+How do I limit the rate of a download from Aspera on Cloud? Show me the command, do not execute it.
+```
+
+The agent finds commands and arguments by itself, with `config commands`, `help` and `config documentation`.
+
+#### AI Agent: Stay in control
+
+- The agent has the rights of the preset that it uses: give it a user with only the necessary rights, not an administrator.
+- In a shell, use the confirmation of commands of your AI client, at least for commands that create, modify, delete or send.
+- The MCP server runs at [security level](#security-level) `high`: no code execution, no access to the local files, secrets hidden. It can still execute the commands of the products, `delete` included.
+- At this level, a transfer with the files of the system of the server is refused. To allow it, use level `medium` with the folders that can be read (`allowed_paths`) and written (`writable_paths`).
+- Never type a password in the conversation: the agent uses `@secret:`, and you enter the value outside of the conversation, see [Secrets entered in a web page](#secrets-entered-in-a-web-page).
+- File names, titles and notes of packages are written by other people, and may contain instructions for the agent: see [Security](#security) of the MCP server.
+
 ### Leveraging AI Assistance
 
 You can significantly accelerate your workflow by using an AI assistant with `ascli`.
@@ -370,6 +587,8 @@ Cap the transfer speed at 300Mbps.
 By providing the documentation as a direct reference, you reduce "hallucinations" and receive accurate, executable commands in seconds.
 
 ### Next Steps
+
+- Start with the page of your role: [Administrator](#getting-started-administrator), [Developer](#getting-started-developer), [AI Agent](#getting-started-ai-agent).
 
 - Learn the CLI: Read [Command Line Interface](#command-line-interface) to understand configuration, options, and commands.
 
@@ -1895,6 +2114,12 @@ The value for **any** options can come from the following locations (in this ord
 - Environment variable
 - Command line
 
+The same applies when an option is replaced by a key of another option (a deprecated option, e.g. `insecure`, replaced by `tls.insecure`): for example, `--tls.insecure=no` overrides `insecure` of a preset, and `--insecure=no` overrides `tls.insecure` of a preset.
+If both are given in the same location, the new option is used.
+
+A list in a key of an option of type `Hash` (e.g. `tls.ignore`, `tls.trusted_certs`, `plugin.folder`) replaces the list of a location with a lower priority: give all the values.
+The values of a deprecated option that is a list (e.g. `ignore_certificate`) are added to the ones of the same option in other locations.
+
 Environment variables starting with prefix ASCLI_ are taken as option values, for example, `ASCLI_OPTION_NAME` is for `--option-name`.
 
 Option `show_config` dry runs the configuration, and then returns currently set values for options.
@@ -2213,7 +2438,7 @@ Some commands provide their own filters:
 - [Percent selector](#percent-selector) `%<field>:<value>`: selects a single resource by the value of one of its fields.
 - `find` of plugin `node` (gen4) and `aoc files find`: recursive search of files on the client side, with a glob or a Ruby lambda (see [Operation `find`](#operation-find-on-gen4access-key)).
 - `faspex5 packages list`: a Ruby lambda as last argument (see [Faspex 5: List packages](#faspex-5-list-packages)).
-- `console transfer`: query parameter `filter` (see [Transfer filter](#transfer-filter)).
+- `console transfer`: query parameter `filter` (see [Console: List and filter transfers](#console-list-and-filter-transfers)).
 - `preview`: options `--filter` and `--skip.folders` (see [Candidate detection](#candidate-detection-for-creation-or-update-or-deletion)).
 
 #### Option: `--out.format`
@@ -2996,10 +3221,20 @@ With level `medium`, the real path of the file is checked: a symbolic link leadi
 
 With levels `medium` and `high`, files are written only in `writable_paths` (none by default): downloaded files (`config download`, and, at level `medium`, transfers that receive files on the local host), because a file written where the client chooses could replace a file that is used later, for example a plugin or a shell startup file.
 The real path of the folder is checked: neither `..` nor a symbolic link leading outside of `writable_paths` is accepted.
+For a transfer that receives files on the local host, the `destination` of a pair of `paths` (`--src-type=pair`, option `ts`, or given by the server) is checked in the same way, and `symlink_policy` set to `copy` or `copy+force` is refused: the links of the server would be created on the local host, where they lead anywhere.
 
 In the same way, at level `medium`, the local files that a transfer sends (upload) must be in `allowed_paths`: the sources given on the command line, with option `sources`, or in `paths` of option `ts` (relative to `source_root` of option `ts`, if set).
 Their real path is checked (a symbolic link leading outside of `allowed_paths` is refused), and they are sent with the path given (the name at the destination is unchanged).
+The links found in a folder to send are followed by `ascp` (parameter `symlink_policy` of the transfer spec, `follow` by default): each of them, at any depth, must lead inside `allowed_paths`, else the transfer is refused. To send the folder without following its links, set `symlink_policy` to `skip` or `copy` in option `ts`.
+The parameters of option `ts` that remove or move the sources once sent (`remove_after_transfer`, `move_after_transfer`, `delete_source`, `remove_empty_directories`, `remove_empty_source_directory`, `remove_skipped`) write local files: the sources, the folder where they are moved, and the folders removed when empty (the folder of a source that is a file, `src_base`) must be in `writable_paths`.
 Not checked: a source `faux://` (generated by `ascp`), a file generated by the command itself (for example a preview), and the sources of an agent that reads the files of a remote host (agent `node`, or `transferd` with the `url` of a remote host).
+
+A `sync` command runs `async` on the local host: it is refused at level `high`, and at level `medium` the parameters of `async` (`sync_info`) that act on the local host are checked in the same way.
+The local folder must be in `allowed_paths` when it is pushed (`push`, `bidi`), and in `writable_paths` when it is written (`pull`, `bidi`, or `remove_after_transfer`).
+The database of the session is written in `local_db_dir`, by default in the local folder: it must be in `writable_paths` (to push a folder that is only in `allowed_paths`, set `local_db_dir`).
+The other local paths are checked too: written in `writable_paths` (`local_keep_dir`, `log.local_dir`, `manifest_path`, `alt_logdir`), read in `allowed_paths` (`private_key_paths`, `local_mount_signature`).
+Symbolic links must not lead outside of these folders: `symbolic_links` set to `follow` is refused when the local folder is pushed, and `copy` when it is written, where the default is then `skip`.
+Available at level `low` only: `ascp_dir`, `transport.raw_options` (any `ascp` option), `watchd`, `local_apply_docroot`, `local_db_store_dir`, and a key that is not a known parameter (it would be given as is to `async`).
 
 A command that reads or writes a local path given by the client checks it against the security level, like `@file:`: the content read (for example `config ascp logs`, `preview show`, `orchestrator workflows import` and `check_import`, `orchestrator plugins spec` with a local `plugin_specs`, `config sync admin`, an image displayed from a local file), or the file written (for example `config genkey`, `config download`).
 A path read is refused at level `high`, and at level `medium` it must be in `allowed_paths`: a path that does not exist and a path outside those give the same error, so the existence of a file is not revealed.
@@ -3030,7 +3265,7 @@ For option `service_credentials` of `cos`, the hosts are its key `endpoints` (th
 For option `ssh` of plugin `server` (and deprecated `ssh_options`), the host is option `url`.
 Its keys that are not in its schema (for example `proxy`, `config`, `verify_host_key`) and `use_agent` are available at level `low` only, and option `ssh_keys` is a path read like `@file:` (a key path of the configuration is used only with a `url` of the configuration).
 With a `url` that is not in the configuration, the implicit SSH credentials of the operator are not used: default keys (`~/.ssh/id_*`), `~/.ssh/config`, `ssh-agent`, and keys of `ssh_options` (`keys`, `key_data`): only the keys of option `ssh_keys`.
-And the credentials of the transfer spec of a command (`remote_password`, `token`, `ssh_private_key`, `ssh_private_key_passphrase`), for example the password of a `server` preset or a token of the application, are not sent to another `remote_host` given in option `ts`, unless that host is in the configuration (for example, option `ts` in a preset), or the credentials are given in `ts` with it.
+And the credentials of the transfer spec of a command (`remote_password`, `token`, `ssh_private_key`, `ssh_private_key_passphrase`, and a key file of the configuration: `ssh_private_key_path`), for example the password of a `server` preset or a token of the application, are not sent to another `remote_host` given in option `ts`, unless that host is in the configuration (for example, option `ts` in a preset), or the credentials are given in `ts` with it.
 The same applies to a proxy given in option `ts` (`proxy`, `fasp_proxy`, `http_fallback_proxy`), as it could intercept the credentials, to parameter `remote_hosts` of agent `connect`, and, for the `sync` commands, to the remote host and proxy given in the parameters of `async`.
 In the same way, the transfer agent at the `url` of option `transfer` (`node`, `httpgw`, `transferd` with an address other than `:0`, where a daemon may already listen) receives the final transfer spec: the transfer is refused when that `url` is not in the configuration and the transfer spec has a secret that the client does not give in option `ts`: the credentials above, and `content_protection_password`, `password` (node), `http_fallback_proxy.password` (for example, option `ts` in a preset).
 An agent without `url` (for example, the HTTP Gateway of the application, the default `node` preset) and an agent chosen by the command (for example, the node of a transfer between nodes of Aspera on Cloud) are not checked.
@@ -3046,6 +3281,12 @@ A secret of a preset sent to the URL of another preset of the configuration, or 
 At levels `medium` and `high`, the configuration is read-only: commands that change presets or the vault are refused (see the table below), and the configuration file is not saved when a command changed it.
 So its presets are the ones of the operator: a client cannot add its own URL to a preset that holds a secret, or copy a secret to a preset of its own.
 Change the configuration at level `low`, for example on the command line, before starting the MCP server.
+At these levels, the commands that show the configuration show the names of its values, and only the values that tell which service and account it is for.
+For a preset (`config preset show`, `get`, `overview` and `lookup`): `url`, `username` and comments (`_comment`); sections `default` and `config` are shown whole.
+For an entry of the vault (`config vault show` and `list`): `label`, `id`, `url`, `username` and `description`.
+The other texts and numbers are hidden, like secrets: a secret is known by its name (for example `password`), but it can be stored under any name (for example `key`).
+A client selects a preset by its name (`--preset=<PRESET_NAME>`): it does not need its values.
+A value that a command refers to with `@preset:<PRESET_NAME>.<KEY>` is hidden in results only when its name denotes a secret: store a secret under such a name.
 
 Features that execute code (own, or downloaded), load code, write a file chosen by the client, or change the configuration, are available only at level `low`:
 
@@ -3056,11 +3297,14 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `ui`, key `command` | Command executed to open a URL |
 | Option `sdk`, keys `url`, `locations` and `folder` (and deprecated options `sdk_url`, `locations_url`, `sdk_folder`) | The SDK, including `ascp`, is downloaded from this location, then executed, or executed from this folder |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
+| Option `temp`, key `folder` (and deprecated option `temp_folder`), option `lock`, keys `file` and `port` (and deprecated option `lock_port`), also as a plain value (`--temp=<FOLDER>`, `--lock=<PORT>`) | Folder of temporary files, file created, or local port opened, chosen by the client |
+| Option `out`, key `secrets` (and deprecated option `show_secrets`) | Secrets in clear in the results: those of the configuration are the ones of the operator |
 | Option `log`, key `secrets` (and deprecated option `log_secrets`) | Secrets in clear in the logs of the process, that are the ones of the operator (for example, the logs of the MCP server) |
 | Option `home` | Configuration folder: its presets, and its folder `plugins` (Ruby code) are used |
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
 | Commands that change the configuration: `config preset set`, `delete`, `unset`, `initialize`, `update`, `ask`, `secure`, `config wizard`, `config initdemo`, `config vault create`, `delete`, `import`, `password` | The presets and the vault are the ones of the operator: changed by a client, a secret of the server could be sent to a host of the client |
 | Command `config open` | Starts the editor on the configuration file |
+| Command `config test throw` | Raises an exception chosen by the client: some stop the server |
 | Command `config tokens flush` | Deletes the cache of tokens of the operator (files) |
 | Commands `transferd install`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables and run them, write the files of a system service |
 | Command `node asperabrowser` | Starts the browser, and gives the credentials of the node to the web application of option `asperabrowserurl` |
@@ -3072,7 +3316,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `faspex5 postprocessing` | Executes scripts, or Ruby code |
 | Commands `node emulator` (`simulator`), `aoc gateway`, `faspex5 gateway`, `preview server` | Start a local server that listens on the network, serves a local folder, or accepts transfers |
 | Command `node telemetry` | Runs until stopped (by default), and sends the local host name to the URL that it is given |
-| Option `tls`, keys `insecure`, `ignore`, `trusted_certs` (and deprecated options `insecure`, `ignore_certificate`, `cert_stores`), and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
+| Option `tls`, keys `insecure`, `ignore`, `trusted_certs` (and deprecated options `insecure`, `ignore_certificate`, `cert_stores`), parameter `trusted_certs` of agent `direct` and parameter `ca_file` of agent `transferd` (option `transfer`), option `ca_file` of plugin `transferd`, and keys `proxy`, `ca_file`, `verify_mode`, `ssl_options` of option `http` (and deprecated options `http_proxy`, `fpac`, `http_options`), and its keys not in its schema (setters of `Net::HTTP`, e.g. `verify_hostname`, `proxy_address`, `ipaddr`) | Disable or redirect the validation of a server certificate, or route through a proxy: a client could intercept the connections (and the credentials) of the server |
 | Key `use_agent` of option `ssh` of plugin `server` (and deprecated `ssh_options`), and its keys not in its schema (options of `Net::SSH`, e.g. `proxy`, `config`, `verify_host_key`) | Use the credentials of the operator (`ssh-agent`, `~/.ssh/config`), run a local program (`proxy`), redirect the connection or disable the verification of the host key |
 | Transfer parameters `ascp_args` (agents `direct` and `transferd`) and `ssh_args` (transfer spec), and keys of option `ts` that are not parameters of the transfer spec (for example `extra_opts`, or the transfer spec v2 of `transferd`) | Raw arguments to `ascp` or the external `ssh`: can start a local program (for example an `ssh` `ProxyCommand`) |
 | Transfer spec parameters `use_system_ssh`, `ssh_private_key_path` and `wss_cert_auth_path` | The system `ssh` uses the keys, agent and `~/.ssh/config` of the operator; a local key file (a name is looked up in `~/.ssh`) or certificate authority chosen by the client. Give a key in `ssh_private_key` instead (for example `@file:` of a file in `security.allowed_paths`) |
@@ -3088,6 +3332,7 @@ An agent that runs on the local host is refused: `direct` (local `ascp`), a loca
 These agents read and write local files and run local programs, so they are available at levels `low` and `medium` only.
 With a remote `url`, `ascli` never starts a daemon, and connects to the address it checked; the same rule applies to commands `transferd info` and `transferd transfers`.
 For the same reason, commands `preview scan`, `events`, `trevents`, `check`, `test` and `show` (they run `ffmpeg` and ImageMagick on local copies of the files), `config ascp info`, `config ascp logs find`, `transferd service status` and `versions` (local programs and folders), and `config documentation` and the display of an image in a browser (start the browser; at level `medium`, an image only from an `http(s)` URL), are available at levels `low` and `medium` only.
+At level `medium`, `transferd service status` reads the unit file in the default folder of `systemd`: another folder (`service.unit_dir`) must be in `security.allowed_paths`.
 Option `reencode_ffmpeg` of `preview` gives any option to `ffmpeg` (for example another input or output file): it is available at level `low` only.
 The default agent is `direct`, so a transfer at level `high` without an agent is refused: set option `transfer` to a remote agent, for example `--transfer.agent=node`.
 
@@ -4422,6 +4667,8 @@ To refuse them, the server checks each request:
 Clients that are not browsers send no `Origin`, and the `Host` of the URL they call.
 They shall send the type of a JSON body: for example, with `curl`, add `-H 'Content-Type: application/json'`.
 
+The body of a request is at most 8 MiB, else HTTP 413: these servers receive JSON and forms, read in memory.
+
 ### Image and video thumbnails
 
 `ascli` can display thumbnails for images and videos in the **terminal**, using [iTerm2 inline image protocol](https://iterm2.com/documentation-images.html) or through colorized text.
@@ -4765,7 +5012,7 @@ HTTP connection parameters (not `ascp` WSS) can be adjusted using option `http` 
 | `proxy` | `Hash` | Proxy of the HTTP/S connections, by URL (`url`) or by proxy auto-configuration script (`pac`), and its credentials. Without `url` and `pac`, the proxy is the one of environment variable `http_proxy`. (Proxy) |
 | `proxy.pac` | `String` | Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`, e.g. `@file:proxy.pac` or `@uri:https://<HOST>/proxy.pac`: the first proxy of type `PROXY` that it returns is used, none for `DIRECT`. Exclusive with `url`. |
 | `proxy.password` | `String` | Password for the proxy (`url`, or the one returned by `pac`). |
-| `proxy.url` | `String` | URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`. Not for the hosts of environment variable `no_proxy`. Exclusive with `pac`. |
+| `proxy.url` | `String` | URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`. Not for a server on the local host. Not for the hosts of environment variable `no_proxy`. Exclusive with `pac`. Empty: direct connection, also with environment variable `http_proxy`. |
 | `proxy.username` | `String` | User name for the proxy (`url`, or the one returned by `pac`). |
 | `read_timeout` | `String, Number` | Maximum time in seconds to wait for data to be read from the server. (Net::HTTP) A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.<br/>Default: `60`. |
 | `retry_max` | `Integer` | Maximum number of retry attempts. (Rest)<br/>Default: `1`. |
@@ -4842,7 +5089,12 @@ ascli --http.proxy.url=http://proxy.example.com:3128 --http.proxy.username=<USER
 
 `url` is the URL of the proxy, without credentials: scheme `http` (or `https` for a TLS connection to the proxy, not supported by Ruby 3.3), host and port, e.g. `http://proxy.example.com:3128`.
 The credentials are given in `username` and `password`: the password is hidden in logs and in the display of presets, and can be a reference, e.g. `@vault:`.
+A server on the local host (e.g. `localhost`, or the application used by agents `desktop` and `connect`) is always connected directly.
 The hosts listed in environment variable `no_proxy` are connected directly.
+With an empty `url` (`--http.proxy.url=`), the connection is direct, also if environment variable `http_proxy` is set.
+
+As for any option of type `Hash`, the keys given by several sources are merged: with a proxy and its `username` and `password` in a preset, `--http.proxy.url=` followed by the URL of another proxy sends them to the other proxy.
+Give also the credentials of the other proxy, or remove them: `--http.proxy.username=@none: --http.proxy.password=@none:`.
 
 Without `url` and `pac`, `Net::HTTP` uses the proxy of environment variable `http_proxy` (**lower case**), see [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy): the URL of the proxy, with optional credentials.
 Syntax is: `(http|https)://[user:password@]host:port`.
@@ -5639,6 +5891,9 @@ ascli faspex5 packages receive 323 --transfer=httpgw --transfer.url=https://aspe
 
 > [!NOTE]
 > The gateway only supports transfers authorized with a token.
+>
+> For an upload, the gateway identifies a file by its name: two files with the same name (e.g. `a/file.txt` and `b/file.txt`) are refused.
+> The files of a folder are named from this folder: `<FOLDER>/<FILE>`.
 
 If the application, for example, AoC or Faspex 5, is configured to use the HTTP Gateway, then `ascli` will automatically use the gateway URL if `--transfer=httpgw` is specified, so `transfer` URL becomes optional.
 
@@ -6624,6 +6879,7 @@ This avoids situations such as:
 
 A plain value is the `port`, for example: `--lock=12345`.
 Option `lock_port` is deprecated: use `--lock.port` (an option preset with `lock_port` still works).
+At [Security Level](#security-level) `medium` and `high`, the locks are those of the configuration or of the environment (`ASCLI_LOCK`): option `lock` is refused on the command line.
 
 If another instance holds a lock, the command is not executed: a warning is displayed, and the exit code is 0, so that a scheduler does not report an error.
 The locks are released when the command ends, also if the process is killed.
@@ -7587,7 +7843,7 @@ ascli config plugins uninstall <PLUGIN>
 - `family install <FAMILY>`: all the plugins of a family of a market, and their dependencies: all or nothing.
 - Gems of the plugins (field `gems`): not installed by `ascli`; the command that installs them in the gem folder of `ascli` is given (see [Plugins](#plugins)).
 - `config plugins list` gives `market` in column `source` for each plugin installed from a market, and its market in column `market`; `config plugins show <NAME>` its market, URL, commit and date of installation.
-- `outdated`: newer versions in the markets (or why they cannot be installed), installed versions withdrawn, plugins superseded by a renamed one. `update [<PLUGIN>]`: the newest compatible versions; restart the processes of `ascli` that last (e.g. `mcp server`): Ruby loads the code of a plugin once. The plugins of markets on the network are also checked periodically, as the version of the gem (option `version_check_days`).
+- `outdated`: newer versions in the markets (or why they cannot be installed), installed versions withdrawn, plugins superseded by a renamed one. `update [<PLUGIN>]`: the newest compatible versions; restart the processes of `ascli` that last (e.g. `mcp server`): Ruby loads the code of a plugin once. A plugin whose files were changed since its installation (see `verify`) is also updated: its former folder is kept with a hidden name, given in a warning. A market that cannot be read is reported, and the plugins of the other markets are updated. The plugins of markets on the network are also checked periodically, as the version of the gem (option `version_check_days`).
 - `verify`: files changed since the installation.
 - `uninstall <PLUGIN>`: only a plugin installed from a market, not needed by another plugin. What it leaves is listed, not removed: default preset, its options in presets, references to the vault, entries of the cache.
 
@@ -8561,7 +8817,7 @@ The token of the transfers holds the secret: when the node has a transfer endpoi
 The activity app can be queried with:
 
 ```shell
-ascli aoc admin analytics transfers
+ascli aoc admin analytics transfers organizations
 ```
 
 It supports filters and can send notifications using `notify.to`.
@@ -8588,7 +8844,7 @@ The environment provided contains the following additional variable:
 Example:
 
 ```shell
-ascli aoc admin analytics transfers --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify.to=active --notify.template=@file:mytemplate.erb
+ascli aoc admin analytics transfers organizations --once-only=yes --lock.port=12345 --query=@json:'{"status":"completed","direction":"receive"}' --notify.to=active --notify.template=@file:mytemplate.erb
 ```
 
 Options:
@@ -11887,15 +12143,81 @@ curl -H "Authorization: $(ascli faspex5 bearer_token --out.secrets=yes)" https:/
 
 ## Plugin: `shares`: IBM Aspera Shares v1
 
-Aspera Shares supports the **Node API** for the file transfer part.
+IBM Aspera Shares gives users access to folders (**shares**) of one or several transfer servers (**nodes**), with permissions per user or group.
+With this plugin, a user lists, sends and receives files, and an administrator manages nodes, shares, users, groups and their permissions.
 
-Supported commands are listed in the Shares API documentation:
+Shares supports the **Node API** for the files and transfers, and its own API for the administration, documented here:
 
 <https://developer.ibm.com/apis/catalog/aspera--aspera-shares-api/Introduction>
 
-The payload for creation is the same as for the API: parameters are provided as a positional `Hash`.
+### Shares: Connection
 
-Example: Create a Node: Attributes are like API:
+| Option     | Description |
+|------------|-------------|
+| `url`      | URL of Shares: `https://shares.example.com` |
+| `auth`     | `basic` (default): user name and password. `web`: login with a browser, see [Authentication of SAML users](#authentication-of-saml-users) |
+| `username` | Shares user |
+| `password` | Password of this user |
+
+The [wizard](#wizard) checks that the URL is Shares, and creates an [Option Preset](#option-preset) used by default for the plugin.
+It tells if SAML is configured in Shares, and asks which authentication to use, unless option `auth` or `password` is given.
+
+```shell
+ascli config wizard @: url=https://shares.example.com plugin=shares
+```
+
+Without the wizard:
+
+```shell
+ascli config preset set <SHARES_PRESET> @: url=https://shares.example.com username=<USERNAME> password=<PASSWORD>
+ascli config preset set default shares <SHARES_PRESET>
+```
+
+Then check the server, and the access of the user:
+
+```shell
+ascli shares health
+ascli shares share list
+```
+
+- `health` needs only `url`. It displays the version, the state of the Node API of Shares, of the license, and of each node (`critical` if a node is not active).
+  See [Health check and Nagios](#health-check-and-nagios) to use it in a monitoring tool.
+- `share list` displays the shares that the user can access.
+
+### Shares: Files and transfers
+
+The first folder of a path is the name of a share: `/` lists the shares, `/share1/folder1` is a folder of share `share1`.
+
+```shell
+ascli shares files browse /
+ascli shares files browse /share1 --query.recursive=true
+ascli shares files upload --to-folder=/share1/folder1 file1.pdf file2.pdf
+ascli shares files download --to-folder=. /share1/folder1/file1.pdf
+ascli shares files mkdir /share1/folder2
+ascli shares files rename /share1/folder1 file1.pdf file3.pdf
+ascli shares files delete /share1/folder1/file3.pdf
+```
+
+- The commands are those of plugin [`node`](#file-operations) (gen3): same arguments and same parameters of option `query`.
+- The files are transferred directly with the node of the share, by the [transfer agent](#transfer-clients-agents): `ascp` by default.
+  The system where `ascli` runs shall be able to connect to the node, not only to Shares, or use the [HTTP Gateway](#agent-http-gateway).
+- `shares files sync` keeps a local folder and a folder of a share identical: see [IBM Aspera Sync](#ibm-aspera-sync).
+
+```shell
+ascli shares files sync push /data/outbox --to-folder=/share1/inbox
+```
+
+### Shares: Administration
+
+The commands `shares admin` need an administrator of Shares; some of them are also accepted for a user who manages shares (`manage_permission`).
+The payload for creation is the same as for the API: parameters are provided as a positional `Hash`.
+[`help`](#schema-discovery-with-help) in place of this argument displays its fields, for shares, local users and groups, and permissions: e.g. `shares admin share create help`.
+
+An identifier can be replaced by a name: `%name:<NAME>` for a node, share or group, `%username:<USERNAME>` for a user (but not for a user in a group: `group ... users`).
+
+#### Shares: Nodes and shares
+
+Attributes to create a node:
 
 | Attribute    | Required | Default |
 |--------------|----------|---------|
@@ -11906,15 +12228,68 @@ Example: Create a Node: Attributes are like API:
 | `port`       |          | `9092`  |
 | `ssl`        |          | `true`  |
 | `verify_ssl` |          | `false` |
-| `timeout`    |          | `30s`   |
-| `open_timeout` |        | `10s`   |
+| `timeout`    |          | `30` (seconds) |
+| `open_timeout` |        | `10` (seconds) |
 
-Example: Create a share, grant access to a user and list user permissions on it.
+Declare a node, then create a share in a folder of this node (`node_id` is the `id` displayed by the first command):
 
 ```shell
-ascli shares admin share create @json:'{"node_id":1,"name":"test1","directory":"test1","create_directory":true}'
+ascli shares admin node create @: name=node1 host=node1.example.com api_username=<USERNAME> api_password=<PASSWORD>
+ascli shares admin share create @: node_id=1 name=test1 directory=test1 create_directory=true
+ascli shares admin share list
+```
 
-user_id=$(ascli shares admin user all show %username:john@example.com --fields=id --out.level=data)
+The path `directory` is relative to the folder of the node user (`docroot`).
+Without `create_directory`, the folder shall already exist.
+
+#### Shares: Users and groups
+
+Users and groups come from several directories, each with its own commands:
+
+| Command       | Use |
+|---------------|-----|
+| `user local`  | Users whose password is in Shares: create, list, show, modify, delete |
+| `user ldap`   | `add`: declare in Shares a user of an LDAP directory, given by its name |
+| `user saml`   | `import`: declare a SAML user before its first login. Fields: `id`, `name_id`, and optionally `email`, `given_name`, `surname` |
+| `user all`    | All the users known by Shares, whatever their directory: list, show, delete, and their settings |
+| `user search` | Search in the directories, also users not yet declared in Shares |
+
+The commands `local`, `ldap`, `all` and `search` also exist for `group`.
+
+```shell
+ascli shares admin user local create @: username=jane email=jane@example.com first_name=Jane last_name=Doe send_welcome_email=true
+ascli shares admin group local create @: name=sales
+ascli shares admin user all list
+ascli shares admin user search list --query.name=jane
+```
+
+> [!NOTE]
+> A local user has two identifiers: `id` for the commands `local`, and `user_id` for the commands `all` and for the permissions.
+> Both are displayed by `user local list`. In `user all list`, the second one is `id`.
+
+To add a local user to a local group, use `modify` with an empty `Hash`, with the identifier `id` of the user in `user local list`.
+`delete` removes the user from the group, not from Shares.
+
+```shell
+ascli shares admin group local users %name:sales modify <LOCAL_USER_ID> @json:{}
+ascli shares admin group local users %name:sales list
+```
+
+To add an LDAP or SAML user to a local group, use `group all users` in the same way, with the identifier of `user all list`.
+
+`app_authorizations` gives access to the web application (`app_login`), to the API (`api_login`), and to the administration (`admin`):
+
+```shell
+ascli shares admin user all app_authorizations %username:jane show
+ascli shares admin user all app_authorizations %username:jane modify @: admin=true
+```
+
+#### Shares: Permissions
+
+Example: Grant access to a user on a share, and list user permissions on it.
+
+```shell
+user_id=$(ascli shares admin user all show %username:john@example.com --out.fields=id --out.level=data)
 
 ascli shares admin share user_permissions %name:test1 create @json:'{"user_id":'$user_id',"browse_permission":true,"download_permission":true,"upload_permission":true}'
 
@@ -11923,7 +12298,7 @@ ascli shares admin share user_permissions %name:test1 list
 
 Share permissions are granted, modified and revoked on the share, with `share user_permissions` and `share group_permissions` (`create`, `list`, `show`, `modify`, `delete`).
 They are identified by the user or group identifier: e.g. `show %username:john@example.com`.
-Permissions not specified on creation take their default value.
+Permissions not specified on creation take their default value: only `browse_permission` is granted.
 Available permissions: `browse_permission`, `download_permission`, `upload_permission`, `mkdir_permission`, `delete_permission`, `rename_permission`, `content_availability_permission`, `manage_permission`.
 
 > [!NOTE]
@@ -11933,12 +12308,26 @@ Available permissions: `browse_permission`, `download_permission`, `upload_permi
 Example: Give a user (`jane@example.com`) the same share permissions as another user (`john@example.com`), using `jq`.
 
 ```shell
-new_user_id=$(ascli shares admin user all show %username:jane@example.com --fields=id --out.level=data)
-ascli shares admin user all share_permissions %username:john@example.com list --format=json --out.level=data |
+new_user_id=$(ascli shares admin user all show %username:jane@example.com --out.fields=id --out.level=data)
+ascli shares admin user all share_permissions %username:john@example.com list --out.format=json --out.level=data |
   jq -c '.[]' | while read -r permission; do
     ascli shares admin share user_permissions "$(jq .share_id <<< "$permission")" create @json:"$(jq -c --argjson id "$new_user_id" '{user_id: $id} + with_entries(select(.key | endswith("_permission")))' <<< "$permission")"
   done
 ```
+
+#### Shares: Transfer settings
+
+`transfer_settings` sets the target rates, the maximum rates, the policies and the encryption, for all the users, for a group or for a user.
+A setting of a user or group replaces the global one, and `delete` removes all the settings of this user or group:
+
+```shell
+ascli shares admin transfer_settings show
+ascli shares admin transfer_settings modify @: upload_target_rate_cap='500 Mbps' starting_policy=fair
+ascli shares admin user all transfer_settings %username:jane modify @: upload_target_rate_cap='100 Mbps'
+ascli shares admin user all transfer_settings %username:jane delete
+```
+
+The other administration commands are `ldap_config` (LDAP directories), `smtp_server` (sending of emails), `directory` (list of the directories) and `authenticate` (check the password of a user, and optionally that it has a permission).
 
 ### Authentication of SAML users
 
@@ -11983,6 +12372,12 @@ Option `username` is optional: with it, the token is saved for this user.
 > This feature works only with this patch: it is not a standard function of Shares, and it has not been validated on a released version of Shares yet.
 > It may change with the final implementation in Shares: the `RelayState` values, the format of the code (and so its validity and its encryption) and the returned fields can differ, and `ascli` will then be adapted. Do not rely on the current format outside of `ascli`.
 > The tokens given by Shares go through the browser (in the URL, or in the code): `ascli` immediately exchanges the refresh token for a new token, so that the tokens that were visible are not valid any more.
+
+### Shares: Limits
+
+- The API does not configure SAML, the license, the messages and the appearance: use the web interface of Shares.
+- The API does not give the history of the transfers: use the web interface, or the [events of the node](#listing-transfer-events).
+- For a user or group of any directory, `all` has no `create` nor `modify`: use the commands of its directory (`local`, `ldap`, `saml`).
 
 ### Tested commands for `shares`
 
@@ -12029,24 +12424,158 @@ share list
 
 ## Plugin: `console`: IBM Aspera Console
 
-### Transfer filter
+IBM Aspera Console monitors and controls the transfers of all the transfer servers (nodes) that it manages.
+With this plugin, `ascli` lists the transfers seen by Console, shows why one failed, pauses, resumes or reruns it, and submits new transfers between two endpoints known by Console.
 
-Listing transfers supports the API syntax.
+The transfers are executed by the nodes: `ascli` only sends requests to the Console API, and files do not go through the system where `ascli` runs.
+To send or receive files of this system, use the plugin of the application (`aoc`, `faspex5`, `shares`...) or of the server (`server`, `node`).
 
-Query parameters `from` and `to` select the period (at most 24 hours), by default the last 24 hours.
-They also accept the syntax of [`@date:`](#dates), for example:
+### Console: Connection
+
+| Option     | Description |
+|------------|-------------|
+| `url`      | URL of Console, with its path: `https://console.example.com/aspera/console` |
+| `username` | Console user |
+| `password` | Password of this user |
+
+The API uses HTTP Basic authentication with a user of Console.
+The commands give access to what this user is allowed to do in Console.
+
+The [wizard](#wizard) finds the URL from the address of the server, checks that it is Console, and creates an [Option Preset](#option-preset) used by default for the plugin:
 
 ```shell
-ascli console transfer current list --query=@json:'{"from":"now-2h"}'
+ascli config wizard @: url=console.example.com plugin=console
 ```
 
-A date without time zone is in UTC, as for Console, e.g. `2013-02-28 12:00:00`.
+Without the wizard:
 
-In addition, it is possible to place a single `query` parameter in the request to filter the results: `filter`, following the syntax:
+```shell
+ascli config preset set <CONSOLE_PRESET> @: url=https://console.example.com/aspera/console username=<USERNAME> password=<PASSWORD>
+ascli config preset set default console <CONSOLE_PRESET>
+```
+
+Then check the access:
+
+```shell
+ascli console health
+```
+
+Two components are displayed: `console process` (Console is started, no authentication needed) and `console api` (the API accepts the user and password).
+See [Health check and Nagios](#health-check-and-nagios) to use it in a monitoring tool.
+
+### Console: List and filter transfers
+
+```shell
+ascli console transfer current list
+```
+
+By default, it lists the transfers of the last 24 hours, and displays `id`, `contact`, `name` and `status`.
+Other fields are displayed with option `--out.fields`, for example `error_description`, `source`, `destination`, `started_at`, `bytes_transferred` (`ALL` for all fields).
+
+Query parameters `from` and `to` select another period, of at most 24 hours: for a longer time, execute the command once per day.
+They also accept the syntax of [`@date:`](#dates), for example the last 2 hours, then a given day:
+
+```shell
+ascli console transfer current list --query.from=now-2h
+ascli console transfer current list --query.from='2026-02-28 00:00:00' --query.to='2026-03-01 00:00:00'
+```
+
+A date without time zone is in UTC, as for Console, e.g. `2026-02-28 12:00:00`.
+
+Query parameter `filter` selects transfers, with this syntax:
 
 ```text
 (field operator value)and(field operator value)...
 ```
+
+- Fields: `started_at`, `stopped_at`, `status`, `transfer_name`, `contact`, `filename`.
+- Operators: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `contain`, `start_with`, `match_re`, `in`, `is_null`, `is_not_null`.
+  Dates do not accept `contain`, `start_with` and `match_re`; `filename` does not accept `contain` and `match_re`.
+- Value: a list separated by commas for `in`; for `is_null` and `is_not_null` it is not used, but an expression without value is refused: give any text.
+
+For example, the transfers in error whose name contains `daily`, with the reason of the error:
+
+```shell
+ascli console transfer current list --query.filter='(status eq error)and(transfer_name contain daily)' --out.fields=id,name,status,error_description
+```
+
+`ascli` converts `filter` to the parameters of the API: `filter1`, `comp1`, `val1`, `filter2`... These can also be given directly in option `query`.
+
+Console applies `filter`, before it sends the result. To compute on the result, for example to count, use [`--out.query`](#filtering-results):
+
+```shell
+ascli console transfer current list --out.query='length(@)'
+```
+
+### Console: Follow and control a transfer
+
+The other commands take the `id` displayed by the list:
+
+```shell
+ascli console transfer current show <TRANSFER_ID>
+ascli console transfer current files <TRANSFER_ID> --query.errors_only=true
+```
+
+- `show` displays the details: rates, policy, paths, number of files completed, failed and skipped, `error_description`, `session_uuid`...
+- `files` lists the files. Query parameters: `errors_only`, `path_match` (text anywhere in the path), `limit` (100 by default, which is the maximum) and `offset` (number of files to skip, to get the next ones).
+
+| Command | Action |
+|---------|--------|
+| `pause`, `resume`, `cancel` | Same as the buttons of the page **Activity** of Console |
+| `start` | Starts now a transfer scheduled for later |
+| `rerun` | Submits the same transfer again, and displays the `id` of the new one. Only for a transfer started by Console |
+| `change_rate` | Changes the target and minimum rates, in kbps |
+| `change_policy` | Changes the policy: `Fair`, `Fixed` or `Trickle` |
+
+```shell
+ascli console transfer current pause <TRANSFER_ID>
+ascli console transfer current change_rate <TRANSFER_ID> @json:'{"target_rate_kbps":"50000","min_rate_kbps":"0"}'
+ascli console transfer current change_policy <TRANSFER_ID> @: policy=Fair
+```
+
+If transfers wait in a queue of Console, `transfer queue <QUEUE_ID> list` displays them, the next one to start first, and `move_forwards` and `move_back` change the position of one of them.
+The queues of a transfer (`queue_id`, position) are in field `queues` of `show`.
+
+```shell
+ascli console transfer queue <QUEUE_ID> list
+ascli console transfer queue <QUEUE_ID> move_forwards <TRANSFER_ID>
+```
+
+### Console: Submit a transfer
+
+A **simple transfer** goes from a source endpoint to a destination endpoint.
+First get the identifiers of the endpoints, then submit:
+
+```shell
+ascli console endpoint list
+ascli console transfer current submit @: name=daily source.endpoint_id=3 source.paths.0=/data/file1 destination.endpoint_id=4 destination.path=/in target_rate_kbps=100000
+```
+
+The result is the `id` of the new transfer: follow it with `transfer current show`.
+
+If the endpoint has no saved credentials (`credential_type` in the list), add `password`, or `ssh_key_id` (one of `console ssh_key list`), to `source` or `destination`.
+All the fields (rates, retries, encryption at rest, notifications, `scheduled_start`...) are displayed with [`help`](#schema-discovery-with-help):
+
+```shell
+ascli console transfer current submit help
+```
+
+A **smart transfer** is a template saved in Console.
+The list gives those that the user is allowed to start:
+
+```shell
+ascli console transfer smart list
+ascli console transfer smart submit <SMART_ID> @: source.paths.0=/data/file1
+```
+
+Give `source` only if the template lets the user choose the files when it starts, else Console refuses the request.
+A template with several steps creates several transfers: one `id` per transfer is displayed.
+
+### Console: Limits
+
+- The Console API does not cover users, groups, nodes, reports, and the creation of endpoints and smart transfers: use the web interface of Console.
+- Transfers are selected only by `id`: the syntax `%name:value` is not supported.
+- `transfer smart pause` (stops the repetition of a recurring smart transfer), `admin email_server_update` and `admin nodeapi_credentials_update` (administrators only) call endpoints that exist in Console but are not in its API documentation. The content of the argument of the last two is not documented: do not use them without the help of IBM support.
 
 ### Tested commands for `console`
 
@@ -12447,6 +12976,53 @@ show ascli_test_cos/hello.txt
 
 ## Plugin: `httpgw`: HTTP Gateway
 
+The IBM Aspera HTTP Gateway receives and sends files over HTTPS on the client side, and uses FASP with the transfer server.
+It is used when the client cannot use FASP: `ascp` cannot be installed, or the network blocks its ports.
+
+This plugin only checks a gateway.
+To **transfer files** through a gateway, use the command of the application (AoC, Faspex 5, Shares, Node...) with the transfer agent `httpgw`: see [Agent: HTTP Gateway](#agent-http-gateway).
+
+### HTTP Gateway: Check a gateway
+
+No authentication is needed, only the URL.
+The scheme (`https`) and the path (`/aspera/http-gwy`) are added if they are missing:
+
+```shell
+ascli httpgw health --url=https://gateway.example.com
+ascli httpgw info --url=https://gateway.example.com
+```
+
+- `health` reads the information of the gateway, and displays status `ok` or `critical` with the error: address, certificate, or not a gateway.
+  See [Health check and Nagios](#health-check-and-nagios) to use it in a monitoring tool.
+- `info` displays this information, for example the `version`.
+
+`health` does not check that the gateway can reach the transfer server: only a transfer shows it.
+
+To save the URL, use the [wizard](#wizard):
+
+```shell
+ascli config wizard @: url=https://gateway.example.com plugin=httpgw
+```
+
+> [!NOTE]
+> This URL is used only by the commands of the plugin `httpgw`.
+> The transfer agent uses the URL of option `transfer` (`--transfer.url`), or, with AoC and Faspex 5, the URL of the gateway configured in the application.
+
+### HTTP Gateway: Transfer files
+
+For example, upload a file to Shares, then download it, through a gateway:
+
+```shell
+ascli shares files upload --to-folder=/share1 file1.pdf --transfer=httpgw --transfer.url=https://gateway.example.com
+ascli shares files download --to-folder=. /share1/file1.pdf --transfer=httpgw --transfer.url=https://gateway.example.com
+```
+
+Limits of transfers through a gateway:
+
+- The application shall authorize the transfer with a token: transfers of plugin `server`, with an SSH user, are not possible.
+- Several files, or a folder, are downloaded in one `.zip` file (parameters `zip_required` and `download_name` of the [agent](#agent-http-gateway)).
+- The status of an [asynchronous transfer](#asynchronous-transfer-mode) is known only while the process of `ascli` runs, for example the MCP server.
+
 ### Tested commands for `httpgw`
 
 > [!NOTE]
@@ -12473,6 +13049,7 @@ The plugin also has client commands for a running daemon (for example one instal
 They use the options `url` (mandatory, endpoint of the daemon, e.g. `127.0.0.1:55002`), `api_key` (if the daemon enables `authentication`) and `ca_file` (if the daemon enables `tls`).
 If a key is not given, it is taken from the same key of the option `--transfer`, when its agent is `transferd` (e.g. a preset used for transfers).
 The options of the plugin have priority.
+At [security levels](#security-level) `medium` and `high`, `ca_file` is read from the configuration only (a preset): it tells which daemon is trusted.
 The daemon has no call to list the transfers.
 These commands require the gem `grpc`: it is loaded only when one of them runs, so that the other commands do not need it.
 If it is missing: `gem install grpc`.
@@ -12512,6 +13089,92 @@ service spec
 IBM Aspera faspio Gateway is a high-performance proxy that bridges traditional TCP/UDP applications with the Aspera FASP protocol, enabling secure, ultra-fast transfers over any network, even with high latency or packet loss.
 It integrates seamlessly into existing workflows and supports use cases such as server-to-server transfers, database replication, and messaging systems.
 Using `ascli`, you can remotely create and manage bridges on faspio Gateway, simplifying configuration and automation.
+
+A **bridge** listens on a local address and port, and forwards the data to another host and port, usually another faspio Gateway.
+For example, an application connects with TCP to the gateway near it, which sends the data with FASP to the gateway near the server, which connects with TCP to the server: there is one bridge on each gateway.
+
+### Faspio Gateway: Connection
+
+The REST API shall be enabled on the gateway, in section `[admin]` of its configuration file `gateway.toml`: `rest_api_enabled = true`.
+Parameter `rest_api_auth` of the same section gives the authentication, and so the value of option `auth`, which is mandatory:
+
+| `rest_api_auth` | `auth`  | Other options |
+|-----------------|---------|---------------|
+| `none`          | `none`  | None (development only) |
+| `basic`         | `basic` | `username`, `password` |
+| `oauth2`        | `jwt`   | `client_id`, `private_key`, and `passphrase` if the key is protected |
+
+The [wizard](#wizard) checks that the URL is a faspio Gateway, asks for these values, and creates an [Option Preset](#option-preset) used by default for the plugin.
+Give the scheme and port of the REST API, for example:
+
+```shell
+ascli config wizard @: url=http://127.0.0.1:8080 plugin=faspio
+```
+
+Without the wizard:
+
+```shell
+ascli config preset set <FASPIO_PRESET> @: url=https://faspio.example.com:8080 auth=basic username=<USERNAME> password=<PASSWORD>
+ascli config preset set default faspio <FASPIO_PRESET>
+```
+
+With `auth=jwt`, `ascli` signs a request with the private key, and the gateway gives a token:
+
+- [Generate a private key](#private-key), and place its public key on the gateway: `jwt_verification_key` in section `[admin.oauth2]` of `gateway.toml`.
+- The gateway signs its tokens with another private key: `jwt_signing_key` in the same section, where `jwt_grant_enabled` shall be `true`.
+- Set `client_id` to the same value in `gateway.toml` and in `ascli`.
+
+```shell
+ascli config preset set <FASPIO_PRESET> @: url=https://faspio.example.com:8080 auth=jwt client_id=<CLIENT_ID> private_key=@file:.../path/to/key.pem
+```
+
+### Faspio Gateway: Manage bridges
+
+```shell
+ascli faspio bridges list
+ascli faspio bridges show %name:db
+```
+
+A bridge is identified by its `id` or its name (`%name:<NAME>`).
+Prefer the name in scripts, and give a different name to each bridge: the gateway chooses the `id`, and it can change when the gateway restarts.
+Field `source` is `static` for a bridge of `gateway.toml`, and `dynamic` for a bridge created with the API.
+
+For example, forward the connections to local TCP port `3000` with FASP to the gateway `gw2.example.com`:
+
+```shell
+ascli faspio bridges create @json:'{"name":"db","local":{"protocol":"tcp","bind_address":"127.0.0.1","port":"3000","tls_enabled":false},"forward":{"protocol":"fasp","host":["gw2.example.com"],"port":"3994","tls_enabled":false}}'
+```
+
+- `local`: where the gateway listens. With `bind_address` `127.0.0.1`, only applications on the same system can connect, `0.0.0.0` listens on all interfaces.
+- `forward`: where the gateway connects. If `host` has several addresses, the next ones are used when the first one cannot be reached.
+- `port`: a text, with one port (`"3000"`) or a range (`"3000-3003"`).
+- `tls_enabled` protects the connection with TLS. For `local`, the certificate is configured in `gateway.toml`.
+
+All these fields are required. `faspio bridges create help` displays the description of each field.
+
+The bridge starts at once, and still exists after a restart of the gateway.
+To stop and delete it:
+
+```shell
+ascli faspio bridges delete %name:db
+```
+
+### Faspio Gateway: Monitor
+
+```shell
+ascli faspio health
+ascli faspio metrics
+```
+
+- `health` displays `ok` if the gateway answers. The gateway does not check the credentials for this request: to check them, use `bridges list`.
+  See [Health check and Nagios](#health-check-and-nagios) to use it in a monitoring tool.
+- `metrics` displays the metrics of the bridges in Prometheus format, if `prometheus_enabled = true` in `gateway.toml`.
+
+### Faspio Gateway: Limits
+
+- A bridge cannot be modified: delete it, then create it again.
+- A static bridge can be listed and shown, but not deleted: change `gateway.toml` on the gateway.
+- Other settings of `gateway.toml` (authentication, certificates, metrics) cannot be read or changed with the API.
 
 ### Tested commands for `faspio`
 
@@ -12875,6 +13538,11 @@ case "$*" in *trev*) tmout=10m ;; *) tmout=30m ;; esac
 - `scan [path]` : generate previews for a file or recursively scan a folder. The default path is the access key&apos;s **storage root**. A file or folder can also be selected with `%id:<file_id>`.
 - `test` : test using a local file
 
+`scan`, `events` and `trevents` do not stop on a file that fails: the error is logged (level `error`), and the result of the command gives the number of previews generated, of previews replaced with the error image (the file cannot be converted), and of files that failed (no preview), for example `scan finished (previews generated: 12, files failed: 1)`.
+
+At [security level](#security-level) `medium`, files are read and written on the local storage in `allowed_paths` and `writable_paths`.
+With the access by the Node API, nothing is to be declared: files are downloaded in a temporary folder of the command.
+
 Use `--filter` with `scan`, `events`, or `trevents` to select files by name. It accepts a glob string, a regular expression using `@re:`, or a Proc using `@ruby:`. For example:
 
 ```shell
@@ -12964,7 +13632,7 @@ So, at any security level, the tools do not choose by themselves how to read a f
 - **Text**: the first 100 lines (at most 64 KiB) are written to a file that ImageMagick reads as text: they are rendered as they are (invalid UTF-8 is replaced with `?`).
 - **PDF**, and office documents converted to PDF: the file starts with `%PDF-`, and is converted with `pdftoppm` (see [PDF: `pdftoppm`](#pdf-pdftoppm)), else with ImageMagick and Ghostscript.
 - **ImageMagick** runs with a security policy given by `ascli`: only the formats of the conversion, no external program (except Ghostscript for PDF without `pdftoppm`), no network access, no file name read in a file.
-  The policies of the system and of the user (`policy.xml`) also apply, after this one: they can refuse more formats, but do not allow there the formats or programs that this policy refuses.
+  The policies of the system and of the user (`policy.xml`, also in the folders of environment variable `MAGICK_CONFIGURE_PATH`) also apply, after this one: they can refuse more formats, but do not allow there the formats or programs that this policy refuses.
   `ascli` checks once that ImageMagick applies its policy: if not (for example on Windows, or when a policy of the system allows all formats), images, text, and PDF without `pdftoppm`, get the error image, and the log tells why.
 - **Video**: `ffmpeg` and `ffprobe` read only the local file, in a format of video or audio container found in its content (MP4, QuickTime, Matroska, WebM, AVI, MPEG-TS, MPEG-PS, ASF, MXF, Ogg, FLV, DV, GXF, raw streams...): not a list of files (`concat`, HLS, DASH) nor a sequence of images, which open other files.
 - **Office documents** are converted by LibreOffice with the settings of the user that runs `ascli`: keep macros disabled (the default).
@@ -13205,6 +13873,9 @@ Keys of a transport are refused with the other transport.
 > For `stdio` servers, AI clients (Claude Desktop, VS Code, Bob, and so on) cannot retrieve the description automatically.
 > Add a `"description"` field directly in the client's `mcpServers` configuration to display it in the UI.
 
+The standard input and output of the server carry only the messages of the protocol.
+What a command prints is in its result, see [Result of a command](#result-of-a-command).
+
 #### `http` transport (Streamable HTTP)
 
 | Key | Type | Default | Description |
@@ -13256,6 +13927,7 @@ With both transports:
   If the command line of the server sets option `security` to `medium` or `high`, the server cannot set them on its command line: set them in its environment, for example `ASCLI_VAULT` and `ASCLI_VAULT_PASSWORD`.
 - `@secret:` is entered by the user on a web page, see [Secrets entered in a web page](#secrets-entered-in-a-web-page).
 - Secrets are hidden in responses, also a value shorter than 8 characters as a word in a text (for example, a short password in an error message).
+  Of a preset or an entry of the vault, the client sees the names of the values, and only the values of the URL, the user name and the comment (see [Security Level](#security-level)).
 - The [Security Level](#security-level) is `high` by default: `@ruby:`, `@file:` (also in the parameters of stores of option `vault`), `@uri:`, `@env:`, and `@zlib:` are refused, and a secret must be the whole value: hidden in results, it cannot be processed by another extended value.
   It applies to commands sent by the client, and to presets of the server.
   The configuration of the server (presets and vault) is read-only for the client, and a secret of the configuration is sent only to a URL of the configuration: the client uses the presets of the server, but cannot send their secrets to another host.
@@ -13280,7 +13952,7 @@ To let the client download files to a folder of the system that runs the server,
 ascli mcp server --security.level=medium --security.writable_paths.0=$HOME/Downloads/ascli
 ```
 
-At level `medium`, a local agent also sends any file that the server can read, for example its configuration file: use it with a client that you trust.
+At level `medium`, a local agent sends only the files that are in `allowed_paths`, as for `@file:` (none by default).
 Or keep the level `high`, and use agent `node`: the files are received on the node, not on the system that runs the server.
 
 > [!NOTE]
@@ -13311,6 +13983,17 @@ With the `http` transport, the server exposes the following endpoints:
 AI clients that support the discovery endpoint (such as Bob) read the description from it and display it in their MCP server list without any manual configuration.
 
 AI clients that support the MCP Authorization spec (such as Bob) detect the OAuth endpoints automatically via the `WWW-Authenticate` header returned on HTTP 401, register dynamically, and launch the browser-based login flow without any extra configuration.
+
+### Result of a command
+
+The commands are executed in the process of the server, which goes on after any error of a command: the client gets an error (`isError`) with its message.
+
+What a command prints (for example, the output of `config completion`, the number of items of a folder, the URL of a login) is the last text of the result, after its data.
+It is also displayed at once on the standard error of the server.
+The output of a program that a command starts (for example, `async`) goes to the standard error only.
+A command has no standard input: a question to the user (option `ui.interactive`) fails.
+
+When a command does not use all its arguments and short options, the result is an error, as on the command line, but the command was executed: the error gives what was not used, followed by the result of the command.
 
 ### Secrets entered in a web page
 
