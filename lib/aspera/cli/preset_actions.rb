@@ -67,6 +67,9 @@ module Aspera
       CONF_OVERVIEW_KEYS = %w[preset parameter value].freeze
       # Keys of the criteria for preset lookup
       LOOKUP_KEYS = %w[url username].freeze
+      # Parameters of a preset whose value is shown to a client at security levels `medium` and `high`: they tell which service and account the preset is for.
+      # Comments (`_comment`) are shown too, and sections `default` and `config`, which hold no value of a service.
+      SHOWN_KEYS = %w[url username].freeze
       # Last released version without deprecation of preset commands `update`, `initialize` and `unset`
       # Default of an argument not given (`omit_absent`), different from `nil` (`@none:`)
       NOT_GIVEN = Object.new.freeze
@@ -76,7 +79,7 @@ module Aspera
         data = formatter.hide_secrets(presets.config_presets)
         result = []
         data.each do |config, preset|
-          preset.each do |parameter, value|
+          shown_preset(config, preset).each do |parameter, value|
             result.push(CONF_OVERVIEW_KEYS.zip([config, parameter, value]).to_h)
           end
         end
@@ -88,7 +91,7 @@ module Aspera
         Aspera.assert((criteria.keys - LOOKUP_KEYS).empty? && (LOOKUP_KEYS - criteria.keys).empty?, type: BadArgument) { "Expected keys: #{LOOKUP_KEYS.join(', ')}" }
         result = presets.lookup_preset(url: criteria['url'], username: criteria['username'])
         Aspera.assert(!result.nil?, type: EntityNotFound) { 'no such config found' }
-        Result::SingleObject.new(result)
+        Result::SingleObject.new(shown_preset(nil, result))
       end
 
       def action_preset_secure(config_name: nil, **)
@@ -123,6 +126,17 @@ module Aspera
       def preset_name(name, create: false)
         return name unless name.eql?(GLOBAL_DEFAULT_KEYWORD)
         presets.global_default_preset(create: create)
+      end
+
+      # What a command shows of a preset: all of it at security level `low`, else the names of its parameters, with the values of `SHOWN_KEYS` and of comments only
+      # (see `Security#shown_configuration`).
+      # @param name [String, nil]         Name of the preset, or of a section of the configuration file
+      # @param data [Object]              Preset, or a part of it
+      # @param key  [String, Symbol, nil] Name of `data` in the preset
+      # @return [Object] `data`, or a copy with values hidden
+      def shown_preset(name, data, key = nil)
+        return data if [PresetManager::Key::DEFAULTS, PresetManager::Key::CONFIG].include?(name)
+        Security.instance.shown_configuration(data, key) { |parameter| SHOWN_KEYS.include?(parameter.to_s) || parameter.to_s.start_with?(PresetManager::Key::META_PREFIX) }
       end
 
       # If `option_name` denotes a secret (e.g. `password`, `token`, `private_key`) and the vault is configured,
@@ -176,7 +190,7 @@ module Aspera
         name = preset_name(name)
         cp = presets.config_presets
         raise Cli::BadArgument, "no such preset: #{name}" unless cp.key?(name)
-        Result::SingleObject.new(cp[name])
+        Result::SingleObject.new(shown_preset(name, cp[name]))
       end
 
       def action_preset_delete(name:, **)
@@ -198,6 +212,9 @@ module Aspera
           end
         end
         raise Cli::BadArgument, "no such option in preset #{name}: #{param_name}" if value.nil?
+        # Hidden from a client: not evaluated either (e.g. a reference to the vault)
+        shown = shown_preset(name, value, param_name.to_s.split(DotContainer::SEPARATOR).last)
+        return Result.auto(shown) unless shown.eql?(value)
         case value
         when Numeric, String
           value = ExtendedValue.instance.evaluate(value.to_s, context: 'preset')

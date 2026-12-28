@@ -217,6 +217,16 @@ module Aspera
           expect(output_of(result, '--out.secrets=yes').chomp).to(eq(secret))
         end
 
+        it 'is not shown at security levels medium and high: the option is refused' do
+          %w[medium high].each do |level|
+            Security.instance.options = {'level' => level}
+            expect { build_formatter(['--show-secrets=yes']) }.to(raise_error(BadArgument, /option show_secrets: disabled by security level #{level}/))
+            expect { build_formatter(['--out.secrets=yes']) }.to(raise_error(BadArgument, /option out.secrets: disabled by security level #{level}/))
+          ensure
+            Security.instance.reset
+          end
+        end
+
         it 'is hidden with --out.level=data' do
           Environment.unicode = false
           expect(output_of(result, '--out.level=data').chomp).to(eq('***'))

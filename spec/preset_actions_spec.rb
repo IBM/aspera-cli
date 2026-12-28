@@ -371,6 +371,77 @@ module Aspera
       end
 
       # -----------------------------------------------------------------------
+      # Presets and entries of the vault shown to a client: a secret can be stored under any name
+      # -----------------------------------------------------------------------
+      describe 'configuration shown at security levels medium and high' do
+        let(:hidden) { Secret::Hider.instance.hidden_marker }
+        let(:preset) { {'url' => 'https://server.example.com', 'username' => 'user1', 'key' => secret, '_comment' => 'server of tests', 'sub' => {'value' => other}, 'flag' => true} }
+
+        before do
+          config_presets['p1'] = preset
+          config_presets['default'] = {'server' => 'p1'}
+          config_presets['config'] = {'version' => '4.0.0'}
+          host.define_singleton_method(:formatter) { Object.new.tap { |f| f.define_singleton_method(:hide_secrets) { |data| Secret::Hider.instance.hidden_copy(data) } } }
+          allow(presets_double).to(receive(:lookup_preset).and_return(preset))
+          host.vault_double_override = vault_double
+          vault_store['lbl'] = {label: 'lbl', url: 'https://server.example.com', username: 'user1', description: 'entry of tests', value: secret}
+          allow(vault_double).to(receive(:all).and_return(vault_store.values))
+          host.define_singleton_method(:vault_required) { vault }
+        end
+
+        after { Security.instance.reset }
+
+        it 'shows every value that is not a secret by its name at level low' do
+          expect(host.action_preset_show(name: 'p1').data).to(eq(preset))
+          expect(host.action_preset_get(name: 'p1', param_name: 'key').data).to(eq(secret))
+          expect(host.action_preset_lookup(criteria: {'url' => 'https://server.example.com', 'username' => 'user1'}).data).to(eq(preset))
+          expect(host.action_preset_overview.data).to(include({'preset' => 'p1', 'parameter' => 'key', 'value' => secret}))
+          expect(host.action_vault_show(label: 'lbl').data).to(eq(vault_store['lbl']))
+          expect(host.action_vault_list.data).to(eq(vault_store.values))
+        end
+
+        %w[medium high].each do |level|
+          context "with level #{level}" do
+            let(:shown) { preset.merge('key' => hidden, 'sub' => {'value' => hidden}) }
+
+            before { Security.instance.options = {'level' => level} }
+
+            it 'shows the names of the parameters of a preset, and only the values of its URL, user name and comments' do
+              expect(host.action_preset_show(name: 'p1').data).to(eq(shown))
+              expect(host.action_preset_lookup(criteria: {'url' => 'https://server.example.com', 'username' => 'user1'}).data).to(eq(shown))
+              expect(config_presets['p1']['key']).to(eq(secret))
+            end
+
+            it 'hides a single parameter of a preset, unless it is its URL or user name' do
+              expect(host.action_preset_get(name: 'p1', param_name: 'key').data).to(eq(hidden))
+              expect(host.action_preset_get(name: 'p1', param_name: 'sub').data).to(eq({'value' => hidden}))
+              expect(host.action_preset_get(name: 'p1', param_name: 'sub.value').data).to(eq(hidden))
+              expect(host.action_preset_get(name: 'p1', param_name: 'url').data).to(eq('https://server.example.com'))
+              expect(host.action_preset_get(name: 'p1', param_name: 'username').data).to(eq('user1'))
+            end
+
+            it 'shows the default presets of plugins and the version of the configuration' do
+              expect(host.action_preset_show(name: 'default').data).to(eq({'server' => 'p1'}))
+              expect(host.action_preset_get(name: 'default', param_name: 'server').data).to(eq('p1'))
+              rows = host.action_preset_overview.data
+              expect(rows).to(include({'preset' => 'default', 'parameter' => 'server', 'value' => 'p1'}, {'preset' => 'config', 'parameter' => 'version', 'value' => '4.0.0'}))
+            end
+
+            it 'lists all presets with the same values hidden' do
+              rows = host.action_preset_overview.data.select { |row| row['preset'].eql?('p1') }
+              expect(rows.to_h { |row| [row['parameter'], row['value']] }).to(eq(shown))
+            end
+
+            it 'shows of an entry of the vault only its label, URL, user name and description' do
+              entry = vault_store['lbl'].merge(value: hidden)
+              expect(host.action_vault_show(label: 'lbl').data).to(eq(entry))
+              expect(host.action_vault_list.data).to(eq([entry]))
+            end
+          end
+        end
+      end
+
+      # -----------------------------------------------------------------------
       # GLOBAL keyword: global default preset, created only by actions writing in it
       # -----------------------------------------------------------------------
       describe 'GLOBAL preset name' do

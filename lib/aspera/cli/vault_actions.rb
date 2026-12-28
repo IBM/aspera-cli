@@ -5,6 +5,7 @@
 
 require_relative 'error'
 require_relative 'result'
+require_relative 'security'
 require_relative '../assert'
 require_relative '../hash_ext'
 require_relative '../schema/registry'
@@ -35,8 +36,7 @@ module Aspera
               action: ->(**) { Result::ObjectList.new(context.vault.stores) }
             command :ids,      description: 'List secret labels in the vault',
               action: ->(**) { Result::ObjectList.new(vault_required.ids) }
-            command :list,     description: 'List all secrets with full details',
-              action: ->(**) { Result::ObjectList.new(vault_required.all) }
+            command :list,     description: 'List all secrets with full details'
             command :overview, description: 'List labels of all secrets with their field names, without values',
               action: ->(**) { Result::ObjectList.new(vault_required.ids.map { |i| {'label' => i[:label], 'fields' => context.vault.fields(i[:label])} }) }
             command(
@@ -44,15 +44,8 @@ module Aspera
               arguments: [{name: :label, description: LABEL_DESCRIPTION}],
               action: ->(label:, **) { Result::ValueList.new(context.vault.fields(label), name: 'field') }
             )
-            command(
-              :show,     description: 'Show a secret by label (or id)',
-              arguments: [{name: :label, description: LABEL_DESCRIPTION}, {name: :id, description: ID_DESCRIPTION, mandatory: false, default: nil}],
-              action: lambda do |label:, id: nil, **|
-                v = vault_required
-                kwargs = id && v.method(:get).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
-                Result::SingleObject.new(v.get(label: label, **kwargs))
-              end
-            )
+            command :show, description: 'Show a secret by label (or id)',
+              arguments: [{name: :label, description: LABEL_DESCRIPTION}, {name: :id, description: ID_DESCRIPTION, mandatory: false, default: nil}]
             command(
               :create,   description: 'Add a new secret to the vault', security: :low,
               arguments: [{name: :secret, description: 'Secret to store, with its label', type: Hash, schema: Schema::Registry::VAULT_SECRET}],
@@ -78,6 +71,27 @@ module Aspera
               arguments: [{name: :reference, description: 'Reference //<STORE>/<PATH>[#<FIELD>], with or without @vault:', evaluate: :none}]
           end
         end
+      end
+
+      # Fields of an entry of the vault whose value is shown to a client at security levels `medium` and `high`: they tell which entry it is.
+      # A store may return any other field (e.g. the keys of a secret of HashiCorp Vault): its value is hidden, see `Security#shown_configuration`
+      SHOWN_FIELDS = %w[label id url username description].freeze
+      private_constant :SHOWN_FIELDS
+
+      def action_vault_list(**)
+        Result::ObjectList.new(shown_entry(vault_required.all))
+      end
+
+      def action_vault_show(label:, id: nil, **)
+        v = vault_required
+        kwargs = id && v.method(:get).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
+        Result::SingleObject.new(shown_entry(v.get(label: label, **kwargs)))
+      end
+
+      # @param data [Hash, Array<Hash>] Entry of the vault, or entries
+      # @return [Hash, Array<Hash>] `data` at security level `low`, else a copy with the values of the fields that are not `SHOWN_FIELDS` hidden
+      def shown_entry(data)
+        Security.instance.shown_configuration(data) { |field| SHOWN_FIELDS.include?(field.to_s) }
       end
 
       # Import secrets from a JSON array; skips entries missing :label

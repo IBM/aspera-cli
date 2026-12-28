@@ -110,23 +110,23 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
         Dir.mktmpdir do |client_home|
           server_file = File.join(server_home, 'config.yaml')
           client_file = File.join(client_home, 'config.yaml')
-          File.write(server_file, {'config' => {'version' => Aspera::Cli::VERSION}, 'p1' => {'key' => 'val'}}.to_yaml)
+          File.write(server_file, {'config' => {'version' => Aspera::Cli::VERSION}, 'p1' => {'username' => 'val'}}.to_yaml)
           Aspera::Cli::Security.instance.reset
           Aspera::Cli::Security.instance.lock('spec', default: :high)
           described_class.main_folder = server_home
           described_class.config_file = server_file
-          resp = described_class.call(args: %w[config preset get p1 key])
+          resp = described_class.call(args: %w[config preset get p1 username])
           expect(resp.error?).to(be(false))
           expect(resp.content.first[:text]).to(eq('val'))
-          resp = described_class.call(args: ['config', 'preset', 'get', 'p1', 'key', "--config-file=#{client_file}"])
+          resp = described_class.call(args: ['config', 'preset', 'get', 'p1', 'username', "--config-file=#{client_file}"])
           expect(resp.error?).to(be(true))
           expect(resp.content.first[:text]).to(include('option config_file: disabled by security level high'))
           expect(File.exist?(client_file)).to(be(false))
           # The configuration of the server is read-only for the client
-          resp = described_class.call(args: %w[config preset set p1 key other])
+          resp = described_class.call(args: %w[config preset set p1 username other])
           expect(resp.error?).to(be(true))
           expect(resp.content.first[:text]).to(include('command preset set: disabled by security level high'))
-          expect(Aspera::Yaml.safe_load(File.read(server_file))['p1']).to(eq({'key' => 'val'}))
+          expect(Aspera::Yaml.safe_load(File.read(server_file))['p1']).to(eq({'username' => 'val'}))
         ensure
           Aspera::Cli::Security.instance.reset
         end

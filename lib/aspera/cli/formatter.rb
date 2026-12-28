@@ -59,7 +59,7 @@ module Aspera
       option :table_style,  description: '(Table) Display style',                                                                             allowed: [Hash], deprecation: {last: '4.27.0', message: 'use --out.table'}
       option :flat_hash,    description: '(Table) Display deep values as additional keys',                                                    allowed: Option::Type::BOOLEAN, default: true,                    deprecation: {last: '4.27.0', message: 'use --out.flat'}
       option :multi_single, description: '(Table) Control how object list is displayed as single table, or multiple objects',                 allowed: %i[no yes single], default: :no,                 deprecation: {last: '4.27.0', message: 'use --out.table.pivot'}
-      option :show_secrets, description: 'Show secrets on command output',                                                                    allowed: Option::Type::BOOLEAN, default: false,                   deprecation: {last: '4.27.0', message: 'use --out.secrets'}
+      option :show_secrets, description: 'Show secrets on command output',                                                                    allowed: Option::Type::BOOLEAN, default: false,                   deprecation: {last: '4.27.0', message: 'use --out.secrets'}, security: :low
       option :image,        schema: Schema::Registry::IMAGE_OPTIONS, deprecation: {last: '4.27.0', message: 'use --out.img'}
       # All formatter options are handled by `option_handler`, executed on the formatter instance
       option_specs.each_value { |spec| spec.on_set = ->(value) { option_handler(spec.name, value) } }

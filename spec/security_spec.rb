@@ -350,6 +350,38 @@ module Aspera
         end
       end
 
+      describe '#shown_configuration' do
+        # Values are generated, none in source
+        let(:text) { SecureRandom.alphanumeric(12) }
+        let(:data) do
+          {
+            'url' => 'https://server.example.com', 'username' => 'user1', 'key' => text, 'count' => 3, 'flag' => true, 'none' => nil,
+            'sub' => {'url' => 'https://other.example.com', 'value' => text}, 'list' => [text, {username: 'user2', other: text}]
+          }
+        end
+        let(:hidden) { Secret::Hider.instance.hidden_marker }
+
+        # @return [Object] What a client sees of the data: values of `url` and `username` only
+        def shown = security.shown_configuration(data) { |key| %w[url username].include?(key.to_s) }
+
+        it 'shows the configuration as is at level low' do
+          expect(shown).to(eq(data))
+        end
+
+        it 'shows only the names, and the values of the keys that are given, at levels medium and high' do
+          %w[medium high].each do |level|
+            security.reset
+            security.options = {'level' => level}
+            expect(shown).to(eq({
+              'url' => 'https://server.example.com', 'username' => 'user1', 'key' => hidden, 'count' => hidden, 'flag' => true, 'none' => nil,
+              'sub' => {'url' => 'https://other.example.com', 'value' => hidden}, 'list' => [hidden, {username: 'user2', other: hidden}]
+            }))
+          end
+          # Not modified
+          expect(data['key']).to(eq(text))
+        end
+      end
+
       describe '#check_stored_value' do
         it 'accepts any value at level low' do
           expect { security.check_stored_value({'a' => ['@ruby:1']}, 'preset') }.not_to(raise_error)

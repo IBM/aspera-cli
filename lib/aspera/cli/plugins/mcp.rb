@@ -80,6 +80,7 @@ module Aspera
           CREDENTIALS
           Use saved presets by default: call ["config", "preset", "overview"] first, then pass
           --preset=<name>, or nothing if a default preset exists for the plugin.
+          The overview shows the URL, user name and comment of each preset: its other values are hidden, and applied by --preset.
           If the user provides credentials inline (--url, --username, --password, --private-key),
           use those exact values verbatim — never substitute a preset or another server.
           Some plugins support browser login (--auth=web).

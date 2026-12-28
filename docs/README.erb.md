@@ -3190,6 +3190,12 @@ A secret of a preset sent to the URL of another preset of the configuration, or 
 At levels `medium` and `high`, the configuration is read-only: commands that change presets or the vault are refused (see the table below), and the configuration file is not saved when a command changed it.
 So its presets are the ones of the operator: a client cannot add its own URL to a preset that holds a secret, or copy a secret to a preset of its own.
 Change the configuration at level `low`, for example on the command line, before starting the MCP server.
+At these levels, the commands that show the configuration show the names of its values, and only the values that tell which service and account it is for.
+For a preset (`config preset show`, `get`, `overview` and `lookup`): `url`, `username` and comments (`_comment`); sections `default` and `config` are shown whole.
+For an entry of the vault (`config vault show` and `list`): `label`, `id`, `url`, `username` and `description`.
+The other texts and numbers are hidden, like secrets: a secret is known by its name (for example `password`), but it can be stored under any name (for example `key`).
+A client selects a preset by its name (`--preset=<%=ph :preset_name%>`): it does not need its values.
+A value that a command refers to with `@preset:<%=ph :preset_name%>.<%=ph :key%>` is hidden in results only when its name denotes a secret: store a secret under such a name.
 
 Features that execute code (own, or downloaded), load code, write a file chosen by the client, or change the configuration, are available only at level `low`:
 
@@ -3200,6 +3206,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `ui`, key `command` | Command executed to open a URL |
 | Option `sdk`, keys `url`, `locations` and `folder` (and deprecated options `sdk_url`, `locations_url`, `sdk_folder`) | The SDK, including `ascp`, is downloaded from this location, then executed, or executed from this folder |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
+| Option `out`, key `secrets` (and deprecated option `show_secrets`) | Secrets in clear in the results: those of the configuration are the ones of the operator |
 | Option `log`, key `secrets` (and deprecated option `log_secrets`) | Secrets in clear in the logs of the process, that are the ones of the operator (for example, the logs of the MCP server) |
 | Option `home` | Configuration folder: its presets, and its folder `plugins` (Ruby code) are used |
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
@@ -7671,6 +7678,7 @@ With both transports:
   If the command line of the server sets option `security` to `medium` or `high`, the server cannot set them on its command line: set them in its environment, for example `<%=opt_env :vault%>` and `<%=opt_env :vault_password%>`.
 - `@secret:` is entered by the user on a web page, see [Secrets entered in a web page](#secrets-entered-in-a-web-page).
 - Secrets are hidden in responses, also a value shorter than 8 characters as a word in a text (for example, a short password in an error message).
+  Of a preset or an entry of the vault, the client sees the names of the values, and only the values of the URL, the user name and the comment (see [Security Level](#security-level)).
 - The [Security Level](#security-level) is `high` by default: `@ruby:`, `@file:` (also in the parameters of stores of option `vault`), `@uri:`, `@env:`, and `@zlib:` are refused, and a secret must be the whole value: hidden in results, it cannot be processed by another extended value.
   It applies to commands sent by the client, and to presets of the server.
   The configuration of the server (presets and vault) is read-only for the client, and a secret of the configuration is sent only to a URL of the configuration: the client uses the presets of the server, but cannot send their secrets to another host.

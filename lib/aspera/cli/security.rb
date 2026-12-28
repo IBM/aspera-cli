@@ -218,6 +218,24 @@ module Aspera
           "use the URL of the configuration, or give the secret itself (#{where_to_set})"
       end
 
+      # The configuration is the one of the operator: at levels `medium` and `high`, a command that shows it to the client (presets, entries of the vault)
+      # shows the names of its values, and only the values that the block accepts by their name (e.g. `url`, `username`).
+      # A secret is known by the name of its key (see `Secret::Hider#secret?`), but it can be stored under any name, e.g. `key`: the other texts and numbers are hidden.
+      # @param data [Object] Preset, entry of the vault, or a part of it; not modified
+      # @param key  [String, Symbol, nil] Name of `data` in the structure that holds it
+      # @yieldparam key [String, Symbol, nil] Name of a text or number
+      # @yieldreturn [Boolean] `true` if a value with this name is shown
+      # @return [Object] `data` at level `low`, else a copy with the other texts and numbers replaced with the marker of hidden secrets
+      def shown_configuration(data, key = nil, &shown)
+        return data if level.eql?(:low)
+        case data
+        when Hash then data.to_h { |name, value| [name, shown_configuration(value, name, &shown)] }
+        when Array then data.map { |value| shown_configuration(value, key, &shown) }
+        when String, Numeric then yield(key) ? data : Secret::Hider.instance.hidden_marker
+        else data
+        end
+      end
+
       # @param value [Object] Value of an option
       # @return [Boolean] `true` if the value was read from the configuration, see #add_configured
       def configured?(value)

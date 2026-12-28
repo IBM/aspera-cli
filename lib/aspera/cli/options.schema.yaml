@@ -1120,6 +1120,8 @@ components:
           default: true
         secrets:
           type: boolean
+          # The secrets of the configuration are the ones of the operator: not shown to a client at levels medium and high (as option `show_secrets`)
+          x-security: low
           description: Show secrets in command output.
           default: false
         colors:
