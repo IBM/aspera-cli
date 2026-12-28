@@ -872,11 +872,16 @@ module Aspera
         end
 
         # Lookup methods for arguments:(:identifier) + lookup: on admin resources.
-        # One method per non-singleton resource: percent selector searches with `q=<value>`, or in the whole list if `q: false`.
+        # One method per non-singleton resource: percent selector on a name or email searches with `q=<value>`.
+        # In the whole list if `q: false`, or for another field: `q` does not search all fields.
         ADMIN_OBJECTS.reject { |r| ADMIN_OBJECT_CONFIG.dig(r, :singleton) }.each do |res|
           define_method(:"lookup_aoc_#{res}_id") do |field, value, **|
             path = aoc_res_path(res)
-            next aoc_api.lookup_with_q(path, value: value)['id'] unless ADMIN_OBJECT_CONFIG.dig(res, :q).eql?(false)
+            if Api::CONTACT_FIELDS.include?(field) && !ADMIN_OBJECT_CONFIG.dig(res, :q).eql?(false)
+              # A user is often given by email with `%name:`
+              field = Api::CONTACT_FIELDS if res.eql?(:user) && field.eql?('name')
+              next aoc_api.lookup_with_q(path, value: value, field: field)['id']
+            end
             Rest::List.lookup_entity_generic(field: field, value: value, entity: path) { aoc_api.read_with_paging(path, {}).first }['id']
           end
         end

@@ -22,13 +22,15 @@ module Aspera
         EVENTS = %i[uploaded completed downloaded downloaded_by_all].freeze
         # Fields of a package with a list of recipients
         RECIPIENT_LISTS = %w[recipients private_recipients notified_on_upload notified_on_download notified_on_receipt].freeze
+        # Fields that identify a contact given as text. The name first: it identifies the recipient, several users may have the same email.
+        CONTACT_FIELDS = %w[name email].freeze
         # Value of `box` for the packages of all users (administrator)
         ALL_BOXES = 'ALL'
         # Time during which the upload of a package may be in error, in seconds: longer than the usual retry of a transfer by a server
         MAX_UPLOAD_ERROR_SEC = 180
         # Time between two readings of the status by `wait`, in seconds
         WAIT_INTERVAL_SEC = 1.0
-        private_constant :WAIT_INTERVAL_SEC
+        private_constant :CONTACT_FIELDS, :WAIT_INTERVAL_SEC
 
         # Situation of a package for an event, read once (see Packages#status)
         class Status
@@ -70,8 +72,8 @@ module Aspera
         end
 
         # Create a package, without its files
-        # @param parameters [Hash{String => Object}] Fields of the package, not modified. In a list of recipients, a `String` is a name or an email looked up in the contacts,
-        #   of all types, or only those of `recipient_types` (`String` or `Array`, not sent to the API).
+        # @param parameters [Hash{String => Object}] Fields of the package, not modified. In a list of recipients, a `String` is the exact name or email
+        #   of a contact, without regard to case, looked up in the contacts of all types, or only those of `recipient_types` (`String` or `Array`, not sent to the API).
         #   With a public link to a recipient, `recipients` is optional.
         # @return [Hash{String => Object}] Package, with its `id`
         def create(parameters)
@@ -255,11 +257,11 @@ module Aspera
           package
         end
 
-        # @param name  [String]        Name or email of a contact
+        # @param name  [String]        Name or email of a contact, exact, without regard to case
         # @param types [Array<String>] Types of contacts
         # @return [Hash] Recipient, as expected by the API
         def contact(name, types)
-          found = @api.lookup_with_q('contacts', value: name, query: Rest.php_style({context: 'packages', type: types}))
+          found = @api.lookup_with_q('contacts', value: name, field: CONTACT_FIELDS, query: Rest.php_style({context: 'packages', type: types}))
           {name: found['name'], recipient_type: found['type']}
         end
       end

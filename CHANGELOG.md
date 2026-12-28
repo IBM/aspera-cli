@@ -321,6 +321,10 @@ Highlights:
   * SVG, PostScript and EPS are converted only in a sandbox, by `rsvg-convert` (librsvg) and `gs` (Ghostscript), without network nor access to other local files. Linux: install `bwrap` (package `bubblewrap`). macOS: `sandbox-exec`, part of the system. Without a sandbox that works (e.g. on Windows), or without these programs, they get the error image. There is no option to convert them without sandbox. The PNG preview of a small SVG has the size of option `thumb_img_size` (it had the size of the SVG).
   * PDF and office documents: install poppler (`pdftoppm`, package `poppler-utils`). Without it, ImageMagick and Ghostscript convert PDF, as before, and a warning is logged.
   * When ImageMagick does not apply the security policy of the plugin (e.g. on Windows, or when a policy of the system allows all formats), images, text and PDF (without `pdftoppm`) get the error image.
+* `aoc`, `faspex5`: an item given by name must be given by its whole name, without regard to case. A part of the name was enough when a single item contained it: a command could delete, modify or use another item, and a package could be sent to another person. The error now gives the names that contain the text.
+  * `aoc`: `%name:<VALUE>`, option `workspace`, `dropbox_name` in option `query`, `recipients` and `bcc_recipients` of a package, and `with` of a shared folder. For users and contacts, the value is the email or the name. An email that is only a part of the one of a contact is now a new external contact.
+  * `aoc`: `%<FIELD>:<VALUE>` compares the given field (e.g. `%email:`, `%host:`): it was ignored for most resources. A membership has no name: `%name:` does not select it, use its identifier, or another field (e.g. `%member_id:`).
+  * `faspex5`: recipients of a package given as text: name or email of a contact.
 
 ## 4.30.0
 

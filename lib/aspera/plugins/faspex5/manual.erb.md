@@ -300,11 +300,12 @@ As a convenience, <%=tool%> also accepts plain `String`s in the recipients `Arra
 ```
 
 When `Strings` are provided, <%=tool%> automatically looks up the contact across all recipient types.
+The text must be the exact name of the contact, or else its exact email.
 If exactly one match is found, the `name` and `recipient_type` fields are resolved automatically.
-If no match or multiple matches are found, an exception is raised.
+If no match or multiple matches are found, the package is not created, and the error gives the contacts whose name or email contains the text (the first ones).
 
 > [!NOTE]
-> The lookup is case-insensitive and on partial matches.
+> The lookup is case-insensitive. A part of a name or email is not enough: the package could be sent to another person.
 
 #### Sending to a shared inbox
 

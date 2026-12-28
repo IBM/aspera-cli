@@ -19,36 +19,51 @@ module Aspera
       # `pmax`: special query parameter: max number of pages for list command
       MAX_PAGES = 'pmax'
 
-      # Query entity by general search (read with parameter `q`)
+      # Maximum number of partial matches given in an error
+      MAX_PARTIAL_MATCHES = 5
+      private_constant :MAX_PARTIAL_MATCHES
+
+      # Find an entity by the exact value of a field, without regard to case, with the search of the API (parameter `q`).
+      # The search gives also partial matches, on several fields: they are never taken, even a single one, but given in the error.
       #
       # @param entity [String] Path of entity in API
-      # @param value [String] Value of field of searched entity
-      # @param field [String] Field of searched entity
-      # @param query [Hash] Optional additional search query parameters
-      # @return [Hash] A single entity matching the search, or an exception if not found or multiple found
+      # @param value  [String] Value of field of searched entity
+      # @param field  [String, Array<String>] Field compared with the value; several ones: the first one with a match decides
+      # @param query  [Hash]   Optional additional search query parameters
+      # @yieldreturn  [Hash]   Entity to use when none matches (e.g. created), without block: error
+      # @return [Hash] The entity
+      # @raise [EntityNotFound] If no entity matches (without block), or several ones
       def lookup_with_q(entity, value:, field: 'name', query: {})
         Aspera.assert_type(query, Hash) { 'query' }
-        Aspera.assert_type(field, String) { 'field' }
-        # returns entities matching the query (it matches against several fields in case insensitive way)
-        # We don't do paging, as anyway, we look for only one match
-        matching_items = read(entity, query.merge({'q' => value}))
-        # API style: {totalcount:, ...} cspell: disable-line: TODO: is that total_count ?
-        # @type [Array<Hash{String => String}>]
-        matching_items = matching_items[entity] if matching_items.is_a?(Hash)
-        Aspera.assert_type(matching_items, Array)
-        case matching_items.length
-        when 1 then return matching_items.first
-        when 0 then raise EntityNotFound, %Q{No such #{entity}: "#{value}"}
-        else
-          # multiple case insensitive partial matches, try case insensitive full match
-          # (AoC does not allow 2 entities with same case insensitive name, except for some, e.g. packages)
-          value_matches = matching_items.select { |i| i[field].casecmp?(value) }
-          case value_matches.length
-          when 1 then return value_matches.first
-          when 0 then raise EntityNotFound, "#{entity}: Multiple case insensitive partial match for: \"#{value}\" in #{matching_items.map { |i| i[field] }.join(', ')} but no case insensitive full match. Please be more specific or give exact #{field}."
-          else raise EntityNotFound, "#{entity}: Multiple entities with #{field}: \"#{value}\". Please use the identifier instead."
-          end
+        fields = Array(field)
+        Aspera.assert_array_all(fields, String) { 'field' }
+        value = value.to_s
+        # All pages: the exact match may follow many partial matches
+        found, = read_list(entity, query: query.merge('q' => value))
+        fields.each do |name|
+          matches = found.select { |item| item[name]&.to_s&.casecmp?(value) }
+          # AoC does not allow 2 entities with same case insensitive name, except for some, e.g. packages
+          raise EntityNotFound, %Q{#{entity}: Multiple entities with #{name}: "#{value}". Please use the identifier instead.} if matches.length > 1
+          return matches.first unless matches.empty?
         end
+        message = %Q{No such #{entity}: "#{value}"}
+        message = "#{message}, only partial matches: #{List.partial_matches(found, fields)}. Give the exact #{fields.join(' or ')}." unless found.empty?
+        raise EntityNotFound, message unless block_given?
+        Log.log.warn(message) unless found.empty?
+        yield
+      end
+
+      # @param items  [Array<Hash>]   Items found by a search
+      # @param fields [Array<String>] Fields that identify an item for the user
+      # @return [String] First items, and number of other ones
+      def partial_matches(items, fields)
+        labels = items.first(MAX_PARTIAL_MATCHES).map do |item|
+          main, *others = item.values_at(*fields).compact.uniq
+          next "id #{item['id']}" if main.nil?
+          others.empty? ? main : "#{main} (#{others.join(', ')})"
+        end
+        others = items.length - labels.length
+        "#{labels.join(', ')}#{" and #{others} more" if others.positive?}"
       end
 
       # Read the pages of a list, with a spinner.
@@ -169,7 +184,7 @@ module Aspera
         end
       end
 
-      module_function :read_pages, :extract_max, :lookup_entity_generic
+      module_function :read_pages, :extract_max, :lookup_entity_generic, :partial_matches
     end
   end
 end

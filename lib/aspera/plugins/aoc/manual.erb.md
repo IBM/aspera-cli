@@ -461,6 +461,10 @@ To execute an action on a specific resource, select it using one of those method
 - **recommended**: give the ID directly on the command line **after the action**: `aoc admin node show 123`
 - Give another unique field, such as the name, using the [percent selector](#percent-selector) **after the action**: `aoc admin node show %name:abc`
 
+The value must be the whole name, without regard to case.
+A part of the name does not select the resource: the error gives the names that contain it (the first ones).
+For a user, `%name:` accepts the name or the email, and `%email:` only the email.
+
 #### Creating a resource
 
 New resources (users, groups, workspaces, and so on) can be created using a command like:
@@ -1101,9 +1105,10 @@ Use fields: `recipients` and/or `bcc_recipients` to provide the list of recipien
 - Provide either IDs as expected by API: `"recipients":[{"type":"dropbox","id":"<%=ph :shbox_id%>"}]`
 - or names only: `"recipients":["The Dest"]`.
 
-<%=cmd%> will resolve the list of email addresses and dropbox names to the expected type/ID list, based on case-insensitive partial match.
+<%=cmd%> will resolve the list of email addresses and dropbox names to the expected type/ID list.
+The lookup is case-insensitive, on the whole email (or name) of a user, or the whole name of a shared inbox: a part of it is not enough.
 
-If a user recipient (email) is not already registered and the workspace allows external users, then the package is sent to an external user, and:
+If a user recipient (email) is not already registered (no contact has exactly this email) and the workspace allows external users, then the package is sent to an external user, and:
 
 - If the option `new_user_option` is `--new-user-option.package_contact=true` (**default**), then a public link is sent and the external user does not need to create an account.
 - If the option `new_user_option` is `@json:{}`, then external users are invited to join the workspace.
@@ -1248,7 +1253,7 @@ By default, when using `aoc packages list` or `aoc packages receive ALL`, the fo
 | `received`                 | `true`  |
 | `completed`                | `true`  |
 | `workspace_id`             | Set based on current workspace.               |
-| `dropbox_id`               | Set according to `dropbox_name`, if provided. |
+| `dropbox_id`               | Set according to `dropbox_name` (whole name, case-insensitive), if provided. |
 | `exclude_dropbox_packages` | `true` unless `dropbox_id` is provided.       |
 
 Parameters provided using option `query` override this query.
@@ -1358,7 +1363,7 @@ When creating a Shared Folder, <%=tool%> expects a `Hash` payload (typically pas
 | `tags`          | Native<%=br%>Auto     | Set with expected values for AoC: username who creates, and workspace in which the shared folder is created. |
 | `access_type`   | Native<%=br%>Required | Type of access, such as `user`, `group`, or `workspace`.<%=br%>Can be set with parameter `with`. |
 | `access_id`     | Native<%=br%>Required | ID of the user, group, or workspace (see `with`) |
-| `with`          | <%=tool%>           | Recipient of shared folder. Can be a username, a group name, or a workspace name.<%=br%><%=tool%> will resolve the name to the proper type and ID in fields `access_type` and `access_id`.<%=br%>If the value is the empty string, then it declares the shared folder in the workspace (first action to do, see below). |
+| `with`          | <%=tool%>           | Recipient of shared folder. Can be the email or name of a user, a group name, or a workspace name: the whole value, case-insensitive.<%=br%><%=tool%> will resolve the name to the proper type and ID in fields `access_type` and `access_id`.<%=br%>If the value is the empty string, then it declares the shared folder in the workspace (first action to do, see below). |
 | `link_name`     |  <%=tool%>          | Name of the link file created in the user's home folder for private links. |
 | `as`            |  <%=tool%>          | Name of the link file created in the user's home folder for admin shared folders. |
 
@@ -1401,7 +1406,7 @@ Admin shared folders, created by administrators in a workspace, follow the synta
 ##### Example: Share a personal folder with other users
 
 ```shell
-<%=cmd%> aoc files permission /shared_folder_test1 create @json:'{"with":"laurent"}'
+<%=cmd%> aoc files permission /shared_folder_test1 create @json:'{"with":"john@example.com"}'
 ```
 
 ##### Example: Revoke shared access

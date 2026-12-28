@@ -28,9 +28,48 @@ RSpec.describe(Aspera::Plugins::Faspex5::Packages) do
         'private_recipients' => [{name: 'c@example.com', recipient_type: 'user'}]
       }))
       query = Aspera::Rest.php_style({context: 'packages', type: ['user']})
-      expect(api).to(have_received(:lookup_with_q).with('contacts', value: 'a@example.com', query: query))
-      expect(api).to(have_received(:lookup_with_q).with('contacts', value: 'c@example.com', query: query))
+      expect(api).to(have_received(:lookup_with_q).with('contacts', value: 'a@example.com', field: %w[name email], query: query))
+      expect(api).to(have_received(:lookup_with_q).with('contacts', value: 'c@example.com', field: %w[name email], query: query))
       expect(parameters['recipients'].first).to(eq('a@example.com'))
+    end
+
+    context 'with the search of the API, a "contains" filter' do
+      let(:contacts) do
+        [
+          {'name' => 'john', 'email' => 'john.smith@example.com', 'type' => 'user'},
+          {'name' => 'Sales Europe', 'type' => 'workgroup'}
+        ]
+      end
+
+      let(:api) { Aspera::Plugins::Faspex5::Api.allocate }
+
+      before do
+        allow(api).to(receive(:pub_link_context))
+        allow(api).to(receive(:lookup_with_q).and_call_original)
+        allow(api).to(receive(:read_list)) do |entity, query:|
+          expect(entity).to(eq('contacts'))
+          found = contacts.select { |contact| contact.values.any? { |value| value.downcase.include?(query['q'].downcase) } }
+          [found, found.length]
+        end
+      end
+
+      # @return [Array<Hash>] Recipients of the package created
+      def recipients(*names) = packages.create({'recipients' => names})['recipients']
+
+      it 'finds a recipient by its name or email, without regard to case' do
+        expect(recipients('JOHN', 'John.Smith@example.com', 'sales europe')).to(eq([{name: 'john', recipient_type: 'user'}] * 2 + [{name: 'Sales Europe', recipient_type: 'workgroup'}]))
+      end
+
+      it 'does not send to a contact whose name or email contains the text' do
+        expect { recipients('smith@example.com') }.to(raise_error(Aspera::EntityNotFound, /partial matches: john \(john.smith@example.com\)/))
+        expect { recipients('Sales') }.to(raise_error(Aspera::EntityNotFound, /partial matches: Sales Europe/))
+        expect(api).not_to(have_received(:create))
+      end
+
+      it 'prefers the name, that identifies a recipient, to the email, that several users may have' do
+        contacts.push({'name' => 'john.smith@example.com', 'email' => 'john.smith@example.com', 'type' => 'external_user'})
+        expect(recipients('john.smith@example.com')).to(eq([{name: 'john.smith@example.com', recipient_type: 'external_user'}]))
+      end
     end
 
     it 'refuses parameters that are not valid, before any request' do

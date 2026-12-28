@@ -8,48 +8,58 @@ require_relative '../../lib/aspera/rest'
 require_relative '../../lib/aspera/rest/list'
 
 RSpec.describe(Aspera::Rest::List) do
-  # Minimal API returning a fixed list for `read`
-  let(:api_class) do
-    Class.new do
-      include Aspera::Rest::List
-
-      def initialize(items)
-        @items = items
-      end
-
-      def read(_entity, _query = nil)
-        @items
-      end
-    end
-  end
-
   describe '#lookup_with_q' do
-    def lookup(items, value)
-      api_class.new(items).lookup_with_q('users', value: value)
+    let(:queries) { [] }
+
+    # @param items [Array<Hash>] Results of the search of the API: partial matches, on several fields
+    # @param size  [Integer]     Number of items per page
+    def lookup(items, value, size: 1000, **, &)
+      api = Aspera::Rest::Client.new(base_url: 'https://localhost', paging: Aspera::Rest::Paging::Page.new(size: size)).extend(described_class)
+      allow(api).to(receive(:call)) do |query:, **|
+        queries.push(query)
+        [items[(query['page'] - 1) * size, size] || [], {}]
+      end
+      api.lookup_with_q('users', value: value, **, &)
     end
 
-    it 'returns single match' do
-      expect(lookup([{'name' => 'Bob'}], 'bo')).to(eq({'name' => 'Bob'}))
+    it 'finds the item whose name is the text, without regard to case, among partial matches' do
+      expect(lookup([{'name' => 'Bobby'}, {'name' => 'BOB'}, {'email' => 'bob@example.com'}], 'bob', query: {'a' => 1})).to(eq({'name' => 'BOB'}))
+      expect(queries).to(eq([{'a' => 1, 'q' => 'bob', 'page' => 1, 'per_page' => 1000}]))
     end
 
-    it 'extracts items from Hash result' do
-      expect(api_class.new({'users' => [{'name' => 'Bob'}]}).lookup_with_q('users', value: 'bob')).to(eq({'name' => 'Bob'}))
+    it 'does not take a single partial match, and tells its name' do
+      expect { lookup([{'name' => 'Bobby'}], 'bob') }.to(raise_error(Aspera::EntityNotFound, 'No such users: "bob", only partial matches: Bobby. Give the exact name.'))
     end
 
-    it 'raises when not found' do
-      expect { lookup([], 'bob') }.to(raise_error(Aspera::EntityNotFound, /No such users/))
+    it 'finds the item after the first page of partial matches' do
+      items = Array.new(5) { |i| {'name' => "bob#{i}"} }.push({'name' => 'bob'})
+      expect(lookup(items, 'bob', size: 2)).to(eq({'name' => 'bob'}))
+      expect(queries.length).to(be >= 3)
     end
 
-    it 'selects case insensitive full match among partial matches' do
-      expect(lookup([{'name' => 'Bobby'}, {'name' => 'BOB'}], 'bob')).to(eq({'name' => 'BOB'}))
+    it 'limits the number of partial matches in the error, and tells the identifier of an item without name' do
+      items = [{'id' => '12'}] + Array.new(9) { |i| {'name' => "bob#{i}"} }
+      expect { lookup(items, 'bob') }.to(raise_error(Aspera::EntityNotFound, /partial matches: id 12, bob0, bob1, bob2, bob3 and 5 more\./))
     end
 
-    it 'raises when partial matches but no full match' do
-      expect { lookup([{'name' => 'Bobby'}, {'name' => 'Bobo'}], 'bob') }.to(raise_error(Aspera::EntityNotFound, /no case insensitive full match/))
+    it 'compares several fields, the first one with a match decides' do
+      items = [{'name' => 'bob@example.com', 'email' => 'eve@example.com'}, {'name' => 'Bob', 'email' => 'bob@example.com'}]
+      fields = %w[email name]
+      expect(lookup(items, 'BOB@example.com', field: fields)).to(eq(items.last))
+      expect(lookup(items, 'bob', field: fields)).to(eq(items.last))
+      expect(lookup(items, 'bob@example.com', field: fields.reverse)).to(eq(items.first))
+      expect { lookup(items, 'example.com', field: fields) }.to(raise_error(Aspera::EntityNotFound, /eve@example.com \(bob@example.com\), bob@example.com \(Bob\)\. Give the exact email or name\./))
     end
 
-    it 'raises when several full matches' do
-      expect { lookup([{'name' => 'bob'}, {'name' => 'Bob'}], 'bob') }.to(raise_error(Aspera::EntityNotFound, /Multiple entities/))
+    it 'raises when nothing matches, or gives the result of the block' do
+      expect { lookup([], 'bob') }.to(raise_error(Aspera::EntityNotFound, 'No such users: "bob"'))
+      expect(lookup([], 'bob') { :created }).to(eq(:created))
+      expect(lookup([{'name' => 'Bobby'}], 'bob') { :created }).to(eq(:created))
+    end
+
+    it 'raises when several items have this name, also with a block' do
+      items = [{'name' => 'bob', 'id' => '1'}, {'name' => 'Bob', 'id' => '2'}]
+      expect { lookup(items, 'bob') { :created } }.to(raise_error(Aspera::EntityNotFound, /Multiple entities with name: "bob"/))
     end
   end
 

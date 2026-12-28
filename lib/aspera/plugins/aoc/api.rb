@@ -105,6 +105,8 @@ module Aspera
         ID_AK_ADMIN = 'ASPERA_ACCESS_KEY_ADMIN'
         # Paging of the lists: large pages if the user does not specify the size, AoC caps to 1000 anyway
         PAGING = Rest::Paging::Page.new(total_header: 'X-Total-Count', size: 1000)
+        # Fields that identify a user or contact given as text. The email first: users can change their name.
+        CONTACT_FIELDS = %w[email name].freeze
 
         private_constant :MAX_AOC_URL_REDIRECT,
           :CLIENT_ID_PREFIX,
@@ -573,22 +575,25 @@ module Aspera
               Aspera.assert(short_recipient_info.keys.sort.eql?(%w[id type])) { "#{rcpt_lst_field} element shall have fields: id and type" }
             when String # CLI helper: need to resolve provided name to type/id
               # email: user, else dropbox
-              entity_type = short_recipient_info.include?('@') ? 'contacts' : 'dropboxes'
-              begin
-                full_recipient_info = lookup_with_q(entity_type, value: short_recipient_info, query: {'workspace_id' => ws_id})
-              rescue EntityNotFound
-                # dropboxes cannot be created on the fly
-                Aspera.assert_values(entity_type, %w[contacts], type: EntityNotFound) { "No such shared inbox in workspace #{ws_id}" }
-                # unknown user: create it as external user
-                full_recipient_info = create('contacts', {
-                  'current_workspace_id' => ws_id,
-                  'email'                => short_recipient_info
-                }.merge(new_user_option))
-              end
-              short_recipient_info = if entity_type.eql?('dropboxes')
-                {'id' => full_recipient_info['id'], 'type' => 'dropbox'}
-              else
+              is_contact = short_recipient_info.include?('@')
+              query = {'workspace_id' => ws_id}
+              full_recipient_info =
+                if is_contact
+                  lookup_with_q('contacts', value: short_recipient_info, field: CONTACT_FIELDS, query: query) do
+                    # unknown user: create it as external user
+                    create('contacts', {
+                      'current_workspace_id' => ws_id,
+                      'email'                => short_recipient_info
+                    }.merge(new_user_option))
+                  end
+                else
+                  # dropboxes cannot be created on the fly
+                  lookup_with_q('dropboxes', value: short_recipient_info, query: query)
+                end
+              short_recipient_info = if is_contact
                 {'id' => full_recipient_info['source_id'], 'type' => full_recipient_info['source_type']}
+              else
+                {'id' => full_recipient_info['id'], 'type' => 'dropbox'}
               end
             else Aspera.error_unexpected_value(short_recipient_info.class.name) { "#{rcpt_lst_field} item must be a String (email, shared inbox) or Hash (id,type)" }
             end
@@ -749,7 +754,7 @@ module Aspera
             perm_data.merge!(self.class.workspace_access(app_info.workspace_id))
             tag_workspace['shared_with_name'] = perm_data['access_id']
           else
-            entity_info = lookup_with_q('contacts', value: shared_with, query: {'current_workspace_id' => app_info.workspace_id})
+            entity_info = lookup_with_q('contacts', value: shared_with, field: CONTACT_FIELDS, query: {'current_workspace_id' => app_info.workspace_id})
             perm_data['access_type'] = entity_info['source_type']
             perm_data['access_id'] = entity_info['source_id']
             tag_workspace['shared_with_name'] = entity_info['email'] # TODO: check that ???

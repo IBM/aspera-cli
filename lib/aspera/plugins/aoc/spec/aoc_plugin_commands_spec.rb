@@ -114,6 +114,64 @@ module Aspera
           end
         end
 
+        describe 'percent selector' do
+          let(:items) do
+            {
+              'users'      => [{'id' => '1', 'name' => 'John Smith', 'email' => 'john.smith@example.com'}],
+              'groups'     => [{'id' => '2', 'name' => 'Sales team'}],
+              'packages'   => [{'id' => '3', 'name' => 'contract', 'sender_email' => 'john.smith@example.com'}],
+              'dropboxes'  => [{'id' => '4', 'name' => 'Press'}],
+              'nodes'      => [{'id' => '5', 'name' => 'node eu', 'host' => 'eu.example.com'}, {'id' => '6', 'name' => 'eu.example.com', 'host' => 'us.example.com'}]
+            }
+          end
+          # API whose search `q` is a "contains" filter on several fields, as AoC
+          let(:aoc_api) do
+            Aspera::Plugins::Aoc::Api.allocate.tap do |api|
+              allow(api).to(receive(:read)) do |path, query = nil, ret: :data, **|
+                calls.push([:read, path, query])
+                found = items.fetch(path)
+                found = found.select { |item| item.values.any? { |value| value.downcase.include?(query['q'].downcase) } } if query&.key?('q')
+                ret.eql?(:both) ? [found, {}] : found
+              end
+              allow(api).to(receive(:delete)) { |path, *| calls.push([:delete, path]) }
+              allow(api).to(receive_messages(workspace_info: {id: 'w1', name: 'ws'}, default_workspace?: true))
+            end
+          end
+
+          # @return [Array<String>] Paths deleted by the command
+          def deleted(*)
+            execute(*)
+            calls.select { |call| call.first.eql?(:delete) }.map(&:last)
+          end
+
+          it 'selects the item with this name, or a user with this email' do
+            expect(deleted('admin', 'group', 'delete', '%name:sales TEAM')).to(eq(['groups/2']))
+            expect(deleted('admin', 'user', 'delete', '%name:john.smith@example.com')).to(eq(['groups/2', 'users/1']))
+            expect(deleted('admin', 'user', 'delete', '%name:John Smith').last).to(eq('users/1'))
+          end
+
+          it 'refuses a part of the name or email, with the partial matches' do
+            [
+              ['admin', 'user', 'delete', '%name:smith@example.com', 'John Smith'],
+              ['admin', 'group', 'delete', '%name:sales', 'Sales team'],
+              ['packages', 'delete', '%name:john.smith@example.com', 'contract']
+            ].each do |*command, partial|
+              expect { execute(*command) }.to(raise_error(EntityNotFound, /only partial matches: .*#{partial}/))
+            end
+            expect(calls.map(&:first).uniq).to(eq([:read]))
+          end
+
+          it 'uses the field given' do
+            expect(deleted('admin', 'user', 'delete', '%email:john.smith@example.com')).to(eq(['users/1']))
+            expect { execute('admin', 'user', 'delete', '%email:John Smith') }.to(raise_error(EntityNotFound, /exact email\./))
+          end
+
+          it 'searches the whole list for a field that the API may not search' do
+            expect(deleted('admin', 'node', 'delete', '%host:eu.example.com')).to(eq(['nodes/5']))
+            expect(calls.first.last).not_to(include('q'))
+          end
+        end
+
         describe 'admin resources' do
           it 'lists usage reports of the current workspace' do
             execute('admin', 'usage_reports')

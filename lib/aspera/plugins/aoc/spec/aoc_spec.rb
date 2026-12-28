@@ -105,6 +105,94 @@ RSpec.describe(Aspera::Plugins::Aoc::Api) do
     end
   end
 
+  describe 'items given by name' do
+    let(:created) { [] }
+    let(:john) { {'name' => 'John Smith', 'email' => 'john.smith@example.com', 'source_id' => '101', 'source_type' => 'user'} }
+    let(:items) do
+      {
+        'contacts'   => [john, {'name' => 'Sales team', 'source_id' => '7', 'source_type' => 'group'}],
+        'dropboxes'  => [{'name' => 'Contracts Legal', 'id' => '5'}],
+        'workspaces' => [{'name' => 'Sales Europe', 'id' => '3'}]
+      }
+    end
+    # The search `q` is a "contains" filter on several fields, as AoC
+    let(:api) do
+      described_class.allocate.tap do |api|
+        allow(api).to(receive(:read)) do |path, query, **|
+          [items.fetch(path).select { |item| item.values.any? { |value| value.downcase.include?(query['q'].downcase) } }, {}]
+        end
+        allow(api).to(receive(:create)) do |path, data|
+          created.push([path, data])
+          {'source_id' => '200', 'source_type' => 'user'}
+        end
+      end
+    end
+
+    describe '#resolve_package_recipients' do
+      # @return [Array<Hash>] Recipients for the API
+      def resolved(*recipients)
+        package = {'workspace_id' => '3', 'recipients' => recipients}
+        api.resolve_package_recipients(package, 'recipients', nil)
+        package['recipients']
+      end
+
+      it 'finds a contact by email and a shared inbox by name, without regard to case' do
+        expect(resolved('John.Smith@example.com', 'contracts legal')).to(eq([{'id' => '101', 'type' => 'user'}, {'id' => '5', 'type' => 'dropbox'}]))
+        expect(created).to(be_empty)
+      end
+
+      it 'creates the external contact when the email is only a part of the one of a contact' do
+        expect(resolved('smith@example.com')).to(eq([{'id' => '200', 'type' => 'user'}]))
+        expect(created).to(eq([['contacts', {'current_workspace_id' => '3', 'email' => 'smith@example.com', 'package_contact' => true}]]))
+      end
+
+      it 'does not create a contact when several ones have this email' do
+        items['contacts'].push(john.merge('source_id' => '102'))
+        expect { resolved('john.smith@example.com') }.to(raise_error(Aspera::EntityNotFound, /Multiple/))
+        expect(created).to(be_empty)
+      end
+
+      it 'refuses a part of the name of a shared inbox' do
+        expect { resolved('Contracts') }.to(raise_error(Aspera::EntityNotFound, /"Contracts", only partial matches: Contracts Legal/))
+      end
+    end
+
+    describe '#permissions_set_create_params' do
+      # @return [Hash] Permission for the API
+      def permission(with)
+        api.instance_variable_set(:@cache_user_info, {'id' => '1', 'name' => 'me', 'email' => 'me@example.com'})
+        app_info = Aspera::Plugins::Aoc::Api::AppInfo.new(api, nil, {'access_key' => 'ak1', 'name' => 'n1'}, '3', 'ws')
+        {'with' => with}.tap { |perm_data| api.permissions_set_create_params(perm_data: perm_data, app_info: app_info) }
+      end
+
+      it 'shares with a user, by email or name, or with a group' do
+        ['john.smith@example.com', 'john smith'].each { |with| expect(permission(with)).to(include('access_type' => 'user', 'access_id' => '101')) }
+        expect(permission('Sales team')).to(include('access_type' => 'group', 'access_id' => '7'))
+      end
+
+      it 'refuses a part of the name' do
+        expect { permission('smith') }.to(raise_error(Aspera::EntityNotFound, /partial matches: john.smith@example.com \(John Smith\)/))
+      end
+    end
+
+    describe '#workspace_info' do
+      # @param name [String] Option `workspace`
+      def workspace(name)
+        api.instance_variable_set(:@ws_ids, {name: name})
+        allow(api).to(receive_messages(public_link: nil, private_link: nil))
+        api.workspace_info
+      end
+
+      it 'is found by its exact name' do
+        expect(workspace('sales europe')).to(include(id: '3', name: 'Sales Europe'))
+      end
+
+      it 'is not another workspace whose name contains the text' do
+        expect { workspace('Sales') }.to(raise_error(Aspera::EntityNotFound, /partial matches: Sales Europe/))
+      end
+    end
+  end
+
   describe '#update_package_metadata_for_api' do
     # @param metadata [Object] Metadata given by the user
     # @return [Object] Metadata for the API
