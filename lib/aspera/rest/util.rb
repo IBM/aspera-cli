@@ -116,6 +116,10 @@ module Aspera
         # Proxy: of environment variable `http_proxy`, or set by `session_cb` (option `http.proxy`)
         http_session = Net::HTTP.new(uri.host, uri.port)
         http_session.use_ssl = uri.scheme.eql?('https')
+        # Retries are made by `Client#call`: `Net::HTTP` would send again each of them
+        http_session.max_retries = 0
+        # A body shorter than `Content-Length` is an error (`EOFError`), not a complete body
+        http_session.ignore_eof = false
         # Set http options in callback, such as timeout and cert. verification
         Parameters.instance.session_cb&.call(http_session)
         session&.apply(http_session)

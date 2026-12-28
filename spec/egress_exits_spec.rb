@@ -28,6 +28,7 @@ RSpec.describe('Exits to a server') do
     # Open a connection: what is sent on it is checked by the caller
     'rest/util.rb#start_http_session'          => 'connection only: what is sent is checked in Rest::Client#call and Httpgw::Api#upload',
     'rest/client.rb#http_session'              => 'connection only: what is sent is checked in Rest::Client#call',
+    'rest/client.rb#send_request'              => 'private, called by #call, which checks',
     'rest/util.rb#remote_certificate_chain'    => 'nothing sent: reads the certificate of the server',
     'plugins/server/commands.rb#detect'        => 'nothing sent: reads the SSH banner of the server',
     'plugins/transferd/service.rb#initialize'  => 'nothing sent: checks that the daemon listens',

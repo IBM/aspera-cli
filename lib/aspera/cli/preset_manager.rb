@@ -175,10 +175,11 @@ module Aspera
         default_name = @config_presets[Key::DEFAULTS][plugin_name_sym.to_s]
         unless @config_presets.key?(default_name)
           Log.log.error do
+            # `-N`: these commands would also fail with a missing global default preset
             "Default config name [#{default_name}] specified for plugin [#{plugin_name_sym}], but it does not exist in config file.\n" \
               "Please fix: either create preset:\n" \
-              "#{Info::CMD_NAME} config preset set #{default_name} @: url=...\n" \
-              "or remove default:\n#{Info::CMD_NAME} config preset set #{Key::DEFAULTS} #{plugin_name_sym} @none:"
+              "#{Info::CMD_NAME} -N config preset set #{default_name} @: url=...\n" \
+              "or remove default:\n#{Info::CMD_NAME} -N config preset set #{Key::DEFAULTS} #{plugin_name_sym} @none:"
           end
           raise Cli::Error, "No such preset: #{default_name}"
         end

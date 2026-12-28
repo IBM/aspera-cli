@@ -233,7 +233,7 @@ module Aspera
           file_saved = false
           Pacer.instance.wait(@pace_host, @pace) unless @pace.nil?
           # make http request (pipelined)
-          http_session.request(req) do |response|
+          send_request(req) do |response|
             result_http = response
             result_mime = Rest.parse_header(result_http['Content-Type'] || Mime::TEXT)[:type]
             Log.log.debug { "response: code=#{result_http.code}, mime=#{result_mime}, content-type=#{response['Content-Type']}" }
@@ -305,6 +305,28 @@ module Aspera
       end
 
       private
+
+      # Send a request.
+      # It is sent again, once, if the connection is lost before the answer (e.g. closed by the server while it was kept alive) and if a second one has no other effect:
+      # independent of the retries of Parameters, which are for a server that does not answer, or with an error.
+      # @param req [Net::HTTPRequest] Request
+      # @yieldparam response [Net::HTTPResponse] Response, body not read yet
+      # @return [void]
+      def send_request(req)
+        resent = answered = false
+        begin
+          http_session.request(req) do |response|
+            answered = true
+            yield(response)
+          end
+        rescue *LOST_CONNECTION_ERRORS => e
+          # A stream is already read
+          raise if resent || answered || !IDEMPOTENT_METHODS.include?(req.method) || !req.body_stream.nil?
+          Log.log.debug { "connection lost: #{e.class}: #{e.message}: sent again" }
+          resent = true
+          retry
+        end
+      end
 
       # Decide if an error is retried, according to Parameters
       # @param error     [Exception] Network error or CallError
@@ -618,10 +640,14 @@ module Aspera
         Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout,
         Errno::ECONNRESET, Errno::ECONNREFUSED, Errno::EPIPE, EOFError, OpenSSL::SSL::SSLError
       ].freeze
+      # Errors of a connection closed or reset by the server
+      LOST_CONNECTION_ERRORS = [IOError, Errno::ECONNRESET, Errno::ECONNABORTED, Errno::EPIPE, Errno::ETIMEDOUT, OpenSSL::SSL::SSLError].freeze
+      # HTTP methods of requests that can be sent twice with the same effect as once
+      IDEMPOTENT_METHODS = %w[GET HEAD PUT DELETE OPTIONS TRACE].freeze
       # Headers not forwarded on redirect to another server (lower case)
       CREDENTIAL_HEADERS = %w[authorization cookie].freeze
 
-      private_constant :UNAVAILABLE_CODES, :RATE_LIMIT_CODES, :NETWORK_ERRORS, :CREDENTIAL_HEADERS
+      private_constant :UNAVAILABLE_CODES, :RATE_LIMIT_CODES, :NETWORK_ERRORS, :LOST_CONNECTION_ERRORS, :IDEMPOTENT_METHODS, :CREDENTIAL_HEADERS
     end
   end
 end

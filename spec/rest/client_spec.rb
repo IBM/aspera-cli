@@ -329,13 +329,12 @@ RSpec.describe(Aspera::Rest) do
       end
 
       # First request fails with the given error, next ones are sent
-      def fail_once(error)
-        failed = false
+      def fail_once(error) = fail_times(1, error)
+
+      # A connection lost before the answer: the request is sent again once, whatever the retry settings
+      def fail_times(count, error)
         allow_any_instance_of(Net::HTTP).to(receive(:request).and_wrap_original do |original, *args, &block|
-          unless failed
-            failed = true
-            raise error
-          end
+          raise error if (count -= 1) >= 0
           original.call(*args, &block)
         end)
       end
@@ -425,13 +424,13 @@ RSpec.describe(Aspera::Rest) do
 
       it 'retries connection reset if retry_on_error' do
         @params.retry_on_error = true
-        fail_once(Errno::ECONNRESET)
+        fail_times(2, Errno::ECONNRESET)
         expect(Aspera::Rest::Client.new(base_url: @url).read('echo')['query']).to(be_nil)
       end
 
       it 'does not retry connection reset if not retry_on_error' do
         @params.retry_on_error = false
-        fail_once(Errno::ECONNRESET)
+        fail_times(2, Errno::ECONNRESET)
         expect { Aspera::Rest::Client.new(base_url: @url).read('echo') }.to(raise_error(Errno::ECONNRESET))
       end
 
@@ -445,7 +444,7 @@ RSpec.describe(Aspera::Rest) do
       it 'does not retry more than retry_max' do
         @params.retry_on_error = true
         @params.retry_max = 0
-        fail_once(Errno::ECONNRESET)
+        fail_times(2, Errno::ECONNRESET)
         expect { Aspera::Rest::Client.new(base_url: @url).read('echo') }.to(raise_error(Errno::ECONNRESET))
       end
     end
@@ -607,6 +606,79 @@ RSpec.describe(Aspera::Rest) do
 
       it 'refuses a structured body without content type' do
         expect { @api.call(operation: 'PUT', subpath: 'raw', body: {'a' => 1}) }.to(raise_error(Aspera::AssertError, /raw body: String or IO expected, not Hash/))
+      end
+    end
+
+    # Server that answers with the given text, or not at all, one answer for each connection
+    describe 'connection with a server that does not answer, or not completely' do
+      # @param answers [Array<String, Symbol>] For each connection: text sent before closing it, or `:wait`: nothing is sent. The last one is for all the next ones.
+      # @return [Aspera::Rest::Client] Client of this server, `@requests` has the first line of each request received
+      def client_of(*answers)
+        server = TCPServer.new('127.0.0.1', 0)
+        @requests = []
+        @sockets.push(server)
+        @threads.push(Thread.new do
+          loop do
+            socket = server.accept
+            @sockets.push(socket)
+            header = +''
+            header << socket.gets.to_s until header.end_with?("\r\n\r\n") || socket.eof?
+            @requests.push(header.lines.first.split.first)
+            answer = answers.length > 1 ? answers.shift : answers.first
+            next if answer.eql?(:wait)
+            socket.write(answer)
+            socket.close
+          end
+        rescue IOError, SystemCallError
+          # Server closed at the end of the example
+        end)
+        Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{server.local_address.ip_port}")
+      end
+
+      before { @sockets = [] }
+
+      after { @sockets.each { |socket| socket.close unless socket.closed? } }
+
+      let(:complete) { "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}" }
+
+      context 'when there is no answer in read_timeout' do
+        before { @params.session_cb = ->(http) { http.read_timeout = 0.2 } }
+
+        it 'sends a GET again retry_max times, not more' do
+          [0, 1, 2].each do |max|
+            @params.retry_max = max
+            expect { client_of(:wait).read('x') }.to(raise_error(Net::ReadTimeout))
+            expect(@requests.tally).to(eq('GET' => max + 1))
+          end
+        end
+
+        it 'does not send again a request that retry_on_timeout does not have' do
+          @params.retry_on_timeout = false
+          expect { client_of(:wait).read('x') }.to(raise_error(Net::ReadTimeout))
+          expect(@requests).to(eq(%w[GET]))
+          @params.retry_on_timeout = true
+          expect { client_of(:wait).delete('x') }.to(raise_error(Net::ReadTimeout))
+          expect(@requests).to(eq(%w[DELETE]))
+        end
+      end
+
+      it 'sends again, once, a request without other effect when the connection is closed before the answer' do
+        @params.retry_max = 0
+        expect(client_of('', complete).read('x')).to(eq({}))
+        expect(@requests).to(eq(%w[GET GET]))
+        expect { client_of('').read('x') }.to(raise_error(EOFError))
+        expect(@requests).to(eq(%w[GET GET]))
+        expect { client_of('', complete).create('x', {}) }.to(raise_error(EOFError))
+        expect(@requests).to(eq(%w[POST]))
+      end
+
+      it 'fails when the body is shorter than Content-Length, and does not give the file its name' do
+        cut = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100\r\n\r\n#{'x' * 40}"
+        Dir.mktmpdir do |folder|
+          expect { client_of(cut).read('x', save_to: File.join(folder, 'data.bin')) }.to(raise_error(EOFError))
+          expect(@requests).to(eq(%w[GET]))
+          expect(Dir.children(folder)).to(eq(['data.bin.http_partial']))
+        end
       end
     end
 
