@@ -94,7 +94,7 @@ module Aspera
           command :current, description: 'Manage current transfers'
           command :smart,   description: 'Manage smart transfers'
           command :queue,   description: 'Manage transfers of a queue',
-            arguments: [{name: :queue_id, type: :identifier}]
+            arguments: [{name: :queue_id, description: 'Queue identifier', type: :identifier}]
         end
 
         commands_under :endpoint do
@@ -109,9 +109,9 @@ module Aspera
 
         commands_under :admin do
           command :email_server_update,        description: 'Update email server configuration',
-            arguments: [{name: ADMIN_UPDATES[:email_server_update], type: Hash, mandatory: false, default: {}}]
+            arguments: [{name: ADMIN_UPDATES[:email_server_update], description: 'Email server configuration', type: Hash, mandatory: false, default: {}}]
           command :nodeapi_credentials_update, description: 'Update Node API credentials',
-            arguments: [{name: ADMIN_UPDATES[:nodeapi_credentials_update], type: Hash, mandatory: false, default: {}}]
+            arguments: [{name: ADMIN_UPDATES[:nodeapi_credentials_update], description: 'Node API credentials', type: Hash, mandatory: false, default: {}}]
         end
 
         # POST <verb>
@@ -130,14 +130,14 @@ module Aspera
         commands_under %i[transfer current] do
           command :list,          description: 'List current transfers'
           command :submit,        description: 'Submit a simple transfer',
-            arguments: [{name: :transfer, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'transfers.post')}],
+            arguments: [{name: :transfer, description: 'Transfer to submit', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'transfers.post')}],
             action: ->(transfer:, **) { Cli::Result::SingleObject.new(api_console.create('transfers', transfer)) }
           command :show,          description: 'Show a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}],
             action: ->(transfer_id:, **) { Cli::Result::SingleObject.new(api_console.read("transfers/#{transfer_id}")) }
           command(
             :files, description: 'List files in a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}],
             action: lambda do |transfer_id:, **|
               query = query_read_delete(default: {})
               query['limit'] ||= 100
@@ -145,31 +145,31 @@ module Aspera
             end
           )
           command :start,         description: 'Start a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}]
           command :pause,         description: 'Pause a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}]
           command :cancel,        description: 'Cancel a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}]
           command :resume,        description: 'Resume a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}]
           command :rerun,         description: 'Rerun a transfer',
-            arguments: [{name: :transfer_id, type: :identifier}],
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}],
             action: ->(transfer_id:, **) { Cli::Result::SingleObject.new(api_console.create("transfers/#{transfer_id}/rerun", {})) }
           command :change_rate,   description: 'Change transfer rate',
-            arguments: [{name: :transfer_id, type: :identifier},
-                        {name: :rate, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'transfers/{id}/change_rate.put')}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier},
+                        {name: :rate, description: 'New rate of the transfer', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'transfers/{id}/change_rate.put')}]
           command :change_policy, description: 'Change transfer policy',
-            arguments: [{name: :transfer_id, type: :identifier},
-                        {name: :policy, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'transfers/{id}/change_policy.put')}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier},
+                        {name: :policy, description: 'New policy of the transfer', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'transfers/{id}/change_policy.put')}]
         end
 
         commands_under %i[transfer queue] do
           command :list,          description: 'List transfers in queue, frontmost first',
             action: ->(queue_id:, **) { Cli::Result::ObjectList.new(api_console.read("queues/#{queue_id}/items")) }
           command :move_forwards, description: 'Move transfer forwards in queue',
-            arguments: [{name: :transfer_id, type: :identifier}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}]
           command :move_back,     description: 'Move transfer backwards in queue',
-            arguments: [{name: :transfer_id, type: :identifier}]
+            arguments: [{name: :transfer_id, description: 'Transfer identifier', type: :identifier}]
         end
 
         # PUT queues/<queue_id>/items/<id>/<verb>
@@ -198,10 +198,10 @@ module Aspera
         commands_under %i[transfer smart] do
           command :list,   description: 'List smart transfers', action: ->(**) { Cli::Result::ObjectList.new(api_console.read('smart_transfers')) }
           command :submit, description: 'Submit a smart transfer',
-            arguments: [{name: :smart_id, type: :identifier}, {name: :transfer, type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'smart_transfers/{id}.post')}],
+            arguments: [{name: :smart_id, description: 'Smart transfer identifier', type: :identifier}, {name: :transfer, description: 'Settings of the transfer', type: Hash, schema: Schema::Registry.req_body(API_SCHEMA, 'smart_transfers/{id}.post')}],
             action: ->(smart_id:, transfer:, **) { Cli::Result::ObjectList.new(api_console.create("smart_transfers/#{smart_id}", transfer)) }
           command :pause,  description: 'Pause a smart transfer',
-            arguments: [{name: :smart_id, type: :identifier}],
+            arguments: [{name: :smart_id, description: 'Smart transfer identifier', type: :identifier}],
             action: ->(smart_id:, **) { Cli::Result::SingleObject.new(api_console.update("smart_transfers/#{smart_id}/pause", {})) }
         end
 

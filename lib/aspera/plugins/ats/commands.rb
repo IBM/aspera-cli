@@ -52,37 +52,37 @@ module Aspera
           command :clouds, read_only: true, description: 'List cloud providers', action: ->(**) { Cli::Result::ObjectList.new(@ats_api_open.cloud_names.map { |k, v| CLOUD_TABLE.zip([k, v]).to_h }) }
           command :list,   description: 'List ATS servers',     action: ->(**) { Cli::Result::ObjectList.new(@ats_api_open.all_servers, fields: %w[id cloud region]) }
           command :show,   description: 'Show a specific server (or use options cloud and region)',
-            arguments: [{name: :server_id, mandatory: false, default: nil}]
+            arguments: [{name: :server_id, description: 'Server identifier, as shown by `cluster list`', mandatory: false, default: nil}]
         end
 
         commands_under :access_key do
           command :create,      description: 'Create an access key',
-            arguments: [{name: :access_key, type: Hash, mandatory: false, default: {}}]
+            arguments: [{name: :access_key, description: 'Fields of the new access key', type: Hash, mandatory: false, default: {}}]
           command(:list,        description: 'List access keys', action: lambda do |**|
             res = ats_api.read('access_keys', query_read_delete(default: {'offset' => 0, 'max_results' => 1000}))
             Cli::Result::ObjectList.new(res['data'], fields: ['name', 'id', 'created.at', 'modified.at'])
           end)
           command :show,        description: 'Show an access key',
-            arguments: [{name: :access_key_id, type: :identifier}],
+            arguments: [{name: :access_key_id, description: 'Access key identifier', type: :identifier}],
             action: ->(access_key_id:, **) { Cli::Result::SingleObject.new(ats_api.read("access_keys/#{access_key_id}")) }
           command :modify,      description: 'Modify an access key',
-            arguments: [{name: :access_key_id, type: :identifier}, {name: :access_key, type: Hash}]
+            arguments: [{name: :access_key_id, description: 'Access key identifier', type: :identifier}, {name: :access_key, description: 'Fields of the access key to change', type: Hash}]
           command(
             :delete, description: 'Delete an access key',
-            arguments: [{name: :access_key_id, type: :identifier}],
+            arguments: [{name: :access_key_id, description: 'Access key identifier', type: :identifier}],
             action: lambda do |access_key_id:, **|
               ats_api.delete("access_keys/#{access_key_id}")
               Cli::Result::Status.new("deleted #{access_key_id}")
             end
           )
           command :node,        description: 'Execute node commands via ATS access key',
-            arguments: [{name: :access_key_id, type: :identifier}],
+            arguments: [{name: :access_key_id, description: 'Access key identifier', type: :identifier}],
             mount: {plugin: Node::Commands, at: %i[access_keys do], instance: :ak_node_plugin}
           command :cluster,     description: 'Show cluster info for an access key',
-            arguments: [{name: :access_key_id, type: :identifier}]
+            arguments: [{name: :access_key_id, description: 'Access key identifier', type: :identifier}]
           command(
             :entitlement, description: 'Show ATS entitlement for an access key',
-            arguments: [{name: :access_key_id, type: :identifier}],
+            arguments: [{name: :access_key_id, description: 'Access key identifier', type: :identifier}],
             action: lambda do |access_key_id:, **|
               ak = ats_api.read("access_keys/#{access_key_id}")
               api_bss = Alee::Api.new(ak['license']['entitlement_id'], ak['license']['customer_id'])
@@ -98,15 +98,15 @@ module Aspera
             Cli::Result::ValueList.new(instances['data'], name: 'instance')
           end)
           command :create, description: 'Create an ATS API key',
-            arguments: [{name: :api_key, type: Hash, mandatory: false, default: {}}],
+            arguments: [{name: :api_key, description: 'Fields of the new API key', type: Hash, mandatory: false, default: {}}],
             action: ->(api_key:, **) { Cli::Result::SingleObject.new(build_ats_ibm_api_with_instance.create('api_keys', api_key)) }
           command :list,   description: 'List ATS API keys', action: ->(**) { Cli::Result::ValueList.new(build_ats_ibm_api_with_instance.read('api_keys', {'offset' => 0, 'max_results' => 1000})['data'], name: 'ats_id') }
           command :show,   description: 'Show an ATS API key',
-            arguments: [{name: :api_key_id, type: :identifier}],
+            arguments: [{name: :api_key_id, description: 'API key identifier, as shown by `api_key list`', type: :identifier}],
             action: ->(api_key_id:, **) { Cli::Result::SingleObject.new(build_ats_ibm_api_with_instance.read("api_keys/#{api_key_id}")) }
           command(
             :delete, description: 'Delete an ATS API key',
-            arguments: [{name: :api_key_id, type: :identifier}],
+            arguments: [{name: :api_key_id, description: 'API key identifier, as shown by `api_key list`', type: :identifier}],
             action: lambda do |api_key_id:, **|
               build_ats_ibm_api_with_instance.delete("api_keys/#{api_key_id}")
               Cli::Result::Status.new("deleted #{api_key_id}")

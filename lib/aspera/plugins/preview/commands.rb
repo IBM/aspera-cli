@@ -545,7 +545,7 @@ module Aspera
           ]
         # Server that listens on the network, reads a local folder, and runs local programs
         command :server, description: 'Start a web server that plays videos in a browser, transcoded on demand, and converts images', security: :low,
-          arguments: [{name: :parameters, type: Hash, mandatory: false, default: {}, schema: SERVER_OPTIONS}]
+          arguments: [{name: :parameters, description: 'Settings of the preview server', type: Hash, mandatory: false, default: {}, schema: SERVER_OPTIONS}]
 
         # --- setup ---
 
