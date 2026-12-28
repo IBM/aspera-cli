@@ -15,6 +15,7 @@ bwcap
 byteindex
 byteoffset
 Bytescont
+byterindex
 bytesize
 byteslice
 charmap

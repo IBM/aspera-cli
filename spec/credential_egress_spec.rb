@@ -169,7 +169,9 @@ module Aspera
         let(:connected) { [] }
 
         before do
+          # Loaded by the commands when they are used: before they are simulated
           require 'net/smtp'
+          require 'net/ssh'
           exit_only
           allow(Net::SSH).to(receive(:start)) { |host, *| connected.push(host); raise Error, 'no connection in test' } # rubocop:disable Style/Semicolon
           allow(Net::SMTP).to(receive(:new)) { |host, *| connected.push(host); raise Error, 'no connection in test' } # rubocop:disable Style/Semicolon
