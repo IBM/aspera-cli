@@ -67,6 +67,17 @@ RSpec.describe(Aspera::Secret::Store::Keeper) do
     expect(store.read_fields(ref('my_label'))[:fields]).not_to(include('title'))
   end
 
+  it 'reads a standard field with a label by its type and by its label' do
+    record.fields.each { |field| field['label'] = "The #{field['type']}" }
+    expect(store.get(label: 'my_label')).to(include(username: 'my_user', password: password, url: 'https://example.com'))
+    expect(store.read_reference(ref('my_label'))[:value]).to(eq(password))
+    expect(store.read_reference(ref('my_label', 'The password'))[:value]).to(eq(password))
+    # Another field with this name is not hidden
+    other = SecureRandom.alphanumeric(12)
+    record.custom.push({'type' => 'text', 'label' => 'password', 'value' => [other]})
+    expect(store.read_reference(ref('my_label'))[:value]).to(eq(other))
+  end
+
   it 'creates a login record in the shared folder, deletes by title' do
     allow(client).to(receive(:create_secret))
     allow(client).to(receive(:delete_secret))

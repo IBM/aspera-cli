@@ -179,6 +179,19 @@ RSpec.describe(Aspera::Cli::PresetManager) do
     end
   end
 
+  describe 'migration of deprecated vault options' do
+    it 'uses the migrated value when the file cannot be written' do
+      content = "config: {version: '4.27.0'}\nglobal_common_defaults:\n  vault:\n    name: ops.bin\n    type: file\n"
+      warnings = []
+      allow(Aspera::Log.log).to(receive(:warn)) { |&block| warnings.push(block.call) }
+      allow(FileUtils).to(receive(:cp).and_raise(Errno::EACCES))
+      pm = manager(content)
+      expect(pm.config_presets['global_common_defaults']['vault']['default']).to(eq('file'))
+      expect(warnings.last).to(match(/\AVault option in .* not migrated: Permission denied/))
+      expect(File.read(config_file)).to(eq(content))
+    end
+  end
+
   describe '#plugin_default_name' do
     it 'raises when default preset does not exist' do
       pm = manager("config: {version: '1'}\ndefault: {node: missing}\n")

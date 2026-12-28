@@ -114,7 +114,7 @@ module Aspera
       # @raise [Error] Invalid syntax
       def parse_reference(text)
         match = SYNTAX.match(text) if text.is_a?(String)
-        raise Error, "secret reference #{text}: expected #{SCHEME}<store>/<path>[?<options>][#<field>]" if match.nil?
+        raise Error, "secret reference #{text}: the syntax after #{SCHEME} is <store>/<path>[?<options>][#<field>]" if match.nil?
         Reference.new(
           text:    text,
           store:   match[1],
@@ -144,7 +144,9 @@ module Aspera
 
       # @return [String] Percent-decoded part of reference (`+` is not a space)
       def decode(text, part)
-        URI.decode_uri_component(part)
+        decoded = URI.decode_uri_component(part)
+        raise ArgumentError, 'not UTF-8' unless decoded.valid_encoding?
+        decoded
       rescue ArgumentError
         raise Error, "secret reference #{text}: invalid percent-encoding: #{part}"
       end

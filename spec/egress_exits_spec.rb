@@ -17,6 +17,9 @@ RSpec.describe('Exits to a server') do
     ssh:       /Net::SSH\.start/,
     smtp:      /Net::SMTP\.(?:new|start)/,
     grpc:      /::Stub\.new/,
+    # Clients of gems, in stores of secrets
+    vault:     /\bpool\.request\(/,
+    aws:       /@client\.public_send\(/,
     transfer:  /\.start_transfer\w*\(/,
     sync:      /\bSync::Operations\.start\(/,
     # Start of `ascp` or `async`: by `ManagedProcess`, or directly with the path of the program (also when its name is in a variable)

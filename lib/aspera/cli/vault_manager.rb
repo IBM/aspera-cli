@@ -33,23 +33,42 @@ module Aspera
       OPTION_KEYS = [DEFAULT_KEY, 'cache_ttl', STORES_KEY].freeze
       # Types of stores that execute a program given in their parameters: level `low` only, also when read from the configuration, as extended value `@ruby:`
       EXECUTE_TYPES = %w[command].freeze
-      private_constant :DEFAULT_FILE, :DEFAULT_KEY, :STORES_KEY, :OPTION_KEYS, :EXECUTE_TYPES
+      # Parameter of type `keeper` that is a secret
+      KEEPER_SECRET_KEY = 'config'
+      private_constant :KEEPER_SECRET_KEY, :DEFAULT_FILE, :DEFAULT_KEY, :STORES_KEY, :OPTION_KEYS, :EXECUTE_TYPES
 
       class << self
-        # Value of option `vault` when set (`convert` of option): the parameters of one store (deprecated) are
-        # a store named after its type, which is the default store.
+        # Value of option `vault` when set (`convert` of option): converts the parameters of one store (deprecated), out of `stores`.
+        # - With `type`: they are a store named after its type, which becomes the default store.
+        # - Without `type`: they are added to the default store, or to a new one of type `file` if there is none.
+        # A store that exists is completed, not replaced: a secret must not be written to another place than the one configured.
         # @param value [Hash] Value of option `vault`
         # @return [Hash] Value with `stores`
         def convert_option(value)
           value = value.transform_keys(&:to_s)
           params = value.except(*OPTION_KEYS)
+          declare_secrets(value)
           return value if params.empty?
-          params['type'] ||= 'file'
-          name = params['type'].to_s
+          stores = value[STORES_KEY] || {}
+          name = params['type']&.to_s || value[DEFAULT_KEY]&.to_s || 'file'
+          store = stores[name] || {'type' => 'file'}
+          # Same name, but another type: not the same store
+          store = {} if params.key?('type') && !store['type'].eql?(params['type'])
           Log.log.warn do
             "option vault: parameters of one store are #{Deprecation.new(last: '4.28.0', message: "set a store in #{STORES_KEY}, and its name in #{DEFAULT_KEY}: {\"#{DEFAULT_KEY}\":\"#{name}\",\"#{STORES_KEY}\":{\"#{name}\":{...}}}")}"
           end
-          value.slice(*OPTION_KEYS).merge(DEFAULT_KEY => name, STORES_KEY => (value[STORES_KEY] || {}).merge(name => params))
+          value.slice(*OPTION_KEYS).merge(DEFAULT_KEY => name, STORES_KEY => stores.merge(name => store.merge(params)))
+        end
+
+        # The configuration of a device of type `keeper` has its private key, but its name `config` does not tell that it is a secret
+        # @param value [Object] Value of option `vault`, or a part of it
+        def declare_secrets(value)
+          return unless value.is_a?(Hash)
+          value = value.transform_keys(&:to_s)
+          config = value[KEEPER_SECRET_KEY]
+          Secret::Hider.instance.add_secret_values(config) unless config.is_a?(String) && config.start_with?(Secret::Bootstrap::FILE_PREFIX)
+          stores = value[STORES_KEY]
+          stores.each_value { |params| declare_secrets(params) } if stores.is_a?(Hash)
         end
       end
 

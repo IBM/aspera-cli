@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../lib/aspera/cli/vault_manager'
+require_relative '../lib/aspera/cli/option/value'
 require_relative '../lib/aspera/secret/store/encrypted_hash'
 require 'tmpdir'
 require 'securerandom'
@@ -125,6 +126,31 @@ module Aspera
           value = {'default' => 'ops', 'stores' => {'ops' => {'type' => 'file'}}}
           expect(described_class.convert_option(value)).to(eq(value))
           expect(described_class.convert_option({})).to(eq({}))
+        end
+
+        it 'completes the store that exists: a secret is not written to another place' do
+          allow(Log.log).to(receive(:warn))
+          value = {'default' => 'ops', 'stores' => {'ops' => {'type' => 'system', 'name' => 'chain'}}}
+          expect(described_class.convert_option(value.merge('name' => 'other'))).to(eq({'default' => 'ops', 'stores' => {'ops' => {'type' => 'system', 'name' => 'other'}}}))
+          value = {'default' => 'file', 'stores' => {'file' => {'type' => 'file', 'file' => 'mine.bin'}}}
+          expect(described_class.convert_option(value.merge('type' => 'file'))).to(eq(value))
+          expect(described_class.convert_option({'default' => 'vault', 'stores' => {'vault' => {'type' => 'file', 'file' => 'mine.bin'}}, 'type' => 'vault'}))
+            .to(eq({'default' => 'vault', 'stores' => {'vault' => {'type' => 'vault'}}}))
+        end
+
+        it 'converts together the parameters given one by one, in any order' do
+          allow(Log.log).to(receive(:warn))
+          expected = {'default' => 'system', 'stores' => {'system' => {'type' => 'system', 'name' => 'chain'}}}
+          [%w[type name], %w[name type]].each do |keys|
+            option = Option::Value.new(option: :vault, allowed: [Hash], convert: described_class.method(:convert_option))
+            keys.each { |key| option.assign_value(expected['stores']['system'][key], source: :cmdline, path: [key]) }
+            expect(option.value).to(eq(expected))
+          end
+        end
+
+        it 'declares the configuration of a device of type keeper as a secret' do
+          described_class.convert_option({'default' => 'k', 'stores' => {'k' => {'type' => 'keeper', 'config' => secret}}})
+          expect(Secret::Hider.instance.hide_secrets_in_log("a #{secret} b")).not_to(include(secret))
         end
 
         it 'gives a default store with name or file' do

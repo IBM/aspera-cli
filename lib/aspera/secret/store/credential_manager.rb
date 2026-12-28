@@ -60,7 +60,6 @@ module Aspera
         def set(options)
           validate_set(options)
           Aspera.assert(options.key?(:password), 'password is required', type: Error)
-          Aspera.assert(!options[:label].empty?, 'label is empty', type: Error)
           options.each { |key, value| check_value(key, value) }
           assert_new_label(options[:label])
           @api.write(
@@ -92,7 +91,9 @@ module Aspera
 
         # @param label [String] Label of a secret
         # @return [String] Name of its credential
+        # @raise [Error] Windows would use only what is before the null character: another secret
         def target(label)
+          raise Error, 'label: null character not supported' if label.include?("\0")
           "#{@prefix}#{label}"
         end
 

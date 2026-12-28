@@ -124,9 +124,17 @@ RSpec.describe(Aspera::Secret::Store::CredentialManager) do
 
     it 'refuses values that Windows cannot store' do
       expect { store.set({label: 'app'}) }.to(raise_error(Aspera::Secret::Error, /password is required/))
-      expect { store.set({label: '', password: secret}) }.to(raise_error(Aspera::Secret::Error, /label is empty/))
+      expect { store.set({label: '', password: secret}) }.to(raise_error(Aspera::Secret::Error, /label is required/))
       expect { store.set({label: "a\0b", password: secret}) }.to(raise_error(Aspera::Secret::Error, 'label: null character not supported'))
       expect { store.set({label: 'app', password: "#{secret}\xFF"}) }.to(raise_error(Aspera::Secret::Error, 'password: invalid characters for encoding UTF-8'))
+    end
+
+    it 'does not read nor delete the secret whose label is before a null character' do
+      store.set({label: 'app', password: secret})
+      [-> { store.get(label: "app\0b", exception: false) }, -> { store.delete(label: "app\0b") }].each do |call|
+        expect(&call).to(raise_error(Aspera::Secret::Error, 'label: null character not supported'))
+      end
+      expect(store.ids).to(eq([{label: 'app'}]))
     end
 
     it 'refuses a name that does not separate the secrets of stores' do

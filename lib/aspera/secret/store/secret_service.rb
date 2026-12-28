@@ -18,10 +18,9 @@ module Aspera
         ATTR_SERVICE = 'service'
         # Attributes of a secret, other than the password
         ATTRIBUTES = %i[label username url description].freeze
-        # `secret-tool search` writes the label of each item on stdout, and its attributes on stderr
-        LABEL_REGEX = /^label = (.*)$/
+        # `secret-tool search` writes the title and the secret of each item on stdout, and its attributes on stderr, one per line
         ATTRIBUTE_REGEX = /^attribute\.(\w+) = (.*)$/
-        private_constant :SECRET_TOOL, :ATTR_SERVICE, :ATTRIBUTES, :LABEL_REGEX, :ATTRIBUTE_REGEX
+        private_constant :SECRET_TOOL, :ATTR_SERVICE, :ATTRIBUTES, :ATTRIBUTE_REGEX
         PARAMETERS = %i[name].freeze
 
         # @param name [String] Name of the group of secrets in the Secret Service (attribute `service`)
@@ -48,6 +47,7 @@ module Aspera
         def set(options)
           validate_set(options)
           Aspera.assert(options.key?(:password), 'password is required')
+          check_attributes(options)
           assert_new_label(options[:label])
           attributes = [ATTR_SERVICE, @name]
           ATTRIBUTES.each do |key|
@@ -70,7 +70,7 @@ module Aspera
             raise NotFound, "Secret '#{label}' not found" if exception
             return
           end
-          attributes = search(label).last
+          attributes = search(label).to_h
           return {
             label:       label,
             username:    attributes['username'],
@@ -90,34 +90,42 @@ module Aspera
 
         private
 
+        # A line that follows would be read as another attribute, see `search`
+        # @param options [Hash] Fields of secret
+        # @raise [Error] An attribute has several lines
+        def check_attributes(options)
+          invalid = ATTRIBUTES.find { |name| options[name]&.include?("\n") }
+          raise Error, "#{invalid}: several lines are not supported by type secret_service" unless invalid.nil?
+        end
+
         # @param args       [Array<String>] Arguments of `secret-tool`
         # @param stdin_data [String, nil]   Data sent to stdin
         # @return [Array(String, String, Process::Status)] stdout, stderr, status
         def secret_tool(*args, stdin_data: nil)
-          kwargs = {mode: :capture, exception: false}
+          # The output may have secrets: not in logs
+          kwargs = {mode: :capture, exception: false, log_output: false}
           kwargs[:stdin_data] = stdin_data unless stdin_data.nil?
           Environment.secure_execute(SECRET_TOOL, *args, **kwargs)
         rescue Errno::ENOENT
           raise Error, "#{SECRET_TOOL} not found: install libsecret tools (e.g. libsecret-tools)"
         end
 
+        # An item of another tool, without attribute `label`, cannot be read by label: it is not listed
         # @return [Array<String>] Labels of all secrets of the store
         def labels
-          search.first
+          search.filter_map { |name, value| value if name.eql?('label') }
         end
 
         # @param label [String, nil] Label of the secret, `nil` for all secrets of the store
-        # @return [Array(Array<String>, Hash<String,String>)] Labels of found secrets, and attributes
-        #   (those of all found secrets, so they belong to the secret only when `label` is given)
+        # @return [Array<Array(String, String)>] Name and value of the attributes of found secrets
         def search(label = nil)
           filter = [ATTR_SERVICE, @name]
           filter.push('label', label) unless label.nil?
-          stdout, stderr, status = secret_tool('search', '--all', '--unlock', *filter)
+          _, stderr, status = secret_tool('search', '--all', '--unlock', *filter)
           # no output and no error message when there is no item
           raise Error, stderr.strip if !status.success? && !stderr.strip.empty?
-          labels = stdout.dup.force_encoding('UTF-8').scan(LABEL_REGEX).flatten
-          attributes = stderr.dup.force_encoding('UTF-8').scan(ATTRIBUTE_REGEX).to_h
-          [labels, attributes]
+          # stdout is not used: a secret may be binary, or have a line like the ones of `secret-tool`
+          stderr.dup.force_encoding('UTF-8').scrub.scan(ATTRIBUTE_REGEX)
         end
       end
     end

@@ -134,9 +134,9 @@ RSpec.describe(Aspera::Secret::Store::Azure) do
 
     it 'refuses a URL that is not HTTPS, but for the local host' do
       ['http://my-vault.vault.azure.net', 'my-vault.vault.azure.net', "#{vault_url}/secrets", 'https://a@my-vault.vault.azure.net', 'https://my vault', nil].each do |url|
-        expect { described_class.new(**application, url: url) }.to(raise_error(Aspera::ParameterError, 'azure url: expecting https://<host>'))
+        expect { described_class.new(**application, url: url) }.to(raise_error(Aspera::ParameterError, 'azure url: expecting https://<host>[:<port>] (http:// only for localhost)'))
       end
-      expect { described_class.new(**application, authority: 'http://login.example.com') }.to(raise_error(Aspera::ParameterError, 'azure authority: expecting https://<host>'))
+      expect { described_class.new(**application, authority: 'http://login.example.com') }.to(raise_error(Aspera::ParameterError, 'azure authority: expecting https://<host>[:<port>] (http:// only for localhost)'))
     end
 
     it 'checks the parameters of each authentication' do
@@ -172,7 +172,7 @@ RSpec.describe(Aspera::Secret::Store::Azure) do
       expect(store.read_reference(reference('account'))[:value]).to(eq(field_secret))
       expect { store.read_reference(reference('account#none')) }.to(raise_error(Aspera::Secret::NotFound, 'no field: none'))
       expect { store.read_reference(reference('account#nested')) }.to(raise_error(Aspera::Secret::Error, 'field nested is not a string'))
-      expect { store.read_reference(reference('plain#username')) }.to(raise_error(Aspera::Secret::NotFound, 'no field: username: the value is not a JSON object'))
+      expect { store.read_reference(reference('plain#username')) }.to(raise_error(Aspera::Secret::NotFound, 'no field: username'))
     end
 
     it 'takes a value that looks like JSON, but is not, as a text' do
@@ -216,6 +216,15 @@ RSpec.describe(Aspera::Secret::Store::Azure) do
       expect { store.list_folder('', {'version' => '1'}) }.to(raise_error(Aspera::Secret::Error, 'unsupported options: version'))
     end
 
+    it 'skips a secret that is refused, with a warning' do
+      # Disabled since the listing
+      allow(store).to(receive(:ids).and_return([{label: 'plain'}, {label: 'disabled'}]))
+      warnings = []
+      allow(Aspera::Log.log).to(receive(:warn)) { |&block| warnings.push(block.call) }
+      expect(store.all).to(eq([{label: 'plain', password: value}]))
+      expect(warnings).to(eq(['disabled: Key Vault: 403 SecretDisabled: Operation get is not allowed on a disabled secret.']))
+    end
+
     it 'does not follow a page on another server' do
       @next_host = 'https://example.com'
       expect { store.ids }.to(raise_error(Aspera::Secret::Error, 'Key Vault: the next page is on another server'))
@@ -228,12 +237,6 @@ RSpec.describe(Aspera::Secret::Store::Azure) do
       expect { store.get(label: 'none') }.to(raise_error(Aspera::Secret::NotFound))
       secrets.delete('disabled')
       expect(store.all.map { |entry| entry[:label] }).to(eq(%w[plain account old]))
-    end
-
-    it 'is read only' do
-      expect { store.set({label: 'plain', password: value}) }.to(raise_error(Aspera::Secret::Error, /\Atype azure is read only/)) # HashiCorpIgnore
-      expect { store.delete(label: 'plain') }.to(raise_error(Aspera::Secret::Error, /\Atype azure is read only/))
-      expect { store.write_reference(reference('plain'), {}) }.to(raise_error(Aspera::Secret::Error, /writing not supported/))
     end
   end
 
@@ -334,9 +337,12 @@ RSpec.describe(Aspera::Secret::Store::Azure) do
 
     it 'uses the token of the user signed in' do
       token = new_token
+      allow(Aspera::Environment).to(receive(:secure_execute).and_call_original)
       install_az("puts JSON.generate({accessToken: #{token.inspect}, expiresOn: 'ignored', expires_on: Time.now.to_i + 3600, tokenType: 'Bearer'})")
       expect(store.get(label: 'plain')[:password]).to(eq(value))
       expect(JSON.parse(File.read(arguments_file))).to(eq(%W[account get-access-token --scope #{scope} --output json --tenant my-tenant]))
+      # The output has the token
+      expect(Aspera::Environment).to(have_received(:secure_execute).with(any_args, hash_including(log_output: false)))
     end
 
     it 'reads the local time of expiry of former versions' do

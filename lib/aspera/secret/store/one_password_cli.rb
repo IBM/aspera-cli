@@ -62,26 +62,40 @@ module Aspera
         end
 
         def get(label:, id: nil, exception: true)
-          identifier = id || label
-          stdout, stderr, status = op_capture('item', 'get', identifier, '--format=json', exception: false)
-          if !status.success?
-            raise NotFound, "Multiple secrets found with label '#{label}': use id to disambiguate, or option vault to restrict" if stderr.to_s.match?(/more than one item/i)
-            # Other failures (e.g. not signed in) must not be reported as a missing secret
-            # `op` prefixes its messages with `[ERROR] <date> <time>`
-            raise Error, "1Password CLI failed for '#{label}': #{stderr.to_s.sub(%r{\A\[ERROR\]\s+\d{4}/\d\d/\d\d\s+[\d:]+\s+}, '').strip}" unless stderr.to_s.match?(/isn't an item|not found/i)
+          output = on_item('get', id || label, '--format=json')
+          if output.nil?
             raise NotFound, "Secret '#{label}' not found" if exception
             return
           end
-          full = JSON.parse(stdout)
+          full = JSON.parse(output)
           return item_to_secret(full).merge(id: full['id'])
         end
 
         def delete(label:, id: nil)
-          op_run('item', 'delete', id || label)
+          raise NotFound, "Secret '#{label}' not found" if on_item('delete', id || label).nil?
           nil
         end
 
         private
+
+        # Execute a command of `op` on one item
+        # @param command    [String]        `get` or `delete`
+        # @param identifier [String]        Title or id of the item
+        # @param options    [Array<String>] Options of the command
+        # @return [String, nil] Output of `op`, `nil` if there is no such item
+        # @raise [NotFound] Several items
+        # @raise [Error] Other failure
+        def on_item(command, identifier, *options)
+          # The identifier may come from a reference given by a client
+          raise Error, "invalid name: #{identifier}: it would be an option of #{OP_EXECUTABLE}" if identifier.start_with?('-')
+          stdout, stderr, status = op_capture('item', command, identifier, *options, exception: false)
+          return stdout if status.success?
+          raise NotFound, "Multiple secrets found with label '#{identifier}': use id to disambiguate, or option vault to restrict" if stderr.to_s.match?(/more than one item/i)
+          return if stderr.to_s.match?(/isn't an item|not found/i)
+          # Other failures (e.g. not signed in) must not be reported as a missing secret
+          # `op` prefixes its messages with `[ERROR] <date> <time>`
+          raise Error, "1Password CLI failed for '#{identifier}': #{stderr.to_s.sub(%r{\A\[ERROR\]\s+\d{4}/\d\d/\d\d\s+[\d:]+\s+}, '').strip}"
+        end
 
         def common_flags
           flags = []
@@ -95,16 +109,14 @@ module Aspera
           JSON.parse(stdout)
         end
 
-        def op_run(*args)
-          op_capture(*args, exception: true)
-          nil
-        end
-
         # @param stdin_data [String, nil] Data sent to standard input of `op` (e.g. an item template)
         def op_capture(*args, exception: true, stdin_data: nil)
-          kwargs = {mode: :capture, exception: exception}
+          # The output may have secrets: not in logs
+          kwargs = {mode: :capture, exception: exception, log_output: false}
           kwargs[:stdin_data] = stdin_data unless stdin_data.nil?
           Environment.instance.class.secure_execute(OP_EXECUTABLE, *args, *common_flags, **kwargs)
+        rescue Errno::ENOENT
+          raise Error, "#{OP_EXECUTABLE} not found: install 1Password CLI (https://developer.1password.com/docs/cli/)"
         end
       end
     end

@@ -307,7 +307,7 @@ module Aspera
       # @param values [Array<Object>] Secret values: only non-empty Strings are retained
       # @api public
       def add_secret_values(*values)
-        forms = values.select { |v| v.is_a?(String) && !v.empty? }.flat_map do |v|
+        forms = values.select { |v| v.is_a?(String) && !v.empty? }.map { |v| utf8(v) }.flat_map do |v|
           [v, (JSON.generate(v)[1..-2] rescue nil), v.inspect[1..-2], URI.encode_www_form_component(v)]
         end.compact
         return if forms.empty?
@@ -352,6 +352,17 @@ module Aspera
       end
 
       private
+
+      # Text and secret values are compared in the same encoding: else `Regexp` raises an error, whose message has the secret values.
+      # A secret may be in any encoding, e.g. a file in Latin-1, or any file with `LC_ALL=C`.
+      # @param text [String]
+      # @return [String] `text` itself if it is valid in UTF-8, else converted
+      def utf8(text)
+        return text if text.valid_encoding? && (text.encoding.eql?(Encoding::UTF_8) || text.ascii_only?)
+        # Required here, see `hidden_marker`
+        require_relative '../environment'
+        Environment.to_utf8(text)
+      end
 
       def initialize
         @log_secrets = false
@@ -562,6 +573,7 @@ module Aspera
       # @param log           [Boolean] `true`: all the values declared since the start of the process
       # @return [String] value with declared secret values replaced by placeholder
       def hide_values_in_string(value, marker, short_in_text: false, log: false)
+        value = utf8(value)
         declared = log ? @logged_values : @declared_values
         return marker if declared.forms.include?(value)
         # Long values first, as they may contain short ones

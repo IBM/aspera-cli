@@ -95,6 +95,7 @@ module Aspera
         Result::SingleObject.new(shown_preset(nil, result))
       end
 
+      # @raise [BadArgument] A secret is to be moved, but option `vault` has no default store, or a read only one
       def action_preset_secure(config_name: nil, **)
         cp = presets.config_presets
         preset_names =
@@ -105,13 +106,15 @@ module Aspera
             raise Cli::BadArgument, "no such preset: #{config_name}" unless cp.key?(config_name)
             [config_name]
           end
+        moved = 0
         preset_names.each do |preset_name|
           preset = cp[preset_name]
           next unless preset.is_a?(Hash)
-          preset.each_key do |option_name|
-            secure_preset_option(preset, preset_name, option_name, required: true)
-          end
+          moved += preset.keys.count { |option_name| secure_preset_option(preset, preset_name, option_name, required: true) }
+          remaining = clear_secrets(preset)
+          Log.log.warn { "#{preset_name}: not moved to the vault, still in the preset: #{remaining.join(', ')}" } unless remaining.empty?
         end
+        return Result::Status.new('No secret to move to the vault.') if moved.zero?
         Result::Status.new('Secrets secured in vault: Make sure to save the vault password securely.')
       end
 
@@ -140,12 +143,6 @@ module Aspera
         Security.instance.shown_configuration(data, key) { |parameter| SHOWN_KEYS.include?(parameter.to_s) || parameter.to_s.start_with?(PresetManager::Key::META_PREFIX) }
       end
 
-      # If `option_name` denotes a secret (e.g. `password`, `token`, `private_key`) and the vault is configured,
-      # move the clear-text value into the vault and replace it with a @vault: reference.
-      # @param preset      [Hash]   the preset hash (modified in place)
-      # @param preset_name [String] name used as base for the vault label
-      # @param option_name [String] option key to inspect
-      # @param required    [Boolean] `true`: raise if the vault is read only, else the value is kept, with a warning
       # A preset is evaluated when used, maybe at a lower security level (e.g. on the command line): it cannot hold what the current level refuses.
       # @param param_name  [String, Symbol] Option name, or dot-path in an option (e.g. `ui.command`)
       # @param param_value [Object] Value to store
@@ -153,32 +150,41 @@ module Aspera
       def check_preset_entry(param_name, param_value)
         path = param_name.to_s.tr('-', '_').split(DotContainer::SEPARATOR)
         option_name = path.first.to_sym
-        if options.option_declared?(option_name)
-          # Value of the option, from the sub-option given by dot-path
-          option_value = path.drop(1).reverse.inject(param_value) { |value, key| {key => value} }
-          options.option_def(option_name).check_security(option_value)
-        end
+        # Value of the option, from the sub-option given by dot-path
+        option_value = path.drop(1).reverse.inject(param_value) { |value, key| {key => value} }
+        VaultManager.declare_secrets(option_value) if option_name.eql?(:vault)
+        options.option_def(option_name).check_security(option_value) if options.option_declared?(option_name)
         Security.instance.check_stored_value(param_value, "preset option #{option_name}")
       end
 
+      # If `option_name` denotes a secret (e.g. `password`, `token`, `private_key`) and the vault is configured,
+      # move the clear-text value into the vault and replace it with a @vault: reference.
+      # @param preset      [Hash]   the preset hash (modified in place)
+      # @param preset_name [String] name used as base for the vault label
+      # @param option_name [String] option key to inspect
+      # @param required    [Boolean] `true`: raise if there is no vault, or a read only one, else the value is kept
+      # @return [Boolean] `true` if the secret was moved
       def secure_preset_option(preset, preset_name, option_name, required: false)
-        return unless Secret::Hider.instance.secret_name?(option_name)
+        return false unless Secret::Hider.instance.secret_name?(option_name)
         # Vault password is not saved in vault
-        return if option_name.eql?('vault_password')
+        return false if option_name.eql?('vault_password')
         # Never auto-secure the global preset: it holds vault credentials themselves
         # Checked before opening the vault, which may not be usable yet (e.g. vault_password not set)
-        return if presets.global_preset?(preset_name)
+        return false if presets.global_preset?(preset_name)
         value = preset[option_name]
         # Not a secret, e.g. a boolean, or no value
-        return unless value.is_a?(String) || value.is_a?(Numeric)
+        return false unless value.is_a?(String) || value.is_a?(Numeric)
+        # Evaluated in the preset, but not in the vault: not moved
+        return false if value_reference?(value.to_s)
         value = value.to_s.delete_prefix(VALUE_AS_IS)
-        # A reference (e.g. `@vault:`, `@file:`, `@env:`) is evaluated in the preset, but not in the vault: not moved
-        return if value.start_with?('@vault:') || (ExtendedValue.instance.extended?(value) && !preset[option_name].to_s.start_with?(VALUE_AS_IS))
-        return if vault.nil?
+        if vault.nil?
+          raise Cli::BadArgument, "#{preset_name}.#{option_name}: option vault: a default store is required" if required
+          return false
+        end
         if vault.read_only?
           raise Cli::BadArgument, "#{preset_name}.#{option_name}: the default store of option vault is read only" if required
           Log.log.warn { "#{preset_name}.#{option_name}: secret kept in the preset, as the default store of option vault is read only" }
-          return
+          return false
         end
         vault_label = preset_name
         incr = 0
@@ -189,6 +195,36 @@ module Aspera
         Log.log.info { "Securing #{preset_name}.#{option_name} -> vault label: #{vault_label}" }
         vault.set({label: vault_label, password: value}) # HashiCorpIgnore
         preset[option_name] = "@vault:#{vault_label}.password"
+        true
+      end
+
+      # Secrets that are still in clear in a preset: nested (e.g. `transfer.password`), or in the global preset, which are not moved to the vault
+      # @param values [Object] Preset, or a part of it
+      # @param path   [Array<String>] Names of the keys of this part
+      # @return [Array<String>] Dot-paths
+      def clear_secrets(values, path = [])
+        return values.flat_map { |key, value| clear_secrets(value, path + [key.to_s]) } if values.is_a?(Hash)
+        return [] unless values.is_a?(String) && Secret::Hider.instance.secret_name?(path.last)
+        value_reference?(values) ? [] : [path.join(DotContainer::SEPARATOR)]
+      end
+
+      # @param value [String] Value in a preset
+      # @return [Boolean] `true` if the preset does not have the value itself, but where to find it (e.g. `@vault:`, `@file:`, `@env:`)
+      def value_reference?(value)
+        value.delete_prefix(VALUE_AS_IS).start_with?('@vault:') || (ExtendedValue.instance.extended?(value) && !value.start_with?(VALUE_AS_IS))
+      end
+
+      # Presets are changed by the block completely, or not at all if it fails (e.g. the vault cannot be opened):
+      # the configuration file is saved also after an error, a secret would stay there in clear.
+      def all_or_nothing
+        cp = presets.config_presets
+        before = Marshal.load(Marshal.dump(cp))
+        done = false
+        result = yield
+        done = true
+        result
+      ensure
+        cp.replace(before) unless done
       end
 
       public
@@ -253,13 +289,13 @@ module Aspera
       def action_preset_set(name:, param_name: NOT_GIVEN, param_value: NOT_GIVEN, **)
         if name.is_a?(Hash)
           raise Cli::BadArgument, 'set <presets>: no other argument expected' unless param_name.equal?(NOT_GIVEN)
-          name.each { |preset, values| merge_preset(preset, values) }
+          all_or_nothing { name.each { |preset, values| merge_preset(preset, values) } }
           return Result::Status.new("Updated: #{name.keys.join(', ')}")
         end
         raise Cli::BadArgument, 'set <name>: expecting <Hash> of parameters, or <param> <value>' if param_name.equal?(NOT_GIVEN)
         if param_name.is_a?(Hash)
           raise Cli::BadArgument, 'set <name> <Hash>: no other argument expected' unless param_value.equal?(NOT_GIVEN)
-          merge_preset(name, param_name)
+          all_or_nothing { merge_preset(name, param_name) }
           return Result::Status.new("Updated: #{preset_name(name)}")
         end
         param_value = options.get_next_argument('param_value', validation: nil, evaluate: :smart, types: Parser.types_by_name(param_name.split(DotContainer::SEPARATOR).last.to_s)) if param_value.equal?(NOT_GIVEN)
@@ -270,8 +306,10 @@ module Aspera
         end
         param_name = Parser.option_line_to_name(param_name)
         check_preset_entry(param_name, param_value) unless param_value.nil?
-        presets.set_key(name, param_name, param_value)
-        secure_preset_option(presets.config_presets[name], name, param_name)
+        all_or_nothing do
+          presets.set_key(name, param_name, param_value)
+          secure_preset_option(presets.config_presets[name], name, param_name)
+        end
         Result::Nothing.new
       end
 
@@ -290,7 +328,7 @@ module Aspera
       def action_preset_update(name:, **)
         values = options.unprocessed_options_with_value(after_command: true)
         Log.log.warn { "Command preset update is #{Deprecation.new(last: Deprecation::CONFIG_COMMANDS_LAST, message: "use: #{set_command_hint(name, values)}")}" }
-        merge_preset(name, values)
+        all_or_nothing { merge_preset(name, values) }
         Result::Status.new("Updated: #{preset_name(name)}")
       end
 
@@ -302,8 +340,11 @@ module Aspera
         options.with_interactive do
           option_names.each do |option_name|
             option_value = options.get_interactive(option_name)
-            cp[name][option_name] = option_value
-            secure_preset_option(cp[name], name, option_name)
+            # Answers already given are kept
+            all_or_nothing do
+              cp[name][option_name] = option_value
+              secure_preset_option(cp[name], name, option_name)
+            end
           end
         end
         Result::Status.new("Updated: #{name}")

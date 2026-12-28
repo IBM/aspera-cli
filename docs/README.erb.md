@@ -3990,13 +3990,17 @@ With AppRole authentication, the token is obtained by login, and renewed:
 --vault=@json:'{"default":"corp","stores":{"corp":{"type":"vault","url":"https://vault.example.com:8200","approle":{"role_id":"<%=ph :role_id%>","secret_id":"@file:/etc/vault/secret_id"}}}}'
 ```
 
+The server at `url` must answer itself: a redirect is followed only on the same server.
+If a standby server of a cluster redirects to the active one, set `url` to the address given in the error, or to the load balancer of the cluster.
+
 #### Vault: System keychain
 
 > [!WARNING]
 > **macOS only**
 
 It is possible to manage secrets in macOS keychain.
-Commands `list`, `ids` and `delete` are not supported: use the **Keychain Access** app.
+Commands `list`, `ids` and `overview` are not supported: use the **Keychain Access** app.
+Field `url` is not supported: use `description`.
 
 ```shell
 --vault=@json:'{"default":"keychain","stores":{"keychain":{"type":"system","name":"<%=cmd%>"}}}'
@@ -4186,6 +4190,8 @@ Binary secrets are not supported.
 ```
 
 The options of a reference are `version_id` and `version_stage`, default is the current version.
+
+The AWS SDK has its own connections: options `http` and `tls`, and variable `http_proxy`, are not used by this type.
 
 The application needs permissions `secretsmanager:GetSecretValue` to read secrets, `secretsmanager:ListSecrets` to list them, and `kms:Decrypt` if they are encrypted with a customer managed key.
 
@@ -4538,7 +4544,7 @@ The vault must already be configured (option `vault`, see [Secret Vault](#secret
 This scans all presets (or a single one if a name is provided) and, for every option whose name denotes a secret, moves the value into the vault and replaces it with a `@vault:` reference.
 The name of such an option ends with `password`, `secret`, `passphrase`, `passcode`, `_key`, `apikey`, `crn` or `token`, for example `private_key` (but not `access_key`, nor a public key).
 A value that is already a reference, for example `@file:key.pem` or `@env:MY_TOKEN`, is not moved.
-Option `vault_password`, the global preset, and secrets inside a `Hash` option (for example `smtp`) are not moved.
+Option `vault_password`, the global preset, and secrets inside a `Hash` option (for example `smtp`) are not moved: a warning gives the names of the secrets that are still in a preset.
 
 ```shell
 <%=cmd%> config preset secure <%=ph :preset_name%>

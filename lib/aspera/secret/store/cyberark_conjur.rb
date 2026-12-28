@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'cyberark_base'
+require_relative 'text_secrets'
 require 'base64'
 
 module Aspera
@@ -12,9 +13,10 @@ module Aspera
       # Read secrets of CyberArk Conjur (open source, Secrets Manager self-hosted and SaaS)
       # https://github.com/cyberark/conjur-openapi-spec
       #
-      # A label, or the path of a reference, is the identifier of a variable, e.g. `ops/db/password`.
-      # A value that is a JSON object has fields, else its only field is `password`, which is the default field.
+      # A label, or the path of a reference, is the identifier of a variable, e.g. `ops/db/password`. Fields: see `TextSecrets`.
       class CyberarkConjur < CyberarkBase
+        include TextSecrets
+
         NAME = 'CyberArk Conjur'
         PARAMETERS = %i[url account login api_key ca_file].freeze
         KIND = 'variable'
@@ -22,16 +24,14 @@ module Aspera
         TOKEN_LIFETIME = 480
         # The token is renewed after this part of its lifetime
         RENEW_RATIO = 2.0 / 3
-        # The variable is visible for login, not its value
-        class Forbidden < Error
-        end
         # Codes of HTTP → class and reason
         HTTP_ERRORS = {
           '401' => [AuthenticationError, 'access refused'],
-          '403' => [Forbidden, 'login has no permission to read the value'],
+          # The variable is visible for login, not its value
+          '403' => [Unreadable, 'login has no permission to read the value'],
           '404' => [NotFound, 'no variable, no value, or not visible for login']
         }.freeze
-        private_constant :KIND, :TOKEN_LIFETIME, :RENEW_RATIO, :Forbidden, :HTTP_ERRORS
+        private_constant :KIND, :TOKEN_LIFETIME, :RENEW_RATIO, :HTTP_ERRORS
 
         class << self
           def arguments(params)
@@ -72,49 +72,18 @@ module Aspera
           resources.map { |resource| {label: resource['id'].to_s.delete_prefix(prefix)} }
         end
 
-        # Secrets that login can read
-        def all
-          ids.filter_map do |item|
-            get(label: item[:label], exception: false)
-          rescue Forbidden => e
-            Log.log.warn { "#{item[:label]}: #{e.message}" }
-            nil
-          end
-        end
-
-        def get(label:, exception: true)
-          readable_fields(fields_of(read(label))).merge(label: label)
-        rescue NotFound
-          raise if exception
-          nil
-        end
-
         def check_reference(ref)
           super
           check_identifier(ref.path)
         end
 
-        def read_reference(ref)
-          {value: field_value(fields_of(read(ref.path)), ref, default: DEFAULT_FIELD), version: nil, updated_time: nil}
-        end
-
-        def read_fields(ref)
-          {fields: field_names(fields_of(read(ref.path))), version: nil, updated_time: nil}
-        end
-
         # Variables and folders of a folder: identifiers are paths
         # @param path [String] Folder, `/` at the end optional, empty for the top
         def list_folder(path, options = {})
-          check_list_options(options)
+          check_options(options, LIST_OPTIONS)
           folder = path.delete_suffix('/')
           check_identifier(folder) unless folder.empty?
-          prefix = folder.empty? ? '' : "#{folder}/"
-          entries = ids.filter_map do |item|
-            next unless item[:label].start_with?(prefix)
-            name, rest = item[:label].delete_prefix(prefix).split('/', 2)
-            {name: name, folder: !rest.nil?}
-          end
-          entries.uniq.sort_by { |entry| [entry[:name], entry[:folder] ? 0 : 1] }
+          folder_entries(ids.map { |item| item[:label] }, folder)
         end
 
         private
@@ -122,25 +91,19 @@ module Aspera
         # @param identifier [String] Identifier of variable
         # @raise [Error] Could be read as another path
         def check_identifier(identifier)
-          raise Error, "invalid path: #{identifier}" if identifier.match?(/[[:cntrl:]]/) || identifier.split('/', -1).any? { |s| INVALID_SEGMENTS.include?(s) }
-          nil
+          raise Error, "invalid path: #{identifier}" if identifier.match?(/[[:cntrl:]]/)
+          check_path(identifier)
         end
 
+        # See `TextSecrets`
         # @param identifier [String] Identifier of variable
-        # @return [String] Value of variable
-        # @raise [NotFound] No variable, or no value
-        def read(identifier)
+        # @param _options   [Hash]   No option is supported
+        def read_secret(identifier, _options = {})
           check_identifier(identifier)
           response = authenticated_get("secrets/#{encode(@account)}/#{KIND}/#{encode(identifier)}")
           value = utf8_body(response)
           Hider.instance.add_secret_values(value)
-          value
-        end
-
-        # @param value [String] Value of variable
-        # @return [Hash] Fields: those of the JSON object, else `password`
-        def fields_of(value)
-          json_object(value) || {DEFAULT_FIELD => value}
+          {value: value, version: nil, updated_time: nil}
         end
 
         # The server limits the size of a list, without telling that it is not complete: next pages have the size of the first one
@@ -210,10 +173,6 @@ module Aspera
 
         # `/` is encoded too
         def encode(text) = URI.encode_uri_component(text)
-
-        def monotonic_time
-          ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
-        end
       end
     end
   end

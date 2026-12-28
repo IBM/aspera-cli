@@ -125,6 +125,13 @@ RSpec.describe(Aspera::Secret::Store) do
       end
     end
 
+    it 'refuses a value that is not a text, without the value in the error' do
+      Dir.mktmpdir do |dir|
+        vault = described_class.new(file: File.join(dir, 'vault.bin'), password: vault_password)
+        expect { vault.set({label: 'pin', password: 1234}) }.to(raise_error(Aspera::Secret::Error, 'password: expecting a text, but have Integer'))
+      end
+    end
+
     it 'refuses to overwrite a secret and to delete a missing one' do
       Dir.mktmpdir do |dir|
         vault = described_class.new(file: File.join(dir, 'vault.bin'), password: vault_password)
@@ -157,8 +164,10 @@ RSpec.describe(Aspera::Secret::Store) do
 
     it 'passes values unescaped (no shell)' do
       special = "#{SecureRandom.alphanumeric(4)} #{SecureRandom.alphanumeric(4)}$#{SecureRandom.alphanumeric(4)}"
+      # No secret with this label
+      stub_failed_execute('', 44)
       expect(Aspera::Environment).to(receive(:secure_execute)
-        .with('security', 'add-generic-password', '-s', 'my_label', '-a', 'none', '-w', special, '/tmp/test.keychain-db', mode: :capture, exception: false)
+        .with('security', 'add-generic-password', '-s', 'my_label', '-a', 'none', '-w', special, '/tmp/test.keychain-db', mode: :capture, exception: false, hide_args: [special], log_output: false)
         .and_return(['', '', success]))
       system_vault.set({label: 'my_label', password: special})
     end
@@ -189,7 +198,7 @@ RSpec.describe(Aspera::Secret::Store) do
     it 'sends the password on stdin, not in arguments' do
       allow(store).to(receive(:get).and_return(nil))
       expect(Aspera::Environment).to(receive(:secure_execute)
-        .with('secret-tool', 'store', '--label=my_label', 'service', 'ops', 'label', 'my_label', 'username', 'bob', mode: :capture, exception: false, stdin_data: secret)
+        .with('secret-tool', 'store', '--label=my_label', 'service', 'ops', 'label', 'my_label', 'username', 'bob', mode: :capture, exception: false, log_output: false, stdin_data: secret)
         .and_return(['', '', success]))
       store.set({label: 'my_label', username: 'bob', password: secret})
     end
@@ -240,7 +249,7 @@ RSpec.describe(Aspera::Secret::Store) do
       expect(Aspera::Environment).to(receive(:secure_execute)
         .with(
           'op', 'item', 'create', '--category', 'Login', '--title=my_label', '--url=https://site.example.com',
-          mode: :capture, exception: true,
+          mode: :capture, exception: true, log_output: false,
           stdin_data: JSON.generate({fields: [{id: 'password', type: 'CONCEALED', purpose: 'PASSWORD', label: 'password', value: secret}]})
         )
         .and_return(['', '', success]))
@@ -256,7 +265,7 @@ RSpec.describe(Aspera::Secret::Store) do
   describe Aspera::Secret::Store::HashicorpVault do
     it 'skips secrets deleted but still listed in metadata (KV v2)' do
       logical = double('logical')
-      allow(Vault::Client).to(receive(:new).and_return(instance_double(Vault::Client, logical: logical)))
+      allow(Vault::Client).to(receive(:new).and_return(instance_double(Vault::Client, logical: logical, token: nil)))
       allow(logical).to(receive(:list).with('secret/metadata/').and_return(%w[kept deleted]))
       allow(logical).to(receive(:read).with('secret/data/kept').and_return(Vault::Secret.new(data: {data: {password: secret}})))
       allow(logical).to(receive(:read).with('secret/data/deleted').and_return(nil))

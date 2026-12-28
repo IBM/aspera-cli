@@ -129,6 +129,20 @@ RSpec.describe(Aspera::Secret::Hider) do
     end
   end
 
+  describe 'encodings' do
+    # Latin-1, and the encoding of a file read with LC_ALL=C
+    %w[ISO-8859-1 US-ASCII].each do |encoding|
+      it "hides a secret that is not valid UTF-8, read as #{encoding}, also in a text that is not" do
+        value = "é#{secret}".encode('ISO-8859-1').force_encoding(encoding)
+        hider.add_secret_values(value)
+        [value, "a #{value} b".b, "a é#{secret} b"].each do |text|
+          expect(hider.hide_secrets_in_log(text)).not_to(include(secret))
+        end
+        expect(value.encoding.to_s).to(eq(encoding))
+      end
+    end
+  end
+
   describe '#hide_secrets_in_string' do
     it 'hides only private keys by default' do
       expect(hider.hide_secrets_in_string(%Q({"password":"#{secret}"}))).to(include(secret))

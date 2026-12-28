@@ -11,8 +11,9 @@ require_relative '../hider'
 require_relative '../reference'
 require_relative 'base'
 require_relative 'quiet_client'
+require_relative 'read_only'
+require_relative 'text_secrets'
 require 'json'
-require 'openssl'
 require 'time'
 require 'uri'
 
@@ -22,9 +23,11 @@ module Aspera
       # Read secrets of Azure Key Vault, with its REST API: read only
       # https://learn.microsoft.com/en-us/rest/api/keyvault/secrets/operation-groups
       #
-      # Reference: `secret://<store>/<name>[?version=<version>][#<field>]`: the value of the secret,
-      # or a field of the value when it is a JSON object (`password` by default). The label is the name.
+      # Reference: `secret://<store>/<name>[?version=<version>][#<field>]`. The label is the name. Fields: see `TextSecrets`.
       class Azure < Base
+        include ReadOnly
+        include TextSecrets
+
         PARAMETERS = %i[url auth tenant_id client_id client_secret authority scope].freeze
         REFERENCE_OPTIONS = %w[version].freeze
         # Default value of `auth`: the only one that does not depend on the computer (a VM of Azure, a user signed in)
@@ -52,18 +55,17 @@ module Aspera
         SCOPE_SUFFIX = '/.default'
         # A new token is requested when it expires in less than this time, in seconds
         TOKEN_MARGIN = 60
-        # Hosts accepted with `http`
-        LOCAL_HOSTS = %w[localhost 127.0.0.1 ::1].freeze
         NAME_FORMAT = /\A[0-9A-Za-z-]{1,127}\z/
         VERSION_FORMAT = /\A[0-9A-Za-z]+\z/
         # Identifier or domain name
         TENANT_FORMAT = /\A[0-9A-Za-z][0-9A-Za-z.-]*\z/
         SCOPE_FORMAT = %r{\Ahttps://[0-9A-Za-z.-]+/\.default\z}
         HTTP_UNAUTHORIZED = '401'
+        HTTP_FORBIDDEN = '403'
         HTTP_NOT_FOUND = '404'
-        NETWORK_ERRORS = [SocketError, SystemCallError, IOError, Timeout::Error, OpenSSL::SSL::SSLError].freeze
+        READ_ONLY = 'type azure is read only: change secrets with the tools of Azure, e.g. az keyvault secret set'
         private_constant :DEFAULT_AUTH, :AUTH_PARAMETERS, :CLOUDS, :API_VERSION, :METADATA_API_VERSION, :METADATA_URL, :METADATA_CONNECT_TIMEOUT, :CLI_EXECUTABLE,
-          :SCOPE_SUFFIX, :TOKEN_MARGIN, :LOCAL_HOSTS, :NAME_FORMAT, :VERSION_FORMAT, :TENANT_FORMAT, :SCOPE_FORMAT, :HTTP_UNAUTHORIZED, :HTTP_NOT_FOUND, :NETWORK_ERRORS
+          :SCOPE_SUFFIX, :TOKEN_MARGIN, :NAME_FORMAT, :VERSION_FORMAT, :TENANT_FORMAT, :SCOPE_FORMAT, :HTTP_UNAUTHORIZED, :HTTP_FORBIDDEN, :HTTP_NOT_FOUND
 
         class << self
           # Login server of the Azure cloud of a vault
@@ -82,10 +84,7 @@ module Aspera
 
           # @return [String, nil] Reason of an error of Key Vault, of the login server or of the metadata service, or of the network
           def error_reason(error)
-            case error
-            when Rest::CallError then response_reason(error.response.code, error.data)
-            when *NETWORK_ERRORS then "cannot connect: #{error.message}"
-            end
+            error.is_a?(Rest::CallError) ? response_reason(error.response.code, error.data) : network_reason(error)
           end
 
           # Name of an error of Key Vault: the most specific one, e.g. `SecretDisabled` instead of `Forbidden`
@@ -129,7 +128,7 @@ module Aspera
         # @param scope         [String, nil] Scope of the token, `nil`: the one of the Azure cloud of `url`
         def initialize(url:, auth: DEFAULT_AUTH, tenant_id: nil, client_id: nil, client_secret: nil, authority: nil, scope: nil)
           super()
-          @url = server_url('url', url)
+          @url = server_url('azure url', url, path: false)
           @auth = auth
           check_auth_parameters(tenant_id: tenant_id, client_id: client_id, client_secret: client_secret, authority: authority)
           @scope = scope || default_scope
@@ -165,30 +164,6 @@ module Aspera
           end
         end
 
-        def all
-          ids.map { |item| get(label: item[:label]) }
-        end
-
-        # @return [Hash, nil] `label`, and the fields of a value that is a JSON object, else `password`
-        def get(label:, exception: true)
-          check_name(label)
-          value = read(label)[:value]
-          {label: label}.merge(json_object(value)&.transform_keys(&:to_sym) || {password: value}) # HashiCorpIgnore
-        rescue NotFound
-          raise if exception
-          nil
-        end
-
-        def read_only? = true
-
-        def set(_options)
-          raise_read_only
-        end
-
-        def delete(label:)
-          raise_read_only
-        end
-
         def check_reference(ref)
           super
           check_name(ref.path)
@@ -197,42 +172,16 @@ module Aspera
           nil
         end
 
-        # Field of a value that is a JSON object (`password` by default), else the value
-        def read_reference(ref)
-          secret = read(ref.path, ref.options['version'])
-          fields = json_object(secret[:value])
-          return secret.merge(value: field_value(fields, ref, default: DEFAULT_FIELD)) unless fields.nil?
-          raise NotFound, "no field: #{ref.field}: the value is not a JSON object" unless ref.field.nil? || ref.field.eql?(DEFAULT_FIELD)
-          secret
-        end
-
-        # Fields of a value that is a JSON object, else `password`
-        def read_fields(ref)
-          secret = read(ref.path, ref.options['version'])
-          fields = json_object(secret[:value])
-          {fields: fields.nil? ? [DEFAULT_FIELD] : field_names(fields)}.merge(secret.except(:value))
-        end
-
-        # A listing has no option
-        def list_folder(path, options = {})
-          raise Error, "unsupported options: #{options.keys.join(', ')}" unless options.empty?
-          super
-        end
-
         # No secret in logs and errors
         def inspect = "#<#{self.class} #{@url} #{@auth}>"
 
         private
 
-        def raise_read_only
-          raise Error, 'type azure is read only: change secrets with the tools of Azure, e.g. az keyvault secret set'
-        end
-
         # @param params [Hash] Parameters that depend on `auth`, `nil` if not set
         def check_auth_parameters(params)
           Aspera.assert_values(@auth, AUTH_PARAMETERS.keys, type: ParameterError) { 'azure auth' }
           given = params.compact
-          given.each { |name, value| Aspera.assert(value.is_a?(String) && !value.empty?, type: ParameterError) { "azure #{name}: expecting a text" } }
+          given.each { |name, value| text_parameter("azure #{name}", value) }
           required, optional = AUTH_PARAMETERS[@auth].values_at(:required, :optional)
           missing = required - given.keys
           Aspera.assert(missing.empty?, type: ParameterError) { "azure auth #{@auth}: missing parameters: #{missing.join(', ')}" }
@@ -240,25 +189,11 @@ module Aspera
           Aspera.assert(unused.empty?, type: ParameterError) { "azure auth #{@auth}: unsupported parameters: #{unused.join(', ')}" }
         end
 
-        # @param name [String] Name of parameter
-        # @param url  [String] URL of a server that receives credentials
-        # @return [String] URL without final `/`
-        def server_url(name, url)
-          uri = URI.parse(url.to_s)
-          secure = uri.scheme.eql?('https') || (uri.scheme.eql?('http') && LOCAL_HOSTS.include?(uri.hostname))
-          Aspera.assert(secure && !uri.host.to_s.empty? && uri.userinfo.nil? && ['', '/'].include?(uri.path) && uri.query.nil? && uri.fragment.nil?, type: ParameterError) do
-            "azure #{name}: expecting https://<host>"
-          end
-          url.chomp('/')
-        rescue URI::InvalidURIError
-          raise ParameterError, "azure #{name}: expecting https://<host>"
-        end
-
         # @return [String] URL of login server
         def authority_url(authority)
           authority ||= self.class.default_authority(@url)
           Aspera.assert(!authority.nil?, type: ParameterError) { "azure authority: required, as url is not in a known Azure cloud (#{CLOUDS.keys.join(', ')})" }
-          server_url('authority', authority)
+          server_url('azure authority', authority, path: false)
         end
 
         # The token is only for the vaults of the cloud of `url`: no default for another domain, so that a token of Azure is not sent to an unknown server
@@ -273,12 +208,12 @@ module Aspera
           raise Error, "invalid name: #{name}: expecting letters, digits and -" unless NAME_FORMAT.match?(name)
         end
 
-        # @param name    [String]      Name of secret
-        # @param version [String, nil] Identifier of version, `nil` for current
-        # @return [Hash] `value`, `version` (`String`), `updated_time` (`Time`)
-        # @raise [NotFound] No such secret or version
-        def read(name, version = nil)
-          data = vault_get(['secrets', name, version].compact.join('/'), {'api-version' => API_VERSION})
+        # See `TextSecrets`
+        # @param name    [String]              Name of secret
+        # @param options [Hash<String,String>] `version`: identifier of version
+        def read_secret(name, options = {})
+          check_name(name)
+          data = vault_get(['secrets', name, options['version']].compact.join('/'), {'api-version' => API_VERSION})
           raise Error, 'Key Vault: unexpected response' unless data.is_a?(Hash) && data['value'].is_a?(String)
           attributes = data['attributes'] || {}
           warn_validity(name, attributes)
@@ -352,6 +287,7 @@ module Aspera
           klass =
             # The error is a text for a token refused by the login server or the metadata service (OAuth)
             if e.response.code.eql?(HTTP_UNAUTHORIZED) || (e.data.is_a?(Hash) && e.data['error'].is_a?(String)) then AuthenticationError
+            elsif e.response.code.eql?(HTTP_FORBIDDEN) then Unreadable
             elsif e.response.code.eql?(HTTP_NOT_FOUND) && !self.class.error_name(e.data).nil? then NotFound
             else Error
             end
@@ -425,7 +361,7 @@ module Aspera
         def cli_token
           command = [CLI_EXECUTABLE, 'account', 'get-access-token', '--scope', @scope, '--output', 'json']
           command.push('--tenant', @tenant_id) unless @tenant_id.nil?
-          stdout, stderr, status = Environment.secure_execute(*command, mode: :capture, exception: false)
+          stdout, stderr, status = Environment.secure_execute(*command, mode: :capture, exception: false, log_output: false)
           raise AuthenticationError, cli_reason(stderr) unless status.success?
           data = JSON.parse(stdout)
           # `expires_on`: POSIX time, not in versions before 2.54.0. `expiresOn`: local time
@@ -445,10 +381,6 @@ module Aspera
           reason = self.class.short_message(text[/^ERROR: (.*)/, 1] || text)
           reason = "#{reason} Sign in with az login." if text.include?('az login') && !reason.include?('az login')
           "command #{CLI_EXECUTABLE}: #{reason}"
-        end
-
-        def monotonic_time
-          ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
         end
       end
     end

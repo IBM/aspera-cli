@@ -19,8 +19,8 @@ module Aspera
         WEB_SERVICE = 'AIMWebService'
         # Field → property of account
         FIELDS = {'password' => 'Content', 'username' => 'UserName', 'url' => 'Address'}.freeze # HashiCorpIgnore
-        # Not accepted in values: `+`, `&`, `%` (not supported in the URL by CCP), `;` (separator of a query), `*` (pattern)
-        REGEX_REFUSED = /[+&%;*]/
+        # Not accepted in values: `+`, `&`, `%` (not supported in the URL by CCP), `;` (separator of a query), `*` (pattern), control characters
+        REGEX_REFUSED = /[+&%;*[:cntrl:]]/
         REGEX_ERROR_CODE = /\A[A-Z]{3,8}\d{2,5}[A-Z]\z/
         NOT_UNIQUE = 'several accounts match, or the name is ambiguous'
         # Codes of errors → class and reason
@@ -65,12 +65,12 @@ module Aspera
         # @param ca_file        [String, nil] File with the CA certificates of the server
         def initialize(url:, app_id:, safe: nil, folder: nil, web_service: WEB_SERVICE, cert: nil, key: nil, key_passphrase: nil, ca_file: nil)
           super(url: url, ca_file: ca_file)
-          @app_id = account_value('app_id', app_id)
-          @safe = account_value('safe', safe) unless safe.nil?
-          @folder = account_value('folder', folder) unless folder.nil?
-          raise Error, 'web_service: expecting a name (letters, digits, `_`, `.`, `-`)' unless web_service.is_a?(String) && web_service.match?(/\A\w[\w.-]*\z/)
+          @app_id = account_value('app_id', text_parameter('app_id', app_id))
+          @safe = account_value('safe', text_parameter('safe', safe)) unless safe.nil?
+          @folder = account_value('folder', text_parameter('folder', folder)) unless folder.nil?
+          raise ParameterError, 'web_service: expecting a name (letters, digits, `_`, `.`, `-`)' unless web_service.is_a?(String) && web_service.match?(/\A\w[\w.-]*\z/)
           @web_service = web_service
-          raise Error, 'key, key_passphrase: cert is required' if cert.nil? && !(key.nil? && key_passphrase.nil?)
+          raise ParameterError, 'key, key_passphrase: cert is required' if cert.nil? && !(key.nil? && key_passphrase.nil?)
           @cert = existing_file('cert', cert)
           @key = existing_file('key', key) || @cert
           @key_passphrase = Bootstrap.new('key_passphrase', key_passphrase) unless key_passphrase.nil?
@@ -132,11 +132,11 @@ module Aspera
         end
 
         # @param name  [String] Name of parameter, for errors
-        # @param value [String] Value sent to CCP
-        # @return [String] Value
-        # @raise [Error] Value that CCP does not support, or could read as something else than a name
+        # @param value [String] Text sent to CCP
+        # @return [String] The text
+        # @raise [Error] CCP does not support it, or could read it as something else than a name
         def account_value(name, value)
-          raise Error, "#{name}: characters + & % ; * are not supported" if text_parameter(name, value).match?(REGEX_REFUSED)
+          raise Error, "#{name}: characters + & % ; * and control characters are not supported" if value.match?(REGEX_REFUSED)
           value
         end
 

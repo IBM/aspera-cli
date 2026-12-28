@@ -141,6 +141,7 @@ Highlights:
   * A secret of a response received in several parts (`trace2`).
   * A token in a URL of a response (body or header `Location`), e.g. a signed download link.
   * An XML element whose name denotes a secret, e.g. the secret of the access key of the transfer service of a COS bucket (`cos node`).
+  * The details of an error displayed at the end of a command, and the output of the tools of vaults (e.g. `security`, `op`, `secret-tool`).
 * Transfers:
   * Several transfers in one command (e.g. `packages receive ALL`): the first transfer changed the value of option `ts` used by the next ones, e.g. a value to remove (`null`) or `tags`. Each transfer now uses the value given by the user.
   * The direction of a transfer is the one of the command, and the files sent are the ones of the user, at all security levels. With a transfer spec given by a server (`node upload` and `download`, `faspex5 packages send` and `receive`), a server could answer a download with direction `send` and local paths of its choice: the transfer agent sent these local files to the server. A different direction, from the server or option `ts`, is refused.
@@ -223,6 +224,20 @@ Highlights:
   * `preset get <NAME> <OPTION>.<KEY>` (e.g. `ui.command`): a key given with a dot path, which `preset set` stores in the value of the option, is found (it failed: `no such option`).
   * `vault` type `1password` with `source` `api`: the values of the secrets read were in logs at level `debug`. Change the secrets if such logs were shared.
   * `vault field <LABEL>` and `vault overview`, with a store of type `vault` (HashiCorp): failed with `path shall be <mount>/<path>`.
+  * `preset secure`: failed silently when no vault is configured, and did not tell which secrets stayed in clear in the preset (e.g. in an option of type `Hash`). It is now an error, and a warning gives their names.
+  * `preset set` and `preset ask`: when the secret could not be moved to the vault (e.g. wrong password), it stayed in clear in the preset. The preset is not modified.
+  * Option `vault`, deprecated form with one parameter at a time (e.g. `--vault.type=file --vault.file=<FILE>`): the secrets could go to another vault than the one given.
+  * `vault` type `system` (macOS): a secret with an empty text (e.g. `username`) was created in the default keychain with wrong attributes. An existing label is refused, also with another `username`, and `url`, which was lost, is refused.
+  * `vault` type `file`: changes by several threads, or a change of password during another change, could lose secrets. A vault file that is a symbolic link stays a link.
+  * `vault` type `secret_service`: a secret with several lines could be listed as another one.
+  * `vault` type `keeper`: a standard field that has a label is also found by its type (e.g. `password`).
+  * `vault delete`, with a store of type `1password`: a missing item is an error. With `source` `api`: the requests of several threads were mixed, and `token` accepts `@file:<PATH>`.
+  * `vault` type `vault` (HashiCorp):
+    * `allowed_prefixes` could be bypassed with a path that contains encoded characters.
+    * A redirect to another server is refused: the token was sent to it.
+    * The token of the user (`VAULT_TOKEN`, `~/.vault-token`) is no longer sent before the login with `approle`.
+    * Proxy and timeouts of option `http` are used.
+    * `vault list` and `vault overview`: a secret that the token cannot read is skipped, with a warning.
   * `sync translate`: the value of an integer option (e.g. `--pending-max=10000`) is an `Integer` in the result (it was a `String`, which `async` refuses), and a value that is not an integer is refused. `--support-resume` sets `resume.enabled` (resume was lost). `--support-resume`, `--local-move-cache-timeout` and `--remote-move-cache-timeout` take a value only with `=`, as `async` does: without it, the default of `async` is used (the next argument was taken as the value).
 * `sync`:
   * An error of `async` before the start of the session is displayed: it was hidden by an error of `ascli` (`NoMethodError`).

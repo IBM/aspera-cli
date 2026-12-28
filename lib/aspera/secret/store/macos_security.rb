@@ -69,11 +69,13 @@ module Aspera
                 Aspera.assert(supported.key?(k)) { "unknown option: #{k}" }
                 next if v.nil?
                 command_args.push("-#{supported[k]}")
-                # No shell is involved: value is passed as is
-                command_args.push(v.to_s) unless v.to_s.empty?
+                # No shell is involved: value is passed as is. Also when it is empty: else the next option would be taken as the value.
+                command_args.push(v.to_s) unless k.eql?(:getpass)
               end
               command_args.push(last_opt) unless last_opt.nil?
-              Environment.secure_execute(*command_args, mode: :capture, exception: exception)
+              # `security` reads a password only on its command line, or on the terminal: it is visible in the list of processes, but not in logs.
+              # The output may also have a password.
+              Environment.secure_execute(*command_args, mode: :capture, exception: exception, hide_args: [options&.dig(:password)], log_output: false)
             end
 
             # Parse output of list command into Keychain objects
@@ -158,25 +160,30 @@ module Aspera
               raise Error, stderr.strip.gsub(/^.*: /, '')
             end
             return unless operation.eql?(:find)
-            attributes = {}
             # Attributes are on stdout, password (option -g) is on stderr
-            "#{stdout}\n#{stderr}".split("\n").each do |line|
+            return parse_item("#{stdout}\n#{stderr}")
+          end
+
+          # Only the beginning of a line tells what it is: a value may contain the same text as another line, e.g. `"abcd"x="y`
+          # @param output [String] Description of an item by `security`, with its password
+          # @return [Hash] Name of attribute → value, `label`, `password`
+          def parse_item(output)
+            attributes = {}
+            output.split("\n").each do |line|
               case line
-              when /^keychain: "(.+)"/
-                # ignore
-              when /0x00000007 .+="(.+)"/
-                attributes['label'] = Regexp.last_match(1)
-              when /"(\w{4})".+="(.+)"/
-                attributes[Regexp.last_match(1)] = Regexp.last_match(2)
-              when /"(\w{4})"<blob>=0x([[:xdigit:]]+)/
-                attributes[Regexp.last_match(1)] = decode_hex_blob(Regexp.last_match(2))
               when /^password: "(.+)"/
                 attributes['password'] = Regexp.last_match(1)
               when /^password: 0x([[:xdigit:]]+)/
                 attributes['password'] = decode_hex_blob(Regexp.last_match(1))
+              when /^\s*0x00000007 <\w+>="(.+)"/
+                attributes['label'] = Regexp.last_match(1)
+              when /^\s*"(\w{4})"\s*<\w+>="(.+)"/
+                attributes[Regexp.last_match(1)] = Regexp.last_match(2)
+              when /^\s*"(\w{4})"\s*<blob>=0x([[:xdigit:]]+)/
+                attributes[Regexp.last_match(1)] = decode_hex_blob(Regexp.last_match(2))
               end
             end
-            return attributes
+            attributes
           end
 
           # Unlock this keychain with its password
@@ -247,6 +254,12 @@ module Aspera
         # @return [Hash, nil] Result
         def set(options)
           validate_set(options)
+          # An empty text is the same as no value, e.g. in a list of secrets of type `file`
+          options = options.reject { |_, value| value.empty? }
+          Aspera.assert(options.key?(:password), 'password is required', type: Error)
+          Aspera.assert(!options.key?(:url), 'url is not supported by the macOS keychain: remove it, or put it in description', type: Error)
+          # The keychain accepts several items with the same label, if their accounts are different
+          assert_new_label(options[:label])
           @keychain.password(
             :add, :generic, service: options[:label],
             account: options[:username] || NO_ACCOUNT, password: options[:password], comment: options[:description]

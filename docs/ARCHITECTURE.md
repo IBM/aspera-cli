@@ -886,7 +886,7 @@ presets:
 - **system**: `MacosSystem`, macOS Keychain
 - **secret_service**: `SecretService`, Linux Secret Service (GNOME Keyring, KWallet...), with `secret-tool`; the password is sent on stdin
 - **credential_manager**: `CredentialManager`, Windows Credential Manager: generic credentials `<name>:<label>`, password in UTF-16 (like `cmdkey`), `url` in an attribute; the Win32 functions of `advapi32.dll` are called by `CredentialApi`, with `fiddle` (default gem before Ruby 4.0, then bundled gem)
-- **vault**: `HashicorpVault`, authentication by `token` or `approle`, own `Vault::Client`; labels in mount `secret`, references in any KV v2 mount (version), limited by `allowed_prefixes`; `error_reason` gives the reason of errors of gem `vault`
+- **vault**: `HashicorpVault`, authentication by `token` or `approle`, own `Vault::Client`; labels in mount `secret`, references in any KV v2 mount (version), limited by `allowed_prefixes`; `error_reason` gives the reason of errors of gem `vault`; redirects are followed on the same server only, and the token of the user (`VAULT_TOKEN`, `~/.vault-token`) is never used
 - **1password**: `OnePasswordApi` or `OnePasswordCli`, selected by `source`
 - **keeper**: `Keeper`, Keeper Secrets Manager, with optional gem `keeper_secrets_manager`: `config` of the client device, `folder_uid` to create records
 - **aws**: `Aws`, AWS Secrets Manager, read only, with optional gem `aws-sdk-secretsmanager` and its credential chain; the path is the name or ARN, names with `/` are listed as folders
@@ -895,8 +895,13 @@ presets:
 - **keepass**: `Keepass`, KeePass database (`.kdbx`), read only, with `keepassxc-cli`: the whole database is read with command `export` (XML) when used, and again when a file is modified, so labels are never arguments of the tool; the password is sent on stdin; the output is not logged
 - **command**: `Command`, tool of another vault: `get` (program and arguments, `{path}`, `{field}`), `format` of its output, `timeout`; read only. Executed without shell, in its own process group; values that would be an option of the tool, control characters, and, for a batch file on Windows, characters interpreted by `cmd.exe` are refused. The security level is not checked by the library: an application that takes its configuration from others shall refuse this type
 - Stores that read secrets with `Rest::Client` use `QuietClient` (`1password`, `azure`): the bodies of responses are not in logs, as the value of a secret is in a key (`value`) that `Secret::Hider` does not know
-- Types that are read only: `read_only?` is `true`. `config preset set` then keeps a secret in the preset, with a warning
-- A value that is a JSON object has fields (`aws`, `azure`, `cyberark` `conjur`): `password` by default, as for the other types
+- Rules common to several types are written once, and `spec/secret/store/common_rules_spec.rb` checks them for each type concerned:
+  - `ReadOnly`: a type that cannot create nor delete secrets: `read_only?` is `true`, and constant `READ_ONLY` is the error. `config preset set` then keeps a secret in the preset, with a warning
+  - `TextSecrets`: a type where a secret is a text (`aws`, `azure`, `cyberark` `conjur`): a JSON object has fields, another text is the field `password`. The class only defines `read_secret`, which raises `Unreadable` when only this secret cannot be read (no permission, binary value): `all` then skips it with a warning
+  - `Base#server_url`: URL of a server: `https`, or `http` to this computer only
+  - `Base#check_path`: no segment that is empty, `.` or `..`, `Base#folder_entries` and `sort_entries`: listing of folders, `Base#readable_fields`: fields that a reference can read, as `String`
+- A type that sends requests without `Rest::Client` (`vault`, `aws`) calls `Rest::Parameters#egress_cb` itself: `spec/egress_exits_spec.rb` lists these exits
+- A type that executes a program uses `Environment.secure_execute` with `log_output: false`, and `hide_args` for a secret given as argument: neither is in logs
 - Types added by the application: `Factory.register_type` (a subclass of `Store::Base` with `PARAMETERS`)
 
 **Secret references** ([`secret/reference.rb`](../lib/aspera/secret/reference.rb), [`secret/resolver.rb`](../lib/aspera/secret/resolver.rb)): library for applications that store a reference instead of a secret (e.g. Orchestrator), and `@vault:` of `ascli`.

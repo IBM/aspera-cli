@@ -175,6 +175,8 @@ module Aspera
       # @option kwargs [Hash{String => String}] :env Environment variables to set for the process.
       # @option kwargs [Boolean] :exception (false) When `true` in `:capture` mode,
       #   raises an error if the command exits with a non-zero status.
+      # @option kwargs [Array<String, nil>] :hide_args ([]) Arguments that are secrets: replaced by a marker in the log, whatever their length.
+      # @option kwargs [Boolean] :log_output (true) When `false` in `:capture` mode, the output is not logged: for a program that gives secrets.
       # @option kwargs [Boolean] :close_others (true) When `true` in `:background` mode,
       #   closes all other file descriptors in the child process.
       #
@@ -189,10 +191,11 @@ module Aspera
         cmd = cmd.map(&:to_s)
         Aspera.assert(cmd.size.positive?, 'executable must be present', type: ArgumentError)
         Aspera.assert_values(mode, PROCESS_MODES, type: ArgumentError) { 'mode' }
+        hide_args = kwargs.delete(:hide_args) { [] }
         Log.log.debug do
           parts = [mode.to_s, 'command:']
           kwargs[:env]&.each { |k, v| parts << "#{k}=#{shell_escape_pretty(v.to_s)}" }
-          cmd.each { |a| parts << shell_escape_pretty(a) }
+          cmd.each { |a| parts << (hide_args.include?(a) ? Secret::Hider.instance.hidden_marker : shell_escape_pretty(a)) }
           parts.join(' ')
         end
         case mode
@@ -213,9 +216,12 @@ module Aspera
           # https://docs.ruby-lang.org/en/master/Process.html#module-Process-label-Execution+Options
           argv = [kwargs.delete(:env)].compact + cmd
           exception = kwargs.delete(:exception) { true }
+          log_output = kwargs.delete(:log_output) { true }
           result = Open3.capture3(*argv, **kwargs)
-          Log.dump(:stdout, result[0], level: :trace1)
-          Log.dump(:stderr, result[1], level: :trace1)
+          if log_output
+            Log.dump(:stdout, result[0], level: :trace1)
+            Log.dump(:stderr, result[1], level: :trace1)
+          end
           Log.dump(:status, result[2])
           raise "Process failed: #{result[2].exitstatus} (#{result[1]})" if exception && !result[2].success?
           result

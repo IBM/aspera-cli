@@ -93,10 +93,10 @@ module Aspera
       # -----------------------------------------------------------------------
       describe '#secure_preset_option (via action_preset_secure)' do
         context 'when vault is not configured' do
-          it 'leaves the preset value unchanged' do
-            config_presets['mypreset'] = {'password' => secret} # HashiCorpIgnore
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']['password']).to(eq(secret))
+          it 'tells it, and leaves the preset value unchanged' do
+            config_presets['my_preset'] = {'password' => secret} # HashiCorpIgnore
+            expect { host.action_preset_secure(config_name: 'my_preset') }.to(raise_error(BadArgument, /a default store is required/))
+            expect(config_presets['my_preset']['password']).to(eq(secret))
           end
         end
 
@@ -104,93 +104,116 @@ module Aspera
           before { host.vault_double_override = vault_double }
 
           it 'moves a clear-text password into the vault and replaces it with a @vault: reference' do
-            config_presets['mypreset'] = {'password' => secret} # HashiCorpIgnore
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']['password']).to(eq('@vault:mypreset.password'))
-            expect(vault_store['mypreset']).to(include(password: secret))
+            config_presets['my_preset'] = {'password' => secret} # HashiCorpIgnore
+            expect(Log.log).not_to(receive(:warn))
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(config_presets['my_preset']['password']).to(eq('@vault:my_preset.password'))
+            expect(vault_store['my_preset']).to(include(password: secret))
           end
 
           it 'moves a clear-text secret field into the vault' do
-            config_presets['mypreset'] = {'api_secret' => secret}
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']['api_secret']).to(eq('@vault:mypreset.password'))
+            config_presets['my_preset'] = {'api_secret' => secret}
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(config_presets['my_preset']['api_secret']).to(eq('@vault:my_preset.password'))
+          end
+
+          it 'tells which secrets are not moved: nested, or in the global preset' do
+            config_presets['my_preset'] = {'transfer' => {'password' => secret, 'token' => '@env:TOKEN'}, 'url' => 'https://a.example.com'} # HashiCorpIgnore
+            config_presets['GLOBAL'] = {'password' => secret} # HashiCorpIgnore
+            warnings = []
+            allow(Log.log).to(receive(:warn)) { |&block| warnings.push(block.call) }
+            expect(host.action_preset_secure.data).to(eq('No secret to move to the vault.'))
+            expect(warnings).to(eq(['my_preset: not moved to the vault, still in the preset: transfer.password', 'GLOBAL: not moved to the vault, still in the preset: password']))
+          end
+
+          it 'does not change the presets when the vault cannot be used' do
+            config_presets['my_preset'] = {'url' => 'https://a.example.com'}
+            allow(vault_double).to(receive(:set).and_raise(Secret::AuthenticationError, 'wrong password'))
+            [
+              {name: 'my_preset', param_name: 'password', param_value: secret},
+              {name: 'my_preset', param_name: {'password' => secret}},
+              {name: {'new' => {'password' => secret}, 'my_preset' => nil}}
+            ].each do |arguments|
+              expect { host.action_preset_set(**arguments) }.to(raise_error(Secret::AuthenticationError))
+              expect(config_presets).to(eq({'my_preset' => {'url' => 'https://a.example.com'}}))
+            end
           end
 
           it 'refuses a read only store, which is not read' do
             allow(vault_double).to(receive(:read_only?).and_return(true))
-            config_presets['mypreset'] = {'password' => secret} # HashiCorpIgnore
-            expect { host.action_preset_secure(config_name: 'mypreset') }.to(raise_error(BadArgument, /read only/))
+            config_presets['my_preset'] = {'password' => secret} # HashiCorpIgnore
+            expect { host.action_preset_secure(config_name: 'my_preset') }.to(raise_error(BadArgument, /read only/))
             # As done by `preset set`: kept with a warning
             expect(Log.log).to(receive(:warn))
-            host.send(:secure_preset_option, config_presets['mypreset'], 'mypreset', 'password')
-            expect(config_presets['mypreset']['password']).to(eq(secret))
+            host.send(:secure_preset_option, config_presets['my_preset'], 'my_preset', 'password')
+            expect(config_presets['my_preset']['password']).to(eq(secret))
             expect(vault_double).not_to(have_received(:get))
           end
 
           it 'moves each kind of secret into the vault' do
             %w[token api_key apikey private_key passphrase passcode client_secret].each do |name|
-              config_presets.replace('mypreset' => {name => secret})
+              config_presets.replace('my_preset' => {name => secret})
               vault_store.clear
-              host.action_preset_secure(config_name: 'mypreset')
-              expect(config_presets['mypreset'][name]).to(eq('@vault:mypreset.password'), name)
-              expect(vault_store['mypreset']).to(include(password: secret), name)
+              host.action_preset_secure(config_name: 'my_preset')
+              expect(config_presets['my_preset'][name]).to(eq('@vault:my_preset.password'), name)
+              expect(vault_store['my_preset']).to(include(password: secret), name)
             end
           end
 
           it 'does not touch options that are not a secret, though their name contains a secret keyword' do
             preset = {'access_key' => 'ak', 'ssh_public_key' => 'pk', 'ssh_keys' => '~/.ssh/id', 'token_type' => 'Bearer', 'cache_tokens' => 'yes', 'show_secrets' => 'no', 'secret' => true, 'token' => {'a' => 1}}
-            config_presets['mypreset'] = preset.dup
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']).to(eq(preset))
+            config_presets['my_preset'] = preset.dup
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(config_presets['my_preset']).to(eq(preset))
             expect(vault_store).to(be_empty)
           end
 
           it 'does not touch extended values: evaluated in the preset, not in the vault' do
             preset = %w[private_key password token].zip(%w[@file:~/key.pem @env:MY_VARIABLE @json:@file:data.json]).to_h
-            config_presets['mypreset'] = preset.dup
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']).to(eq(preset))
+            config_presets['my_preset'] = preset.dup
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(config_presets['my_preset']).to(eq(preset))
             expect(vault_store).to(be_empty)
           end
 
           it 'moves the value given with @val:, without it' do
-            config_presets['mypreset'] = {'password' => "@val:@#{secret}"}
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(vault_store['mypreset']).to(include(password: "@#{secret}"))
+            config_presets['my_preset'] = {'password' => "@val:@#{secret}"}
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(vault_store['my_preset']).to(include(password: "@#{secret}"))
           end
 
           it 'moves a secret that starts with @, but is not an extended value' do
-            config_presets['mypreset'] = {'password' => "@#{secret}:x"}
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(vault_store['mypreset']).to(include(password: "@#{secret}:x"))
+            config_presets['my_preset'] = {'password' => "@#{secret}:x"}
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(vault_store['my_preset']).to(include(password: "@#{secret}:x"))
           end
 
           it 'does not touch options whose name does not denote a secret' do
-            config_presets['mypreset'] = {'username' => 'alice'}
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']['username']).to(eq('alice'))
+            config_presets['my_preset'] = {'username' => 'alice'}
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(config_presets['my_preset']['username']).to(eq('alice'))
             expect(vault_store).to(be_empty)
           end
 
           it 'skips values that are already @vault: references' do
-            config_presets['mypreset'] = {'password' => '@vault:mypreset.password'}
-            host.action_preset_secure(config_name: 'mypreset')
+            config_presets['my_preset'] = {'password' => '@vault:my_preset.password'}
+            host.action_preset_secure(config_name: 'my_preset')
             # vault should not have been written
             expect(vault_store).to(be_empty)
           end
 
           it 'skips nil values' do
-            config_presets['mypreset'] = {'password' => nil}
-            host.action_preset_secure(config_name: 'mypreset')
+            config_presets['my_preset'] = {'password' => nil}
+            host.action_preset_secure(config_name: 'my_preset')
             expect(vault_store).to(be_empty)
           end
 
           it 'increments the vault label when the base label is already taken' do
-            vault_store['mypreset'] = {label: 'mypreset', password: other} # HashiCorpIgnore
-            config_presets['mypreset'] = {'password' => secret} # HashiCorpIgnore
-            host.action_preset_secure(config_name: 'mypreset')
-            expect(config_presets['mypreset']['password']).to(eq('@vault:mypreset0.password'))
-            expect(vault_store['mypreset0']).to(include(password: secret))
+            vault_store['my_preset'] = {label: 'my_preset', password: other} # HashiCorpIgnore
+            config_presets['my_preset'] = {'password' => secret} # HashiCorpIgnore
+            host.action_preset_secure(config_name: 'my_preset')
+            expect(config_presets['my_preset']['password']).to(eq('@vault:my_preset0.password'))
+            expect(vault_store['my_preset0']).to(include(password: secret))
           end
 
           it 'leaves secrets of the global preset in clear without opening the vault' do

@@ -6,11 +6,13 @@
 require_relative '../../environment'
 require_relative '../../log'
 require_relative '../../assert'
+require_relative '../../rest/parameters'
 require_relative '../hider'
 require_relative '../reference'
 require_relative 'base'
-require 'vault'
 require 'time'
+require 'uri'
+require 'vault'
 
 module Aspera
   module Secret
@@ -23,10 +25,10 @@ module Aspera
         # The AppRole token is renewed after this part of its lease
         RENEW_RATIO = 2.0 / 3
         HTTP_FORBIDDEN = 403
-        # Invalid segments of path of reference
-        INVALID_SEGMENTS = ['', '.', '..'].freeze
+        # In the error of a write with check-and-set, when the secret already exists
+        CHECK_AND_SET = 'check-and-set'
 
-        private_constant :STORE_PATH, :APPROLE_KEYS, :APPROLE_MOUNT, :RENEW_RATIO, :HTTP_FORBIDDEN, :INVALID_SEGMENTS
+        private_constant :CHECK_AND_SET, :STORE_PATH, :APPROLE_KEYS, :APPROLE_MOUNT, :RENEW_RATIO, :HTTP_FORBIDDEN
 
         # Reference: `secret://<store>/<mount>/<path>#<field>` in a KV v2 secrets engine, options: `version=<n>`, `mount=<mount>` (when the mount contains `/`).
         # Authentication by `token` or `approle`: secrets are the value, or `@file:<path>` (`Bootstrap`).
@@ -49,7 +51,53 @@ module Aspera
         # refused by gem `json` 3 (`ArgumentError`), with option `create_additions` (removed, `false` by default in gem `json` 2):
         # responses are parsed here with keyword arguments.
         class Client < ::Vault::Client
+          # The gem has its own connections: this gives them the settings of those of the library (proxy, certificates, timeouts)
+          module SessionSettings
+            # @param http [Net::HTTP] Connection, not started
+            def start(http)
+              verify_mode = http.verify_mode
+              cert_store = http.cert_store
+              # No proxy in the settings of the gem (`VAULT_PROXY_ADDRESS`): the one of `http_proxy`, as other connections
+              http.proxy_from_env = true if http.proxy_address.nil?
+              Rest::Parameters.instance.session_cb&.call(http)
+              # The certificate of a server that gives secrets is always validated, with `ca_file` of the store if there is one
+              http.verify_mode = verify_mode
+              http.cert_store = cert_store unless http.ca_file.nil?
+              # The debug output has the token and the secrets
+              http.set_debug_output(nil)
+              super
+            end
+          end
+          private_constant :SessionSettings
+
           PARSE_OPTIONS = {max_nesting: false, symbolize_names: true}.freeze
+          # E.g. the server redirects a path that is not in its normal form
+          MAX_REDIRECTS = 3
+
+          # Same as `Vault::Client#request`, but a redirect is followed only on the same server, and a few times:
+          # the gem sends the token and the body to any server, without limit.
+          # @param verb    [Symbol]              HTTP method
+          # @param path    [String]              Path on the server, encoded
+          # @param data    [Hash, String]        Query (`GET`, `DELETE`), or body in JSON
+          # @param headers [Hash<String,String>] Additional headers
+          # @return [Hash, String, nil] Body of response, parsed if it is JSON
+          def request(verb, path, data = {}, headers = {})
+            headers = DEFAULT_HEADERS.merge({TOKEN_HEADER => token, NAMESPACE_HEADER => namespace}.compact, headers)
+            # As for any request of the library: the application checks where secrets go
+            Rest::Parameters.instance.egress_cb&.call(url: address, path: path, headers: headers, body: data)
+            uri = build_uri(verb, path, data)
+            (MAX_REDIRECTS + 1).times do
+              response = pool.request(uri, http_request(verb, uri, data, headers))
+              case response
+              when Net::HTTPRedirection then uri = redirect_uri(uri, response[LOCATION_HEADER])
+              when Net::HTTPSuccess then return success(response)
+              else error(response)
+              end
+            end
+            raise Secret::Error, "Vault: too many redirects by #{address}"
+          rescue *RESCUED_EXCEPTIONS => e
+            raise ::Vault::HTTPConnectionError.new(address, e)
+          end
 
           def success(response)
             return super unless json?(response)
@@ -74,6 +122,32 @@ module Aspera
           end
 
           private
+
+          # @return [Net::HTTP::Persistent] Connections
+          def pool = super.extend(SessionSettings)
+
+          # @return [Net::HTTPRequest]
+          def http_request(verb, uri, data, headers)
+            request = class_for_request(verb).new(uri.request_uri, headers)
+            request.basic_auth(uri.user, uri.password) unless uri.userinfo.nil?
+            request.body = data if data.is_a?(String)
+            request
+          end
+
+          # @param uri      [URI::HTTP]   URL of the request
+          # @param location [String, nil] Header `Location` of the response
+          # @return [URI::HTTP] URL of the next request
+          # @raise [Secret::Error] On another server: it would receive the token
+          def redirect_uri(uri, location)
+            target = URI.join(uri, location.to_s)
+            return target if server(target).eql?(server(uri))
+            raise Secret::Error, "Vault: redirected to another server: set url to #{server(target)}"
+          rescue URI::Error
+            raise Secret::Error, "Vault: invalid redirect by #{address}"
+          end
+
+          # @return [String] Scheme, host and port
+          def server(uri) = "#{uri.scheme}://#{uri.host}:#{uri.port}"
 
           def json?(response)
             !response.body.nil? && (response.content_type || '').include?('json')
@@ -101,7 +175,8 @@ module Aspera
           # Monotonic time of renewal of the AppRole token, `nil` before login
           @renew_at = nil
           @auth_lock = Mutex.new
-          options = {address: url}
+          # Without `token`, the gem uses the one of the user: `VAULT_TOKEN` or `~/.vault-token`, maybe of another server
+          options = {address: url, token: nil}
           options[:token] = @token.value unless @token.nil? || @token.file?
           options[:namespace] = namespace unless namespace.nil?
           options[:ssl_ca_cert] = ca_file unless ca_file.nil?
@@ -116,12 +191,18 @@ module Aspera
           }.compact
         end
 
+        # Secrets that the token can read
         def all
           metadata_path = STORE_PATH.sub('/data/', '/metadata/')
           labels = call { |client| client.logical.list(metadata_path) }
           return labels.filter_map do |label|
             # KV v2: deleted secrets are still listed in metadata
-            get(label: label, exception: false)&.merge(label: label)
+            # Refused after a successful listing: it is for this secret only, new credentials would not help
+            read_label(label, renew_refused: false)&.merge(label: label)
+          rescue ::Vault::HTTPClientError => e
+            raise unless e.code.eql?(HTTP_FORBIDDEN)
+            Log.log.warn { "#{label}: #{self.class.error_reason(e)}" }
+            nil
           end
         end
 
@@ -141,8 +222,7 @@ module Aspera
         end
 
         def get(label:, exception: true)
-          # KV v2: a deleted secret may have metadata but no data
-          data = call { |client| client.logical.read(path(label)) }&.data&.[](:data)
+          data = read_label(label)
           if data.nil?
             raise NotFound, "Secret '#{label}' not found" if exception
             return
@@ -166,7 +246,7 @@ module Aspera
         # @param version [Integer, nil] Version of secret, `nil` for current
         # @return [Hash, nil] `data` (fields with Symbol keys), `version`, `created_time` (`Time`), or `nil` if not found (or deleted)
         def read(path:, mount: 'secret', version: nil)
-          secret = call { |client| client.kv(mount).read(path, version) }
+          secret = call { |client| key_value(client, mount).read(path, version) }
           return if secret.nil? || secret.data.nil?
           metadata = secret.metadata || {}
           return {
@@ -180,7 +260,7 @@ module Aspera
           super
           mount, path = mount_and_path(ref)
           full_path = "#{mount}/#{path}"
-          raise Error, "invalid path: #{full_path}" if full_path.split('/', -1).any? { |s| INVALID_SEGMENTS.include?(s) }
+          check_server_path(full_path)
           raise Error, "path not allowed: #{full_path}" unless allowed?(full_path)
           reference_version(ref)
           nil
@@ -201,22 +281,21 @@ module Aspera
         # @return [Array<Hash>] `name`, `folder` (`true` for a folder), by name
         # @raise [Error] Invalid folder, not allowed, or Vault error
         def list_folder(path, options = {})
-          unsupported = options.keys - LIST_OPTIONS
-          raise Error, "unsupported options: #{unsupported.join(', ')}" unless unsupported.empty?
+          check_options(options, LIST_OPTIONS)
           folder = path.delete_suffix('/')
           raise Error, 'path shall be <mount>[/<path>]' if folder.empty?
-          raise Error, "invalid path: #{path}" if folder.split('/', -1).any? { |s| INVALID_SEGMENTS.include?(s) }
+          check_server_path(folder)
           mount = options['mount'] || folder.split('/').first
           raise Error, "path shall start with mount #{mount}/" unless folder.eql?(mount) || folder.start_with?("#{mount}/")
           raise Error, "path not allowed: #{folder}/" unless reachable?("#{folder}/")
           sub = folder.delete_prefix(mount).delete_prefix('/')
-          keys = call { |client| client.kv(mount).list(sub.empty? ? '' : "#{sub}/") }
+          keys = call { |client| key_value(client, mount).list(sub.empty? ? '' : "#{sub}/") }
           entries = keys.filter_map do |key|
             full = "#{folder}/#{key}"
             is_folder = key.end_with?('/')
             {name: key.delete_suffix('/'), folder: is_folder} if is_folder ? reachable?(full) : allowed?(full)
           end
-          entries.sort_by { |entry| [entry[:name], entry[:folder] ? 0 : 1] }
+          sort_entries(entries)
         end
 
         # Field names of a secret, version and time of creation: the secret is read, its values are not returned
@@ -242,12 +321,14 @@ module Aspera
               data:    symbol_fields
             )
           end
+          # An engine of version 1 has no version to return
+          raise Error, "#{mount} is not the mount of a KV v2 secrets engine" unless response.is_a?(::Vault::Secret)
           metadata = response.data[:metadata] || response.data
           version = metadata[:version]
           created_time = metadata[:created_time]
           {version: version, updated_time: created_time.nil? ? nil : Time.iso8601(created_time)}
         rescue ::Vault::HTTPClientError => e
-          raise Error, "secret exists: #{mount}/#{path}" if e.code == 400
+          raise Error, "secret exists: #{mount}/#{path}" if e.errors.any? { |text| text.to_s.include?(CHECK_AND_SET) }
           raise
         end
 
@@ -255,6 +336,26 @@ module Aspera
 
         def path(label)
           "#{STORE_PATH}#{label}"
+        end
+
+        # @param label   [String] Label of secret
+        # @param options [Hash]   Options of `call`
+        # @return [Hash, nil] Fields, `nil` if not found. KV v2: a deleted secret may have metadata but no data
+        def read_label(label, **options)
+          call(**options) { |client| client.logical.read(path(label)) }&.data&.[](:data)
+        end
+
+        # @return [Vault::KV] Secrets engine: the gem encodes the path of a secret, not the mount
+        def key_value(client, mount)
+          client.kv(::Vault::EncodePath.encode_path(mount))
+        end
+
+        # Same as `check_path`, also when decoded: `%2e%2e` is `..` for a server, or a proxy in front of it, that decodes the path once more
+        # @param path [String] `<mount>/<path>`
+        # @raise [Error] It could be read as another path, e.g. out of `allowed_prefixes`
+        def check_server_path(path)
+          check_path(path)
+          check_path(path.b.gsub(/%(\h\h)/) { Regexp.last_match(1).hex.chr }.force_encoding(Encoding::UTF_8).scrub)
         end
 
         # @return [Array<String>] Mount and path in mount of reference
@@ -312,17 +413,22 @@ module Aspera
 
         # Call the API with an authenticated client.
         # On `403`, the call is done again once if credentials could change: new token in file, new AppRole login.
+        # @param renew_refused [Boolean] `false`: not done again
         # @yieldparam client [Vault::Client]
         # @return [Object] Value of block
-        def call
-          retried = false
+        def call(renew_refused: true)
+          retried = !renew_refused
+          token = nil
           begin
-            @auth_lock.synchronize { authenticate }
+            token = @auth_lock.synchronize do
+              authenticate
+              @client.token
+            end
             yield(@client)
           rescue ::Vault::HTTPClientError => e
             raise if retried || !e.code.eql?(HTTP_FORBIDDEN)
             retried = true
-            raise unless @auth_lock.synchronize { reauthenticate }
+            raise unless @auth_lock.synchronize { reauthenticate(token) }
             Log.log.debug { "vault: #{e.code}, call again with new credentials (#{auth_method})" }
             retry
           end
@@ -345,13 +451,15 @@ module Aspera
         end
 
         # After a `403`
+        # @param refused [String, nil] Token of the refused call
         # @return [Boolean] `true` if credentials changed
-        def reauthenticate
+        def reauthenticate(refused)
+          # Already done by another thread
+          return true unless @client.token.eql?(refused)
           if @token&.file?
-            previous = @client.token
             @token_mtime = nil
             authenticate
-            return !@client.token.eql?(previous)
+            return !@client.token.eql?(refused)
           elsif !@approle.nil?
             login
             return true
@@ -384,10 +492,6 @@ module Aspera
           # A lease duration of 0 never expires
           lease = auth.lease_duration.to_i
           @renew_at = lease.positive? ? monotonic_time + (lease * RENEW_RATIO) : Float::INFINITY
-        end
-
-        def monotonic_time
-          ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
         end
       end
     end

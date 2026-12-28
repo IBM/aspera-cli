@@ -322,6 +322,25 @@ RSpec.describe(Aspera::Environment) do
       expect(messages).to(include("execute command: V='a b' true 'x y'"))
     end
 
+    it 'does not log the output of a program that gives secrets, when asked' do
+      dumped = []
+      allow(Aspera::Log).to(receive(:dump)) { |name, *_args, **_options| dumped.push(name) }
+      command = [RbConfig.ruby, '-e', 'print(1)']
+      expect(described_class.secure_execute(*command, mode: :capture, log_output: false).first).to(eq('1'))
+      expect(dumped).to(eq([:status]))
+      described_class.secure_execute(*command, mode: :capture)
+      expect(dumped).to(include(:stdout, :stderr))
+    end
+
+    it 'hides the arguments that are secrets in the log, whatever their length' do
+      logged = []
+      allow(Aspera::Log.log).to(receive(:debug)) { |text = nil, &block| logged.push(text || block.call) }
+      command = [RbConfig.ruby, '-e', 'print(ARGV.join(","))', 'a b', 'shown']
+      expect(described_class.secure_execute(*command, mode: :capture, hide_args: ['a b', nil]).first).to(eq('a b,shown'))
+      expect(logged.join("\n")).to(include("#{Aspera::Secret::Hider.instance.hidden_marker} shown"))
+      expect(logged.join("\n")).not_to(include('a b'))
+    end
+
     it 'restricts nothing on a path that does not exist, and warns on an error' do
       expect(described_class.restrict_file_access(File.join(Dir.tmpdir, SecureRandom.uuid))).to(be_nil)
       allow(Aspera::Log.log).to(receive(:warn))

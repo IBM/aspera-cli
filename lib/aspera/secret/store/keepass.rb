@@ -9,6 +9,7 @@ require_relative '../../log'
 require_relative '../hider'
 require_relative '../reference'
 require_relative 'base'
+require_relative 'read_only'
 require 'open3'
 require 'rexml/parseexception'
 require 'rexml/parsers/streamparser'
@@ -31,6 +32,8 @@ module Aspera
       # Reference: `secret://<store>/<group>/<entry>[#<field>]`, field `password` by default.
       # Fields: `username`, `password`, `url`, `notes` (or `description`), and custom attributes by name.
       class Keepass < Base
+        include ReadOnly
+
         TOOL = 'keepassxc-cli'
         # Folder of the tool, when it is not in `PATH`
         MACOS_FOLDER = '/Applications/KeePassXC.app/Contents/MacOS'
@@ -59,7 +62,7 @@ module Aspera
         TIME_ORIGIN = Time.utc(1, 1, 1).to_i
         READ_ONLY = 'type keepass is read only: change the database with KeePassXC or KeePass'
         private_constant :TOOL, :MACOS_FOLDER, :WINDOWS_VARIABLES, :WINDOWS_FOLDER, :TIMEOUT, :TOOL_CONFIG, :STANDARD_FIELDS, :TITLE,
-          :FIELD_REFERENCE, :REFERENCE_FIELDS, :MAX_REFERENCES, :NULL_ID, :TIME_ORIGIN, :READ_ONLY
+          :FIELD_REFERENCE, :REFERENCE_FIELDS, :MAX_REFERENCES, :NULL_ID, :TIME_ORIGIN
 
         PARAMETERS = %i[file password key_file].freeze
 
@@ -202,28 +205,17 @@ module Aspera
           {label: entry.label, id: entry.id}.merge(values.transform_keys(&:to_sym).except(:label, :id))
         end
 
-        def read_only? = true
-
-        def set(_options)
-          raise Error, READ_ONLY
-        end
-
-        def delete(label:, id: nil)
-          raise Error, READ_ONLY
-        end
-
         def read_reference(ref)
           entry = find(ref.path)
-          {value: resolve(field_value(fields(entry), ref, default: DEFAULT_FIELD)), version: nil, updated_time: entry.updated_time}
+          value = resolve(field_value(fields(entry), ref, default: DEFAULT_FIELD))
+          # The field of the other entry may be empty
+          raise NotFound, "field #{ref.field || DEFAULT_FIELD} is empty" if value.empty?
+          {value: value, version: nil, updated_time: entry.updated_time}
         end
 
         def read_fields(ref)
           entry = find(ref.path)
           {fields: field_names(fields(entry)), version: nil, updated_time: entry.updated_time}
-        end
-
-        def write_reference(_ref, _fields)
-          raise Error, READ_ONLY
         end
 
         # Entries and groups of a group
@@ -232,15 +224,15 @@ module Aspera
         # @return [Array<Hash>] `name`, `folder` (`true` for a group), by name
         # @raise [NotFound] No such group
         def list_folder(path, options = {})
-          check_list_options(options)
+          check_options(options, LIST_OPTIONS)
           check_name(path)
           folder = path.delete_suffix('/')
           groups = database[:groups]
           raise NotFound, "no group: #{path}" unless folder.empty? || groups.key?(folder)
-          prefix = folder.empty? ? '' : "#{folder}/"
+          prefix = folder_prefix(folder)
           items = groups.filter_map { |group, parent| {name: group.delete_prefix(prefix), folder: true} if parent.eql?(folder) }
           items.concat(entries.filter_map { |entry| {name: entry.label.delete_prefix(prefix), folder: false} if entry.folder.eql?(folder) })
-          items.sort_by { |item| [item[:name], item[:folder] ? 0 : 1] }
+          sort_entries(items)
         end
 
         private
@@ -283,9 +275,9 @@ module Aspera
         end
 
         # @param entry [Entry]
-        # @return [Hash<String,String>] Fields, with references to other entries replaced
+        # @return [Hash<String,String>] Fields, with references to other entries replaced, only if not empty
         def resolved_fields(entry)
-          fields(entry).transform_values { |value| resolve(value) }
+          fields(entry).transform_values { |value| resolve(value) }.reject { |_, value| value.empty? }
         end
 
         # Replace the references to fields of other entries, e.g. an entry that uses the password of another one.

@@ -599,6 +599,20 @@ module Aspera
             allow(Log.log).to(receive_messages(error: nil, debug?: true))
             expect { expect { runner.run }.to(raise_error(SystemExit)) }.to(output(/failure/).to_stderr)
           end
+
+          it 'hides the secrets of the full exception, also of its cause' do
+            secret = SecureRandom.alphanumeric(16)
+            Secret::Hider.instance.add_secret_values(secret)
+            runner = Runner.new(%w[config echo hello])
+            runner.context.formatter = instance_double(Formatter, display_message: nil, format_type: :table)
+            allow(runner).to(receive(:run_with_result)) do
+              raise "cause #{secret}"
+            rescue RuntimeError
+              raise Cli::Error, "failure #{secret}"
+            end
+            allow(Log.log).to(receive_messages(error: nil, debug?: true))
+            expect { expect { runner.run }.to(raise_error(SystemExit)) }.to(output(satisfy { |text| text.include?('failure') && text.include?('cause') && !text.include?(secret) }).to_stderr)
+          end
         end
       end
 

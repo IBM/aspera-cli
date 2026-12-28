@@ -299,17 +299,21 @@ module Aspera
         end
 
         # Set one key in a copy of the current value.
+        # Keys given one by one (e.g. `--opt.a=1 --opt.b=2`) are converted together: the conversion starts again from the value before the previous one.
         # @param given   [Given]  Value given by a source, with a path
         # @param current [Object] Value given by the sources with a lower priority
         # @return [Object] Complete value (e.g. `--opt.0=a --opt.1=b`)
         def apply_path(given, current)
+          current = @before_convert if !@before_convert.nil? && current.equal?(@after_convert)
           # Keys of `Hash` only: also replaces a value of the path that is not a container
           by_keys = current.is_a?(Hash) && !given.leaf.is_a?(Hash) && given.path.none? { |key| Integer(key, exception: false) }
           result = coerce(by_keys ? current.deep_merge(given.value) : DotContainer.dotted_to_container(given.path, given.leaf, copy_containers(current)))
           declare_secrets(result)
           Log.log.trace1 { "#{given.source}: #{@option} <- (#{result.class})#{Secret::Hider.instance.hidden_copy(result)}" }
           Aspera.assert_type(result, *@types, type: BadArgument) { "Option #{@option}" } if @types
-          @convert && result.is_a?(Hash) ? @convert.call(result) : result
+          return result unless @convert && result.is_a?(Hash)
+          @before_convert = result
+          @after_convert = @convert.call(result)
         end
 
         # Copy nested `Hash` and `Array` containers, keep other values as-is (e.g. a `Proc` cannot be marshalled)

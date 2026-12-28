@@ -94,7 +94,7 @@ RSpec.describe(Aspera::Secret::Store::Command) do
         expect { value(store, 'p', text) }.to(raise_error(Aspera::Secret::Error, 'field: control characters are refused'))
         expect { store.check_reference(ref(text)) }.to(raise_error(Aspera::Secret::Error, 'path: control characters are refused'))
       end
-      expect { store.read_reference(Aspera::Secret.parse_reference('secret://s/%ff')) }.to(raise_error(Aspera::Secret::Error, 'path: not valid UTF-8'))
+      expect { store.read_reference(Aspera::Secret.parse_reference('secret://s/%ff')) }.to(raise_error(Aspera::Secret::Error, /invalid percent-encoding/))
       expect { store.get(label: '') }.to(raise_error(Aspera::Secret::Error, 'path: empty'))
     end
 
@@ -211,14 +211,10 @@ RSpec.describe(Aspera::Secret::Store::Command) do
     end
   end
 
-  describe 'read only' do
-    it 'refuses other operations' do
-      store = create(['pass', '{path}'])
-      expect(store.read_only?).to(be(true))
-      [-> { store.all }, -> { store.ids }, -> { store.list_folder('') }, -> { store.set({label: 'p'}) }, -> { store.delete(label: 'p') }].each do |operation|
-        expect(&operation).to(raise_error(Aspera::Secret::Error, /\Atype command: read only, /))
-      end
-      expect { store.write_reference(ref('p'), {}) }.to(raise_error(Aspera::Secret::Error, /writing not supported/))
+  it 'has no list' do
+    store = create(['pass', '{path}'])
+    [-> { store.all }, -> { store.ids }, -> { store.list_folder('') }].each do |list|
+      expect(&list).to(raise_error(Aspera::Secret::Error, /\Atype command: secrets cannot be listed/))
     end
   end
 
@@ -227,7 +223,7 @@ RSpec.describe(Aspera::Secret::Store::Command) do
     expect(resolver.resolve('secret://s/a/b#password')).to(eq(secret))
     expect(resolver.metadata('secret://s/a/b')).to(eq({store: 's', version: nil, updated_time: nil}))
     expect { resolver.resolve('secret://s/-a') }.to(raise_error(Aspera::Secret::Error, %r{\Asecret reference secret://s/-a: the argument would be an option}))
-    expect { resolver.list('s') }.to(raise_error(Aspera::Secret::Error, /\Asecret store s: type command: read only/))
+    expect { resolver.list('s') }.to(raise_error(Aspera::Secret::Error, /\Asecret store s: type command: secrets cannot be listed/))
   end
 
   # The program is found in `PATH`, and its extension tells if `cmd.exe` interprets the arguments: checked on all systems

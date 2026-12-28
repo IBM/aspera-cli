@@ -85,7 +85,7 @@ RSpec.describe(Aspera::Secret::Store::CyberarkConjur) do
       expect(value(store, 'ops/json', 'password')).to(eq(password))
       expect(value(store, 'ops/json', 'port')).to(eq('5432'))
       expect(store.read_fields(ref('ops/json'))[:fields]).to(eq(%w[username password port]))
-      expect(store.get(label: 'ops/json')).to(eq({label: 'ops/json', username: 'my_user', password: password, port: 5432}))
+      expect(store.get(label: 'ops/json')).to(eq({label: 'ops/json', username: 'my_user', password: password, port: '5432'}))
     end
   end
 
@@ -99,6 +99,17 @@ RSpec.describe(Aspera::Secret::Store::CyberarkConjur) do
       expect { store.list_folder('..') }.to(raise_error(Aspera::Secret::Error, 'invalid path: ..'))
       allow(Aspera::Log.log).to(receive(:warn))
       expect(store.all.map { |s| s[:label] }).to(contain_exactly('ops/db/password', 'ops/json', special, 'top'))
+      expect(Aspera::Log.log).to(have_received(:warn).once)
+    end
+  end
+
+  it 'refuses a binary value, and skips it in the list of all secrets' do
+    variables.replace('bin' => "\xFF\x00".b, 'top' => password)
+    with_store do |store, _|
+      expect { value(store, 'bin') }.to(raise_error(Aspera::Secret::Error, 'the secret has a binary value: not supported'))
+      expect(store.read_fields(ref('bin'))[:fields]).to(eq([]))
+      allow(Aspera::Log.log).to(receive(:warn)) { |&block| expect(block.call).to(start_with('bin: ')) }
+      expect(store.all).to(eq([{label: 'top', password: password}]))
       expect(Aspera::Log.log).to(have_received(:warn).once)
     end
   end
@@ -170,9 +181,8 @@ RSpec.describe(Aspera::Secret::Store::CyberarkConjur) do
     end
   end
 
-  it 'is read only, and checks its parameters' do
-    expect { create.set({label: 'a'}) }.to(raise_error(Aspera::Secret::Error, /read only store/))
-    expect { create(url: 'http://conjur.example.com') }.to(raise_error(Aspera::Secret::Error, /https is required/))
+  it 'checks its parameters' do
+    expect { create(url: 'http://conjur.example.com') }.to(raise_error(Aspera::ParameterError, /\Aurl: expecting/))
     expect { create(api_key: '') }.to(raise_error(Aspera::Secret::Error, /\Aapi_key: expecting/))
     expect { Aspera::Secret::Store::Factory.create({type: 'cyberark', source: 'conjur', url: 'https://a'}) }.to(raise_error(Aspera::Secret::Error, 'missing keys: account, login, api_key'))
   end

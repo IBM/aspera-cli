@@ -55,6 +55,7 @@ RSpec.describe(Aspera::Secret::Store::Aws) do
     client.stub_responses(:get_secret_value, lambda do |context|
       name = context.params[:secret_id].sub(/\A.*:secret:/, '')
       next 'ResourceNotFoundException' unless secrets.key?(name)
+      next secrets[name] if secrets[name].is_a?(String)
       secrets[name].merge(name: name, arn: arn(name), version_id: version_id, created_date: created)
     end)
     # Two pages
@@ -72,7 +73,7 @@ RSpec.describe(Aspera::Secret::Store::Aws) do
   it 'is created by the factory, with checked parameters' do
     expect(store).to(be_a(described_class))
     expect { Aspera::Secret::Store::Factory.create({type: 'aws', token: 'x'}) }.to(raise_error(Aspera::Secret::Error, 'unsupported keys: token'))
-    expect { Aspera::Secret::Store::Factory.create({type: 'aws', region: 1}) }.to(raise_error(/aws region: expecting a String/))
+    expect { Aspera::Secret::Store::Factory.create({type: 'aws', region: 1}) }.to(raise_error(/aws region: expecting a text/))
     expect { Aspera::Secret::Store::Factory.create({type: 'aws', profile: 'none'}) }.to(raise_error(/AWS: .*none.*not found/))
     expect(Aspera::Secret::Store::Factory.create({type: 'aws', profile: 'my_profile'}).info).to(include(profile: 'my_profile'))
   end
@@ -108,9 +109,39 @@ RSpec.describe(Aspera::Secret::Store::Aws) do
     expect(store.ids.map { |item| item[:label] }).to(eq(%w[prod/db prod/api bin]))
     expect(store.get(label: 'prod/db')).to(eq({username: 'my_user', password: password, port: '5432', label: 'prod/db', id: arn('prod/db')}))
     expect(store.get(label: 'prod/api')[:password]).to(eq(password))
-    expect(store.all.last).to(eq({label: 'bin', id: arn('bin')}))
     expect(store.get(label: 'none', exception: false)).to(be_nil)
-    expect { store.get(label: 'none') }.to(raise_error(Aspera::Secret::NotFound, /not found/))
+    expect { store.get(label: 'none') }.to(raise_error(Aspera::Secret::NotFound, 'no secret: none'))
+  end
+
+  it 'lists all secrets, with a warning for those that cannot be read' do
+    secrets['denied'] = 'AccessDeniedException'
+    warnings = []
+    allow(Aspera::Log.log).to(receive(:warn)) { |&block| warnings.push(block.call) }
+    expect(store.all.map { |entry| entry[:label] }).to(eq(%w[prod/db prod/api]))
+    expect(warnings).to(eq(['bin: the secret has a binary value: not supported', 'denied: AWS: access denied']))
+    client.stub_responses(:get_secret_value, 'ExpiredTokenException')
+    expect { store.all }.to(raise_error(Aws::SecretsManager::Errors::ExpiredTokenException))
+  end
+
+  it 'reads the field id of the value, not the ARN' do
+    secrets['prod/db'] = {secret_string: JSON.generate(id: 'my_id')}
+    expect(store.get_field(label: 'prod/db', field: 'id')).to(eq('my_id'))
+    expect(store.get_field(label: 'prod/api', field: 'id')).to(be_nil)
+  end
+
+  it 'gives the requests to the check of the application, before they are sent' do
+    checked = []
+    allow(Aspera::Rest::Parameters.instance).to(receive(:egress_cb).and_return(lambda do |**request|
+      checked.push(request)
+      raise 'refused'
+    end))
+    expect { store.get(label: 'prod/db') }.to(raise_error('refused'))
+    expect { store.ids }.to(raise_error('refused'))
+    expect(checked).to(eq([
+      {url: client.config.endpoint.to_s, body: {secret_id: 'prod/db'}},
+      {url: client.config.endpoint.to_s, body: {max_results: 100}}
+    ]))
+    expect(client.api_requests).to(be_empty)
   end
 
   it 'lists names with / as folders' do
@@ -118,12 +149,6 @@ RSpec.describe(Aspera::Secret::Store::Aws) do
     expect(store.list_folder('prod/')).to(eq([{name: 'api', folder: false}, {name: 'db', folder: false}]))
     expect(client.api_requests.last[:params]).to(include(filters: [{key: 'name', values: ['prod/']}]))
     expect { store.list_folder('', {'version_id' => 'x'}) }.to(raise_error(Aspera::Secret::Error, 'unsupported options: version_id'))
-  end
-
-  it 'is read only' do
-    expect { store.set({label: 'a'}) }.to(raise_error(Aspera::Secret::Error, 'type aws is read only'))
-    expect { store.delete(label: 'a') }.to(raise_error(Aspera::Secret::Error, 'type aws is read only'))
-    expect { store.write_reference(ref('a'), {}) }.to(raise_error(Aspera::Secret::Error, 'type aws is read only'))
   end
 
   it 'gives short reasons for errors of the SDK' do

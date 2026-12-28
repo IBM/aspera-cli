@@ -865,7 +865,7 @@ components:
           description: ID of the 1Password vault to use (required when `source` is `api`).
         token:
           type: string
-          description: Bearer token for the Connect API (required when `source` is `api`). For the default store, defaults to the value of `vault_password`.
+          description: "Bearer token for the Connect API (required when `source` is `api`): the value, or `@file:<path>`, read at each request. For the default store, defaults to the value of `vault_password`."
         vault:
           type: string
           description: Name or ID of the 1Password vault to use with the CLI (used when `source` is `cli`). Uses the default vault if omitted.

@@ -6,17 +6,20 @@
 require_relative '../../environment'
 require_relative '../hider'
 require_relative 'base'
+require_relative 'read_only'
 require 'json'
 
 module Aspera
   module Secret
     module Store
       # Read secrets with the command line tool of a vault that has no type of its own (e.g. `gcloud`, `bw`, `pass`), on its standard output.
-      # Read only: secrets are managed with the tool.
       #
       # It executes a program: an application that takes its configuration from others shall refuse this type (`ascli`: `Cli::VaultManager`).
       # The path and the field of a reference may come from others: they are checked before they are given to the tool (`command_line`).
       class Command < Base
+        include ReadOnly
+
+        READ_ONLY = 'type command is read only: change secrets with the tool of the vault'
         # `text`: whole output without the last end of line, `line`: first line, `json`: object with fields
         FORMATS = %w[text line json].freeze
         DEFAULT_TIMEOUT = 30
@@ -63,24 +66,18 @@ module Aspera
           {program: @program, format: @format, timeout: @timeout}
         end
 
-        def read_only? = true
+        def all = not_listed
 
-        def all = raise_read_only('list')
+        def ids = not_listed
 
-        def ids = raise_read_only('list')
-
-        def set(_options) = raise_read_only('create')
-
-        def delete(**) = raise_read_only('delete')
-
-        def list_folder(_path, _options = {}) = raise_read_only('list')
+        def list_folder(_path, _options = {}) = not_listed
 
         # @param label [String] Path of the secret
         # @return [Hash] `label`, and `password`, or the fields of the JSON object.
         #   Never `nil`: the tool does not tell if the secret is missing, or if it failed.
         def get(label:, **)
-          fields = @format.eql?('json') ? output_object(run(label)).transform_keys(&:to_sym) : {password: read_text(label, DEFAULT_FIELD)}
-          {label: label}.merge(fields.except(:label))
+          fields = @format.eql?('json') ? output_object(run(label)) : {DEFAULT_FIELD => read_text(label, DEFAULT_FIELD)}
+          readable_fields(fields).merge(label: label)
         end
 
         # The field can be an argument of the tool
@@ -120,8 +117,8 @@ module Aspera
 
         private
 
-        def raise_read_only(operation)
-          raise Error, "type command: read only, #{operation} is not supported: use the tool of the vault"
+        def not_listed
+          raise Error, 'type command: secrets cannot be listed: use the tool of the vault'
         end
 
         # @param template [Object] Parameter `get`
@@ -303,8 +300,6 @@ module Aspera
           deadline = monotonic_time + KILL_DELAY
           threads.compact.each { |thread| thread.join([deadline - monotonic_time, 0].max) }
         end
-
-        def monotonic_time = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
       end
     end
   end

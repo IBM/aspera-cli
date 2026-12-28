@@ -110,17 +110,25 @@ module Aspera
           matches.first
         end
 
-        # @return [Hash<String,Object>] Name of field → first value: `title`, `notes`, standard fields by type, custom fields by label, `username` for `login`
+        # @return [Hash<String,Object>] Name of field → first value: `title`, `notes`, standard fields by type and by label, custom fields by label, `username` for `login`
         def record_values(record)
           values = {'title' => record.title, 'notes' => record.notes}
           (record.fields + record.custom).each do |field|
-            name = field['label'].to_s.empty? ? field['type'] : field['label']
-            value = field['value']
-            value = value.first if value.is_a?(Array)
-            values[name] = value unless value.nil? || values.key?(name)
+            add_value(values, field['label'].to_s.empty? ? field['type'] : field['label'], field)
           end
+          # A standard field with a label is also found by its type. Last: does not hide a field with this name
+          record.fields.each { |field| add_value(values, field['type'], field) }
           values['username'] = values['login'] if values.key?('login')
           values
+        end
+
+        # @param values [Hash<String,Object>] Receives the first value of the field, if it has one, and if the name is not used
+        # @param name   [String]              Name of the field
+        # @param field  [Hash]                Field of record
+        def add_value(values, name, field)
+          value = field['value']
+          value = value.first if value.is_a?(Array)
+          values[name] = value unless value.nil? || values.key?(name)
         end
 
         # @return [Hash] Secret as in other stores

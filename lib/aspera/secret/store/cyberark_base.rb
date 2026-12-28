@@ -8,6 +8,7 @@ require_relative '../../rest'
 require_relative '../hider'
 require_relative '../reference'
 require_relative 'base'
+require_relative 'read_only'
 require 'json'
 require 'net/http'
 require 'openssl'
@@ -21,13 +22,12 @@ module Aspera
       # `Rest::Client` is not used: it writes the body of responses in the logs, and here it is the secret itself,
       # under a name that does not denote a secret (`Content`), or without name.
       class CyberarkBase < Base
-        # Errors of the connection to the server
-        NETWORK_ERRORS = [SystemCallError, SocketError, IOError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError, Net::HTTPBadResponse].freeze
+        include ReadOnly
+
+        READ_ONLY = 'type cyberark is read only: change secrets in CyberArk'
         # Certificates in a PEM file
         REGEX_CERTIFICATE = /-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----/m
-        # Invalid segments of a name with `/`
-        INVALID_SEGMENTS = ['', '.', '..'].freeze
-        private_constant :NETWORK_ERRORS, :REGEX_CERTIFICATE, :INVALID_SEGMENTS
+        private_constant :REGEX_CERTIFICATE
 
         # Settings of an HTTP session with a server that gives secrets
         class Session < Rest::SessionSettings
@@ -56,7 +56,8 @@ module Aspera
         class << self
           # @return [String, nil] Reason of a failed connection
           def error_reason(error)
-            "#{self::NAME}: cannot connect: #{error.message}" if NETWORK_ERRORS.any? { |type| error.is_a?(type) }
+            reason = network_reason(error)
+            "#{self::NAME}: #{reason}" unless reason.nil?
           end
         end
 
@@ -64,55 +65,18 @@ module Aspera
         # @param ca_file [String, nil] File with the CA certificates of the server
         def initialize(url:, ca_file: nil)
           super()
-          @url = server_url(url)
+          @url = server_url('url', url)
           @ca_file = existing_file('ca_file', ca_file)
         end
 
-        def read_only? = true
-
-        def set(_options)
-          read_only
-        end
-
-        def delete(**_)
-          read_only
-        end
-
-        def write_reference(_ref, _fields)
-          read_only
-        end
-
         private
-
-        def read_only
-          raise Error, "#{self.class::NAME}: read only store: create and delete secrets in CyberArk"
-        end
-
-        # @return [String] URL without `/` at the end
-        # @raise [Error] Not a URL of a server, or secrets would be sent in clear on the network
-        def server_url(url)
-          uri = URI.parse(url) if url.is_a?(String)
-          raise Error, 'url: expecting https://<host>[:<port>][/<path>]' unless uri.is_a?(URI::HTTP) && !uri.hostname.to_s.empty? && [uri.userinfo, uri.query, uri.fragment].all?(&:nil?)
-          raise Error, 'url: https is required, http is accepted only for localhost' unless uri.is_a?(URI::HTTPS) || loopback?(uri.hostname)
-          url[0..url.rindex(%r{[^/]})]
-        rescue URI::InvalidURIError
-          raise Error, 'url: not a valid URL', cause: nil
-        end
-
-        # @param name  [String]      Name of parameter, for errors
-        # @param value [Object]      Value of parameter
-        # @return [String] Value
-        def text_parameter(name, value)
-          raise Error, "#{name}: expecting a text" unless value.is_a?(String) && !value.empty? && !value.match?(/[[:cntrl:]]/)
-          value
-        end
 
         # @param name [String]      Name of parameter, for errors
         # @param path [String, nil] Path of file
         # @return [String, nil] Path
         def existing_file(name, path)
           return if path.nil?
-          raise Error, "#{name}: no such file: #{path}" unless File.file?(text_parameter(name, path))
+          raise ParameterError, "#{name}: no such file: #{path}" unless File.file?(text_parameter(name, path))
           path
         end
 
@@ -155,23 +119,15 @@ module Aspera
         # @return [Hash, Array] Parsed body
         # @raise [Error] Not JSON: without the text, which may be a secret
         def json_body(response)
-          JSON.parse(utf8_body(response))
+          JSON.parse(utf8_body(response).to_s)
         rescue JSON::ParserError
           raise Error, "#{self.class::NAME}: the response is not JSON, check url", cause: nil
         end
 
-        # @return [String] Body of response, in UTF-8
-        # @raise [Error] Binary value
+        # @return [String, nil] Body of response, in UTF-8, `nil` if it is binary
         def utf8_body(response)
           text = response.body.to_s.dup.force_encoding(Encoding::UTF_8)
-          raise Error, "#{self.class::NAME}: the value is not a text in UTF-8" unless text.valid_encoding?
-          text
-        end
-
-        # @param data [Hash] Properties of a secret
-        # @return [Hash] Those that a reference can read, keys are Symbol
-        def readable_fields(data)
-          data.slice(*field_names(data)).transform_keys(&:to_sym)
+          text if text.valid_encoding?
         end
       end
     end

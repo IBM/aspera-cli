@@ -445,6 +445,7 @@ module Aspera
 
       # Migrates deprecated vault options in presets to the new format (stores and default)
       # and saves a backup of the original config file.
+      # If the file cannot be written, the values migrated are used, and migrated again next time.
       # @return [void]
       def migrate_vault_configs!
         migrated = false
@@ -463,9 +464,12 @@ module Aspera
         backup_file = "#{@config_file}.pre#{Cli::VERSION}.bak"
         FileUtils.cp(@config_file, backup_file)
         Environment.restrict_file_access(backup_file)
-        Log.log.warn { "Migrated vault option in #{@config_file} (backup saved to #{backup_file})" }
         write_config_file
-        @checksum_on_disk = checksum
+        Log.log.warn { "Migrated vault option in #{@config_file} (backup saved to #{backup_file})" }
+      rescue SystemCallError => e
+        Log.log.warn { "Vault option in #{@config_file} not migrated: #{e.message}" }
+      ensure
+        @checksum_on_disk = checksum if migrated
       end
     end
   end

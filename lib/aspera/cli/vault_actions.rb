@@ -8,7 +8,9 @@ require_relative 'result'
 require_relative 'security'
 require_relative '../assert'
 require_relative '../hash_ext'
+require_relative '../log'
 require_relative '../schema/registry'
+require_relative '../secret/reference'
 using Aspera::HashExt
 
 module Aspera
@@ -38,7 +40,7 @@ module Aspera
               action: ->(**) { Result::ObjectList.new(vault_required.ids) }
             command :list,     description: 'List all secrets with full details'
             command :overview, description: 'List labels of all secrets with their field names, without values',
-              action: ->(**) { Result::ObjectList.new(vault_required.ids.map { |i| {'label' => i[:label], 'fields' => context.vault.fields(i[:label])} }) }
+              action: ->(**) { Result::ObjectList.new(vault_required.ids.map { |item| overview_entry(item[:label]) }) }
             command(
               :field,    description: 'List field names of a secret by label, without values',
               arguments: [{name: :label, description: LABEL_DESCRIPTION}],
@@ -60,7 +62,7 @@ module Aspera
               :password, description: 'Set a new password for the vault', security: :low,
               arguments: [{name: :new_password, description: 'New password of the vault'}],
               action: lambda do |new_password:, **|
-                Aspera.assert(vault_required.respond_to?(:change_password), 'Vault does not support password change', type: Cli::BadArgument)
+                Aspera.assert(vault_required.respond_to?(:change_password), 'The password of this type of vault cannot be changed', type: Cli::BadArgument)
                 vault_required.change_password(new_password)
                 Result::Status.new('Vault password updated')
               end
@@ -83,9 +85,8 @@ module Aspera
       end
 
       def action_vault_show(label:, id: nil, **)
-        v = vault_required
-        kwargs = id && v.method(:get).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
-        Result::SingleObject.new(shown_entry(v.get(label: label, **kwargs)))
+        store = vault_required
+        Result::SingleObject.new(shown_entry(store.get(label: label, **id_argument(store.method(:get), id))))
       end
 
       # @param data [Hash, Array<Hash>] Entry of the vault, or entries
@@ -103,9 +104,8 @@ module Aspera
       end
 
       def action_vault_delete(label:, id: nil, **)
-        v = vault_required
-        kwargs = id && v.method(:delete).parameters.any? { |_t, n| n == :id } ? {id: id} : {}
-        v.delete(label: label, **kwargs)
+        store = vault_required
+        store.delete(label: label, **id_argument(store.method(:delete), id))
         Result::Status.new("Secret deleted: #{label}")
       end
 
@@ -113,6 +113,29 @@ module Aspera
       # @param reference [String] `@vault://<store>/<path>[?<options>][#<field>]`, or without `@vault:`
       def action_vault_check(reference:, **)
         Result::SingleObject.new(context.vault.metadata(reference.delete_prefix('@vault:')))
+      end
+
+      # @param method [Method]      Method of a store
+      # @param id     [String, nil] Identifier given by the user
+      # @return [Hash] Argument `id` of the method, empty if not given
+      # @raise [BadArgument] The store has no identifiers: without this error, another secret than the one asked could be deleted
+      def id_argument(method, id)
+        return {} if id.nil?
+        # A read only store accepts any argument: its error tells that it is read only
+        supported = method.parameters.any? { |type, name| name.eql?(:id) || type.eql?(:keyrest) }
+        Aspera.assert(supported, 'This type of vault has no secret identifier: give the label only', type: Cli::BadArgument)
+        {id: id}
+      end
+
+      # @param label [String] Label of a secret
+      # @return [Hash] `label` and `fields`, no field if the secret cannot be read, with a warning
+      def overview_entry(label)
+        {'label' => label, 'fields' => context.vault.fields(label)}
+      rescue Aspera::Secret::AuthenticationError
+        raise
+      rescue Aspera::Secret::Error => e
+        Log.log.warn { "#{label}: #{e.message}" }
+        {'label' => label, 'fields' => []}
       end
 
       # @return [Secret::Store::Base, nil] Default store of option `vault`, `nil` if not configured

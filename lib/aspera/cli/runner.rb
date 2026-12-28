@@ -195,7 +195,10 @@ module Aspera
         unless exception_info.nil?
           if Log.log.debug?
             # Same display as an uncaught exception, but keeps the exit code
-            $stderr.puts(exception_info[:e].full_message) # rubocop:disable Style/StderrPuts
+            details = exception_info[:e].full_message
+            # The message, or the one of a cause, may have a secret: same rule as logs
+            details = Secret::Hider.instance.hide_secrets_in_log(details) unless Secret::Hider.instance.log_secrets
+            $stderr.puts(details) # rubocop:disable Style/StderrPuts
           elsif exception_info[:debug]
             @context.formatter.display_message(:error, 'Use --log-level=debug to get more details.')
           end

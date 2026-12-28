@@ -9,6 +9,7 @@ require_relative '../../log'
 require_relative '../../assert'
 require_relative 'base'
 require_relative '../../yaml'
+require 'monitor'
 require 'openssl'
 require 'yaml'
 using Aspera::HashExt
@@ -49,7 +50,8 @@ module Aspera
           @password = password.is_a?(Bootstrap) ? password : Bootstrap.new('password', password)
           # Modification times of vault file (`nil` if absent) and file of password, when read, `nil` before
           @mtimes = nil
-          @lock = Mutex.new
+          # Held to read or change the state in memory: other threads never see it while it is loaded or saved
+          @lock = Monitor.new
           Log.dump(:vault_file, File.expand_path(@path))
         end
 
@@ -74,50 +76,49 @@ module Aspera
         # @param options [Hash] with keys :label, :username, :password, :url, :description
         def set(options)
           validate_set(options)
-          label = options.delete(:label)
-          with_lock do
-            assert_new_label(label)
-            secrets_unlocked[label] = options.symbolize_keys
-            save
-          end
+          add_secret(options[:label], options.except(:label))
         end
 
         def get(label:, exception: true)
-          Aspera.assert(secrets.key?(label), type: NotFound) { "Label not found: #{label}" } if exception
-          result = secrets[label].clone
+          values = secrets
+          Aspera.assert(values.key?(label), type: NotFound) { "Label not found: #{label}" } if exception
+          result = values[label].clone
           result[:label] = label if result.is_a?(Hash)
           return result
         end
 
         def delete(label:)
           with_lock do
-            Aspera.assert(secrets_unlocked.key?(label), type: NotFound) { "Label not found: #{label}" }
-            secrets_unlocked.delete(label)
-            save
+            Aspera.assert(@all_secrets.key?(label), type: NotFound) { "Label not found: #{label}" }
+            save(@all_secrets.except(label))
           end
         end
 
+        # @param password [String] New password: the value, or `@file:<path>`
         def change_password(password)
-          secrets
-          # Generate new KDF params so a password change also re-salts the vault
-          # (and migrates a legacy vault to PBKDF2)
-          @legacy_key = false
-          @kdf_params = nil
-          @cipher = cipher(password)
-          @password = Bootstrap.new('password', password)
-          save
+          new_password = Bootstrap.new('password', password)
+          with_lock do
+            # Generate new KDF params so a password change also re-salts the vault
+            # (and migrates a legacy vault to PBKDF2)
+            @legacy_key = false
+            @kdf_params = nil
+            @cipher = cipher(new_password.value)
+            save(@all_secrets)
+            @password = new_password
+            @mtimes = current_mtimes
+          end
         end
 
         # Modification time of vault file
         def read_reference(ref)
           raise Error, "no vault file: #{@path}" unless File.exist?(@path)
-          super.merge(updated_time: @mtimes&.first)
+          @lock.synchronize { super.merge(updated_time: @mtimes&.first) }
         end
 
         # Modification time of vault file
         def read_fields(ref)
           raise Error, "no vault file: #{@path}" unless File.exist?(@path)
-          super.merge(updated_time: @mtimes&.first)
+          @lock.synchronize { super.merge(updated_time: @mtimes&.first) }
         end
 
         # Write a new secret by reference: label = path of reference, fields within CONTENT_KEYS
@@ -128,50 +129,76 @@ module Aspera
           symbol_fields = fields.transform_keys(&:to_sym)
           unsupported = symbol_fields.keys - CONTENT_KEYS
           raise Error, "unsupported fields: #{unsupported.join(', ')}, use #{CONTENT_KEYS.join(', ')}" unless unsupported.empty?
-          with_lock do
-            assert_new_label(ref.path)
-            secrets_unlocked[ref.path] = symbol_fields
-            save
-          end
+          add_secret(ref.path, symbol_fields)
           {version: nil, updated_time: nil}
         end
 
         private
 
-        # @return [Hash] Secrets: label → fields (caller must hold file lock)
-        def secrets_unlocked
-          @all_secrets
+        # @param label  [String]              Label of the new secret
+        # @param fields [Hash<Symbol,String>] Name of field → value
+        # @raise [Error] A value is not a text, or the label exists
+        def add_secret(label, fields)
+          fields = fields.to_h { |name, value| [name.to_sym, plain_text(name, value)] }
+          with_lock do
+            assert_new_label(label)
+            save(@all_secrets.merge(plain_text(:label, label) => fields))
+          end
         end
 
+        # An object of another class, also a subclass of `String` (e.g. of Rails), would be written with its class in the vault file.
+        # This class is refused when the file is read: the whole vault would be lost.
+        # @param name  [Symbol] Name of field, for the error
+        # @param value [Object] Value of field
+        # @return [String] Copy of class `String`
+        # @raise [Error] Not a text. The value is not in the error.
+        def plain_text(name, value)
+          raise Error, "#{name}: expecting a text" unless value.is_a?(String)
+          String.new(value)
+        end
+
+        # The result is not modified later: a change makes another Hash, see `save`
         # @return [Hash] Secrets: label → fields, reloaded if file changed
         def secrets
           @lock.synchronize do
-            mtimes = current_mtimes
-            unless mtimes.eql?(@mtimes)
-              load_file(@password.value)
-              @mtimes = mtimes
-            end
+            reload unless current_mtimes.eql?(@mtimes)
+            @all_secrets
           end
-          @all_secrets
         rescue SystemCallError => e
           raise Error, e.message
         end
 
-        # Acquire a file lock and reload secrets, then yield, then save.
+        # Read the vault file
+        def reload
+          # If it fails, the file is read again next time
+          @mtimes = nil
+          # Before reading: a file modified meanwhile is read again next time
+          mtimes = current_mtimes
+          load_file(@password.value)
+          @mtimes = mtimes
+        end
+
+        # Acquire a file lock and reload secrets, then yield, which saves.
         # Prevents two concurrent processes (web + ascli) from overwriting each other.
         def with_lock
-          lock_path = "#{@path}.lock"
+          lock_path = "#{written_path}.lock"
           File.open(lock_path, File::CREAT | File::RDWR, 0o600) do |lf|
             # Same owner as the vault file, so that it can be locked by whoever owns the vault, not only by who created the lock file
             give_owner(lock_path, File.stat(@path)) if File.exist?(@path)
             lf.flock(File::LOCK_EX)
-            # Reload inside the lock so we see any write done by another process
-            load_file(@password.value)
-            @mtimes = current_mtimes
-            yield
+            @lock.synchronize do
+              # Reload inside the lock so we see any write done by another process
+              reload
+              yield
+            end
           end
         rescue SystemCallError => e
           raise Error, e.message
+        end
+
+        # @return [String] File to write: the target if the vault file is a symbolic link, else the link would be replaced by a file
+        def written_path
+          File.realdirpath(@path)
         end
 
         # @return [Array<Time, nil>] Modification times of vault file (`nil` if absent) and file of password (`nil` for a value)
@@ -299,7 +326,11 @@ module Aspera
         # Save current data to file atomically (temp file + rename) so a concurrent reader
         # never sees a partial file.
         # The file that is replaced keeps its owner, group and mode.
-        def save
+        # @param new_secrets [Hash] Secrets: label → fields
+        def save(new_secrets)
+          # If it fails, the file is read again next time: secrets in memory are always those of the file
+          @mtimes = nil
+          @all_secrets = new_secrets
           vault_info = {
             'version' => '1.1.0',
             'type'    => FILE_TYPE,
@@ -308,20 +339,20 @@ module Aspera
             'data'    => @cipher.encrypt(YAML.dump(@all_secrets))
           }
           content = YAML.dump(vault_info)
-          tmp = "#{@path}.tmp#{::Process.pid}"
+          path = written_path
+          tmp = "#{path}.tmp#{::Process.pid}"
           begin
             File.write(tmp, content, perm: 0o600)
-            if File.exist?(@path)
-              stat = File.stat(@path)
+            if File.exist?(path)
+              stat = File.stat(path)
               give_owner(tmp, stat)
               File.chmod(stat.mode & 0o7777, tmp)
             end
-            File.rename(tmp, @path)
+            File.rename(tmp, path)
           rescue SystemCallError
             File.unlink(tmp) rescue nil
             raise
           end
-          # Secrets in memory are those of the file
           @mtimes = current_mtimes
         end
       end

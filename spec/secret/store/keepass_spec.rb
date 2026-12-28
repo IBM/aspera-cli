@@ -238,10 +238,9 @@ RSpec.describe(Aspera::Secret::Store::Keepass) do
       expect(store.all.flat_map(&:keys).uniq - Aspera::Secret::Store::Base::CONTENT_KEYS).to(be_empty)
     end
 
-    it 'is read only' do
-      [-> { store.set({label: 'new'}) }, -> { store.delete(label: 'top') }, -> { store.write_reference(ref('new'), {}) }].each do |write|
-        expect(&write).to(raise_error(Aspera::Secret::Error, /read only/))
-      end
+    it 'reports the reference to an empty field of another entry, as an empty field' do
+      write_database(xml: xml.gsub(/(<Key>Password<.Key><Value ProtectInMemory="True">{REF:P@I:)\h+/) { "#{Regexp.last_match(1)}#{ids[:empty].delete('-')}" })
+      expect { store.read_reference(ref('copy')) }.to(raise_error(Aspera::Secret::NotFound, 'field password is empty'))
     end
 
     it 'gives the reason of errors' do

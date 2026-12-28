@@ -102,22 +102,19 @@ RSpec.describe(Aspera::Secret::Store::CyberarkCcp) do
     with_server(error(404, 'APPAP004E')) { |port, _| expect(create(url: "http://127.0.0.1:#{port}").get(label: 'Ops/a', exception: false)).to(be_nil) }
   end
 
-  it 'is read only, without list' do
+  it 'has no list' do
     store = create
-    [-> { store.set({label: 'a', password: password}) }, -> { store.delete(label: 'a') }, -> { store.write_reference(ref('a/b'), {}) }].each do |write|
-      expect(&write).to(raise_error(Aspera::Secret::Error, 'CyberArk CCP: read only store: create and delete secrets in CyberArk'))
-    end
     [-> { store.ids }, -> { store.all }, -> { store.list_folder('') }].each { |list| expect(&list).to(raise_error(Aspera::Secret::Error, /accounts cannot be listed/)) }
   end
 
   it 'checks its parameters' do
     [
-      [{url: 'http://ccp.example.com'}, 'url: https is required, http is accepted only for localhost'],
-      [{url: 'http://127.0.0.1.example.com'}, 'url: https is required, http is accepted only for localhost'],
+      [{url: 'http://ccp.example.com'}, 'url: expecting https://<host>[:<port>][/<path>] (http:// only for localhost)'],
+      [{url: 'http://127.0.0.1.example.com'}, /\Aurl: expecting/],
       [{url: 'https://u:p@ccp.example.com'}, /\Aurl: expecting/],
       [{url: 'https://ccp.example.com?a=b'}, /\Aurl: expecting/],
       [{url: 'ftp://ccp.example.com'}, /\Aurl: expecting/],
-      [{url: 'https://a b'}, 'url: not a valid URL'],
+      [{url: 'https://a b'}, /\Aurl: expecting/],
       [{app_id: 'a&b'}, /\Aapp_id: characters/],
       [{safe: 'a;b'}, /\Asafe: characters/],
       [{web_service: '../x'}, /\Aweb_service: /],
@@ -125,7 +122,7 @@ RSpec.describe(Aspera::Secret::Store::CyberarkCcp) do
       [{cert: '/no/such/file'}, 'cert: no such file: /no/such/file'],
       [{ca_file: '/no/such/file'}, 'ca_file: no such file: /no/such/file'],
       [{account: 'a'}, 'unsupported keys: account']
-    ].each { |params, message| expect { create(params) }.to(raise_error(Aspera::Secret::Error, message)) }
+    ].each { |params, message| expect { create(params) }.to(raise_error(Aspera::Error, message)) }
     expect { Aspera::Secret::Store::Factory.create({type: 'cyberark', source: 'ccp', safe: 'a'}) }.to(raise_error(Aspera::Secret::Error, 'missing keys: url, app_id'))
   end
 

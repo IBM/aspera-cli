@@ -291,7 +291,8 @@ module Aspera
           Log.dump(:bulk_operation, items)
           result_list = []
           items.each do |item|
-            result = {id_result => item}
+            # A failed item is identified by its key, if it has it: the item may have secrets
+            result = {id_result => (item[id_result] if item.is_a?(Hash)) || item}
             begin
               res = yield(item)
               result = res if res.is_a?(Hash)
