@@ -195,10 +195,12 @@ RSpec.describe(Aspera::Secret::Store::Command) do
     it 'stops the tool, and the processes that it started, after the maximum time' do
       pids = File.join(folder, 'pids')
       child = tool("File.write(#{pids.dump}, Process.pid.to_s); sleep(60)")
-      store = create(tool("system(*#{child.inspect}); sleep(60)") + ['{path}'], timeout: 3)
+      # The tool and its child shall have the time to start: several seconds each with JRuby
+      timeout = defined?(JRUBY_VERSION) ? 25 : 3
+      store = create(tool("system(*#{child.inspect}); sleep(60)") + ['{path}'], timeout: timeout)
       start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      expect { value(store) }.to(raise_error(Aspera::Secret::Error, /: stopped, not finished in 3 seconds\z/))
-      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).to(be < 20)
+      expect { value(store) }.to(raise_error(Aspera::Secret::Error, /: stopped, not finished in #{timeout} seconds\z/))
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).to(be < timeout + 17)
       pid = Integer(File.read(pids))
       # The child is adopted, then removed, by the system
       alive = 50.times.all? do

@@ -308,9 +308,10 @@ RSpec.describe(Aspera::Secret::Store::Keepass) do
     let(:name) { Aspera::Environment.instance.exe_file('keepassxc-cli') }
 
     around do |example|
-      saved = ENV.to_h.slice('PATH', 'ProgramFiles', 'ProgramW6432')
+      # Read one by one: on Windows, `ENV` finds `Path` with `PATH`, but a `Hash` does not
+      saved = %w[PATH ProgramFiles ProgramW6432].to_h { |name| [name, ENV.fetch(name, nil)] }
       example.run
-      ENV.update({'PATH' => nil, 'ProgramFiles' => nil, 'ProgramW6432' => nil}.merge(saved))
+      ENV.update(saved)
     end
 
     def create_tool(path)
