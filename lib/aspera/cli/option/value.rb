@@ -58,8 +58,8 @@ module Aspera
         attr_accessor :block
         # [Object, nil] Default value of the declaration (set by `Parser#declare`)
         attr_accessor :default
-        # [Given, nil] Last value given to the option by a source, for an `on_set` callback that sets other options from it
-        attr_reader :last_given
+        # [Array<Given>] Values given to the option by the sources, in order, to know which source gives a key of a `Hash` (see `Parser#key_setter`)
+        attr_reader :givens
         # [String, nil] File where the option is declared, `nil`: by the engine (set by `Parser#declare`)
         attr_accessor :origin
 
@@ -116,7 +116,7 @@ module Aspera
           @help_depth = help_depth
           @source = nil
           @value = nil
-          @last_given = nil
+          @givens = []
           Aspera.assert(on_set.nil? || on_set.respond_to?(:call)) { "#{@option}: on_set callback must respond to call" }
           @on_set = on_set
           @types = nil
@@ -168,9 +168,13 @@ module Aspera
         # @return [Boolean] `true` if value asks for the schema of option
         def schema_request?(value) = value.eql?(SchemaRequest::KEYWORD) && @types&.include?(Hash)
 
+        # @return [Given, nil] Last value given to the option by a source, for an `on_set` callback that sets other options from it
+        def last_given = @givens.last
+
         # Reset stored value to nil
         # @return [nil]
         def clear
+          @givens.clear
           store(nil, nil)
         end
 
@@ -227,7 +231,7 @@ module Aspera
           Log.log.trace1 { "#{source}: #{@option} <- (#{new_value.class})#{Secret::Hider.instance.hidden_copy(new_value)}" }
           Aspera.assert_type(new_value, *@types, type: BadArgument) { "Option #{@option}" } if @types
           new_value = @convert.call(new_value) if @convert && new_value.is_a?(Hash)
-          @last_given = Given.new(value: given.nil? ? new_value : given, source: source, configured: configured)
+          @givens.push(Given.new(value: given.nil? ? new_value : given, source: source, configured: configured))
           if merge && (new_value.is_a?(Hash) || new_value.is_a?(Array))
             current_value = @value
             # An `Array` default value is replaced, not appended to

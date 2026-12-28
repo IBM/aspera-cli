@@ -2046,6 +2046,9 @@ The value for **any** options can come from the following locations (in this ord
 - Environment variable
 - Command line
 
+The same applies when an option is replaced by a key of another option (a deprecated option, e.g. `insecure`, replaced by `tls.insecure`): for example, `--tls.insecure=no` overrides `insecure` of a preset, and `--insecure=no` overrides `tls.insecure` of a preset.
+If both are given in the same location, the new option is used.
+
 Environment variables starting with prefix <%=opt_env ''%> are taken as option values, for example, `<%=opt_env :option_name%>` is for `--option-name`.
 
 Option `show_config` dry runs the configuration, and then returns currently set values for options.
@@ -4775,6 +4778,7 @@ The proxy is defined by key `proxy` of option `http`, either by URL (`url`), or 
 `url` is the URL of the proxy, without credentials: scheme `http` (or `https` for a TLS connection to the proxy, not supported by Ruby 3.3), host and port, e.g. `http://proxy.example.com:3128`.
 The credentials are given in `username` and `password`: the password is hidden in logs and in the display of presets, and can be a reference, e.g. `@vault:`.
 The hosts listed in environment variable `no_proxy` are connected directly.
+With an empty `url` (`--http.proxy.url=`), the connection is direct, also if environment variable `http_proxy` is set.
 
 Without `url` and `pac`, `Net::HTTP` uses the proxy of environment variable `http_proxy` (**lower case**), see [Ruby find proxy](https://rubyapi.org/4.0/o/uri/generic#method-i-find_proxy): the URL of the proxy, with optional credentials.
 Syntax is: `(http|https)://[user:password@]host:port`.

@@ -22,20 +22,14 @@ module Aspera
     class Mailer
       # Prefix of `oauth.private_key` to read the key from a file (syntax of extended values, only this one in the key)
       FILE_PREFIX = '@file:'
-      # Key of option `notify` => deprecated option that it replaces
-      NOTIFY_DEPRECATED = {'to' => :notify_to, 'template' => :notify_template}.freeze
-      private_constant :FILE_PREFIX, :NOTIFY_DEPRECATED
+      private_constant :FILE_PREFIX
 
       class << self
-        # Value of a key of option `notify`, else of the deprecated option that it replaces (if declared).
+        # Value of a key of option `notify`, also set by the deprecated option that it replaces.
         # @param options [Parser] Options, with option `notify` declared
         # @param key     [String] Key of option `notify`: `to` or `template`
         # @return [String, nil] Value, `nil` if not set
-        def notify_value(options, key)
-          value = options.get_option(:notify).transform_keys(&:to_s)[key]
-          deprecated = NOTIFY_DEPRECATED.fetch(key)
-          value.nil? && options.option_declared?(deprecated) ? options.get_option(deprecated) : value
-        end
+        def notify_value(options, key) = options.get_option(:notify).transform_keys(&:to_s)[key]
 
         # @param options [Parser] Options, with option `notify` declared
         # @return [String, nil] Recipient of notifications (`notify.to`): notifications are sent only when set

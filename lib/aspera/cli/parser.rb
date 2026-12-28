@@ -132,6 +132,30 @@ module Aspera
           ExtendedValue.instance.evaluate(value, context: context, allowed: allowed)
         end
 
+        # @param value [Object] Value of an option, e.g. of an enumeration
+        # @return [Object] Same value as in a structured option: a `Symbol` is a `String`, also in an `Array`
+        def symbols_to_strings(value)
+          case value
+          when Symbol then value.to_s
+          when Array then value.map { |v| symbols_to_strings(v) }
+          else value
+          end
+        end
+
+        # @param value [Hash]   Structured value
+        # @param other [Object] Another value of the same option
+        # @return [Hash] Copy of value without the keys that `other` has, also nested ones
+        def except_keys(value, other)
+          return value unless other.is_a?(Hash)
+          other = other.transform_keys(&:to_s)
+          value.each_with_object({}) do |(k, v), result|
+            next result[k] = v unless other.key?(k.to_s)
+            next unless v.is_a?(Hash) && other[k.to_s].is_a?(Hash)
+            nested = except_keys(v, other[k.to_s])
+            result[k] = nested unless nested.empty?
+          end
+        end
+
         # Types to expect for a value known only by its name.
         # The digits of a secret are kept (e.g. a password `0123`), but not the text `yes`: `reset_password=yes` is a Boolean.
         # @param name [String, Symbol] Name of the value: last key of the path
@@ -163,11 +187,11 @@ module Aspera
         end
         Log.dump(:env, @pending_values)
         @command_line = CommandLine.new(argv || [])
-        # Deprecated options: same state as keys `interactive` and `ask_optional` of option `ui` (declared by the runner), read with `#interactive?`
+        # Deprecated options: given to keys `interactive` and `ask_optional` of option `ui`, declared by the runner (else they set the same state), read with `#interactive?`
         declare(:interactive, description: 'Use interactive input of missing params', allowed: Option::Type::BOOLEAN, default: false, on_set: method(:ask_missing_mandatory=),
-          deprecation: {last: '4.30.0', message: 'use --ui.interactive'})
+          deprecation: {last: '4.30.0', message: 'use --ui.interactive', key: 'ui.interactive'})
         declare(:ask_options, description: 'Ask even optional options', allowed: Option::Type::BOOLEAN, default: false, on_set: method(:ask_missing_optional=),
-          deprecation: {last: '4.30.0', message: 'use --ui.ask_optional'})
+          deprecation: {last: '4.30.0', message: 'use --ui.ask_optional', key: 'ui.ask_optional'})
       end
 
       # @return [Boolean] `true` if missing mandatory options and arguments are asked to the user: `ui.interactive` (or deprecated option `interactive`), or within `#with_interactive`
@@ -188,7 +212,8 @@ module Aspera
       #   For a flag (`Option::Type::NONE`): called without argument when the flag is found
       # @param shorthand     [String] For a `Hash` option: a `String` value is stored as `{shorthand => value}`
       # @param convert       [#call]  For a `Hash` option: called with a new `Hash` value, returns the value to store, before merge (e.g. conversion of a deprecated form)
-      # @param deprecation   [Hash, nil] deprecation: `{last:, message:}`, see `Deprecation`
+      # @param deprecation   [Hash, nil] deprecation: `{last:, message:}`, see `Deprecation`. With `key:`, the value is given to this key of another option (see `#key_setter`),
+      #   and `on_set` is called only if that option is not declared
       # @param schema        [String] schema path documenting the Hash form of this option
       # @param complete      [Symbol, nil] values proposed by shell completion, one of `Complete::KINDS`
       # @param security      [Symbol, nil] most restrictive security level at which the option is available, see `Security`
@@ -205,6 +230,8 @@ module Aspera
           block = on_set
           on_set = nil
         end
+        deprecation = Deprecation.create(deprecation)
+        on_set = key_setter(option_symbol, deprecation.key, convert: deprecation.convert, on_set: on_set) unless deprecation&.key.nil?
         # An abbreviation already used on command line must stay unambiguous
         @command_line.abbreviated_option_tokens.each do |tok|
           Aspera.assert(!option_symbol.to_s.start_with?(tok.name), type: BadArgument) do
@@ -403,6 +430,43 @@ module Aspera
       def set_option(option_symbol, value, source: :code, warn_deprecation: true, final: false, configured: false)
         Aspera.assert_type(option_symbol, Symbol)
         option_def(option_symbol).assign_value(value, source: source, warn_deprecation: warn_deprecation, final: final, configured: configured)
+      end
+
+      # `on_set` callback of an option with the same state as a key of a `Hash` option (a deprecated option, or a shorthand).
+      # The value is given to this key, with its source: the `Hash` option holds the state, and the source with the highest priority wins, whatever the option it uses
+      # (e.g. `--ui.interactive=no` with `interactive` in a preset, or the opposite).
+      # The default value of the option is not given: the state has its own.
+      # @param option_symbol [Symbol]      Option
+      # @param key           [String]      Path of the key, e.g. `ui.interactive`, or name of the option that replaces the whole option, e.g. `http`
+      # @param convert       [#call, nil]  Gives the value of the key from the one of the option
+      # @param on_set        [#call, nil]  Called instead, if the option of the key is not declared (e.g. a parser without the global options)
+      # @param same_source   [Boolean]     With a value of the key from the same source: `false`: the key wins, whatever the order, `true`: the last one wins
+      # @return [Proc]
+      def key_setter(option_symbol, key, convert: nil, on_set: nil, same_source: false)
+        name, *path = key.split('.')
+        name = name.to_sym
+        # Values given by this callback
+        converted = Set.new.compare_by_identity
+        lambda do |value|
+          # A container has an empty value while it is declared
+          next unless option_declared?(option_symbol)
+          option = option_def(option_symbol)
+          next if [nil, :default].include?(option.source)
+          next on_set&.call(value) unless option_declared?(name)
+          value = convert.call(value) unless convert.nil?
+          value = path.reverse.reduce(Parser.symbols_to_strings(value)) { |v, k| {k => v} }
+          target = option_def(name)
+          priority = Option::Source.priority(option.source)
+          priority += 1 if same_source
+          target.givens.each do |given|
+            value = Parser.except_keys(value, given.value) if !converted.include?(given) && Option::Source.priority(given.source) >= priority
+          end
+          next if value.empty?
+          # Merged from several sources: a value of the operator only if the main one is
+          last = option.last_given
+          set_option(name, value, source: option.source, warn_deprecation: false, configured: last.configured && last.source.eql?(option.source))
+          converted.add(target.last_given)
+        end
       end
 
       # Set option to `nil`

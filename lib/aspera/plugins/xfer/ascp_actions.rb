@@ -24,9 +24,6 @@ module Aspera
         TRANSFERD_APP_NAME = 'sdk'
         # Schema of option `sdk`
         SDK_OPTIONS = 'transfer_opts:components.schemas.SdkOptions'
-        # Key of option `sdk` => deprecated option that it replaces
-        SDK_DEPRECATED = {'url' => :sdk_url, 'locations' => :locations_url, 'folder' => :sdk_folder}.freeze
-        private_constant :SDK_DEPRECATED
 
         class << self
           # Options of `ascp`, in the plugin class that includes the module (config): before its option `smtp`
@@ -34,23 +31,19 @@ module Aspera
           def included(base)
             # All its keys are available at level `low` only (`x-security` in the schema): executables are downloaded and run
             base.option(:sdk, schema: SDK_OPTIONS, allowed: [Hash, String], shorthand: 'folder', on_set: method(:sdk_option=), security: :low, before: :smtp)
-            # Deprecated options: same state as the keys of option `sdk`, see `sdk_value`
             base.option(:sdk_url,       description: 'Ascp: URL to get Aspera Transfer Executables', security: :low, before: :smtp,
-              deprecation: {last: '4.30.0', message: 'use --sdk.url'})
-            base.option(:locations_url, description: 'Ascp: URLs to get download locations of Aspera Transfer Daemon', allowed: Cli::Option::Type::STRING_ARRAY, on_set: Ascp::Installation.instance.method(:transferd_urls=), security: :low, before: :smtp,
-              deprecation: {last: '4.30.0', message: 'use --sdk.locations'})
-            base.option(:sdk_folder,    description: 'Ascp: Path to folder with ascp (or product with "product:")', on_set: Ascp::Installation.instance.method(:sdk_folder=), complete: :folder, security: :low, before: :smtp,
-              deprecation: {last: '4.30.0', message: 'use --sdk.folder'})
+              deprecation: {last: '4.30.0', message: 'use --sdk.url', key: 'sdk.url'})
+            base.option(:locations_url, description: 'Ascp: URLs to get download locations of Aspera Transfer Daemon', allowed: Cli::Option::Type::STRING_ARRAY, security: :low, before: :smtp,
+              deprecation: {last: '4.30.0', message: 'use --sdk.locations', key: 'sdk.locations'})
+            base.option(:sdk_folder,    description: 'Ascp: Path to folder with ascp (or product with "product:")', complete: :folder, security: :low, before: :smtp,
+              deprecation: {last: '4.30.0', message: 'use --sdk.folder', key: 'sdk.folder'})
           end
 
-          # Value of a key of option `sdk`, else of the deprecated option that it replaces.
+          # Value of a key of option `sdk`, also set by the deprecated option that it replaces.
           # @param options [Cli::Parser] Options, with option `sdk` declared
           # @param key     [String]      Key of option `sdk`: `url`, `locations` or `folder`
           # @return [Object, nil] Value, `nil` if not set
-          def sdk_value(options, key)
-            value = options.get_option(:sdk).transform_keys(&:to_s)[key]
-            value.nil? ? options.get_option(SDK_DEPRECATED.fetch(key)) : value
-          end
+          def sdk_value(options, key) = options.get_option(:sdk).transform_keys(&:to_s)[key]
 
           # `on_set` callback of option `sdk`: keys `locations` and `folder` set the state of `Ascp::Installation`, `url` is read with `sdk_value`.
           # @param value [Hash] Merged value of the option

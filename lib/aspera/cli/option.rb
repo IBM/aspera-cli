@@ -25,7 +25,7 @@ module Aspera
     #   - other:  object responding to `call`, e.g. `Log.instance.method(:level=)`
     #   - nil:    no callback, the value is read with `get_option`
     # @!attribute shorthand   [String, nil]          For a `Hash` option: a `String` value is stored as `{shorthand => value}`
-    # @!attribute deprecation [Hash, nil]            Forwarded to options.declare as deprecation: `{last:, message:}`;
+    # @!attribute deprecation [Hash, nil]            Forwarded to options.declare as deprecation: `{last:, message:}`, and optionally `key:`, `convert:`;
     #   for an option declared in a bundle with a `version`, `last` is a version of the bundle (see `Deprecation`)
     # @!attribute schema      [String, nil]          JSON schema name; also derives description when nil
     # @!attribute complete    [Symbol, nil]          Values proposed by shell completion, one of `Complete::KINDS` (e.g. `:file`)
@@ -108,7 +108,7 @@ module Aspera
           default:     default,
           on_set:      resolved_on_set(target),
           shorthand:   shorthand,
-          deprecation: resolved_deprecation,
+          deprecation: resolved_deprecation(target),
           schema:      schema,
           complete:    complete,
           security:    security,
@@ -133,13 +133,16 @@ module Aspera
         end
       end
 
-      # @return [Hash, Deprecation, nil] Deprecation for `Parser#declare`: of the bundle that declares the option if it has a `version`
+      # @param target [Object, nil] Object for a Symbol `convert`; nil: the value is not given to `key`
+      # @return [Hash, nil] Deprecation for `Parser#declare`: of the bundle that declares the option if it has a `version`
       #   (released apart from the gem), else of the gem
-      def resolved_deprecation
-        return deprecation if deprecation.nil? || origin.nil?
-        bundle = BundleRegistry.instance.plugin_of_file(origin)
-        return deprecation if bundle&.version.nil?
-        deprecation.to_h.merge(plugin: bundle.name.to_s, version: bundle.version)
+      def resolved_deprecation(target)
+        return if deprecation.nil?
+        result = deprecation.to_h
+        bundle = origin.nil? ? nil : BundleRegistry.instance.plugin_of_file(origin)
+        result = result.merge(plugin: bundle.name.to_s, version: bundle.version) unless bundle&.version.nil?
+        return result unless result[:convert].is_a?(Symbol)
+        target.nil? ? result.except(:key, :convert) : result.merge(convert: target.method(result[:convert]))
       end
     end
   end

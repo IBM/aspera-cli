@@ -232,7 +232,9 @@ module Aspera
         it 'sets the type of the logger, also with the deprecated option' do
           options_of('--log.type=stdout')
           expect(Log.instance.logger_type).to(eq(:stdout))
-          options_of('--log.type=stderr', '--logger=stdout')
+          options_of('--log.type=stderr')
+          expect(Log.instance.logger_type).to(eq(:stderr))
+          options_of('--logger=stdout')
           expect(Log.instance.logger_type).to(eq(:stdout))
         end
       end

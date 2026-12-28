@@ -97,6 +97,7 @@ Highlights:
   * A value given with a dot-path or `@:`, whose type is not known: the digits of a secret are kept (e.g. `password=0123` was converted to the number `123`), also with `config preset set`. A number too large (e.g. `1E999`) is kept as text (it failed: `Infinity not allowed in JSON`).
   * A secret given as a number (e.g. in JSON) is hidden in results: only a text was hidden.
   * Option `http` (and `http_options`), key `ssl_options`: names are added to, or removed from, the default options, as the manual says (they were applied to an empty list), and an integer is accepted (it was refused).
+  * `--temp.clean` and `--temp.folder` on the command line, with the deprecated `clean_temp` and `temp_folder` in a preset loaded with `-P`: the value of the preset was used.
   * Option `poll`: the locks of option `lock` are held, and temporary files are kept, until polling ends. They were released and deleted before the first run: another instance could run at the same time.
   * Option `cache_tokens=no`: a command creates one token, kept in memory until it ends. It created a token for each HTTP request (with `--auth=web`: one login per request).
   * OAuth token cache: a token that can be refreshed is kept until its refresh token expires, else for `token_cache_max_age`, now 30 days by default. It was deleted 30 minutes after it was obtained: e.g. with `--auth=web` (`shares`, `faspex5`, `aoc`), the browser login was asked again. `token_cache_max_age` in the default preset of a plugin is taken into account (it was ignored).

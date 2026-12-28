@@ -68,16 +68,15 @@ module Aspera
 
         # DSL option declarations
         option :skip,               schema: SKIP_OPTIONS
-        # Deprecated options: read when the key of option `skip` is not set, see `skip_value`
         option :skip_format,        description: 'Skip this preview format',                                                                                                      allowed: Generator::PREVIEW_FORMATS,
-          deprecation: {last: '4.30.0', message: 'use --skip.formats'}
+          deprecation: {last: '4.30.0', message: 'use --skip.formats', key: 'skip.formats'}
         # TODO: use the same option as in `node` plugin
         option :folder_reset_cache, description: 'Force detection of generated preview by refresh cache',                                                                         allowed: %i[no header read], default: :no
         option :skip_types,         description: 'Skip generation for those types of files',                                                                                      allowed: Cli::Option::Type::SYMBOL_ARRAY + FileTypes::CONVERSION_TYPES,
-          deprecation: {last: '4.30.0', message: 'use --skip.types'}
+          deprecation: {last: '4.30.0', message: 'use --skip.types', key: 'skip.types'}
         option :previews_folder,    description: 'Preview folder in storage root',                                                                                                default: DEFAULT_PREVIEWS_FOLDER
         option :skip_folders,       description: 'List of folder to skip',                                                                                                        allowed: Cli::Option::Type::STRING_ARRAY,
-          deprecation: {last: '4.30.0', message: 'use --skip.folders'}
+          deprecation: {last: '4.30.0', message: 'use --skip.folders', key: 'skip.folders'}
         option :base,               description: 'Basename of output for for test'
         option :filter,             description: 'File name filter: String (glob), Regexp, or Proc', allowed: [String, Regexp, Proc, NilClass]
         option :detect_mime,        description: 'Detect Mime type by analyzing file', allowed: Cli::Option::Type::BOOLEAN, default: false
@@ -119,33 +118,28 @@ module Aspera
           @access_remote = true
           # Values set through `on_set` callbacks are used below
           options.parse_options!
-          @option_skip_types = skip_value('types', :skip_types).map(&:to_sym)
+          @option_skip_types = skip_value('types').map(&:to_sym)
           @option_previews_folder = options.get_option(:previews_folder)
           @option_folder_reset_cache = options.get_option(:folder_reset_cache)
           # Modified during scan
-          @option_skip_folders = skip_value('folders', :skip_folders).dup
+          @option_skip_folders = skip_value('folders').dup
           @option_overwrite = options.get_option(:overwrite)
           # Tell which tool we will use for office docs
           Utils.office_tool = @gen_options.office_conversion
           Node::Api.api_options[:cache] = !@option_folder_reset_cache.eql?(:header)
           # Start from the full supported format list, then remove any skipped format.
           @preview_formats_to_generate = Generator::PREVIEW_FORMATS.dup
-          skip_value('formats', :skip_format).each { |format| @preview_formats_to_generate.delete(format.to_sym) }
+          skip_value('formats').each { |format| @preview_formats_to_generate.delete(format.to_sym) }
           # Created by `tools_cleanup`, only for commands that use it
           @tmp_folder = File.join(TempFileManager.instance.global_temp, "#{TMP_DIR_PREFIX}.#{SecureRandom.uuid}")
           # What was done, for the result of the command, see `finished`
           @counts = {generated: 0, error_images: 0, failed: 0}
         end
 
-        # Value of a key of option `skip`, else of the deprecated option that it replaces.
-        # @param key        [String] Key of option `skip`: `folders`, `formats` or `types`
-        # @param deprecated [Symbol] Deprecated option
+        # Value of a key of option `skip`, also set by the deprecated option that it replaces.
+        # @param key [String] Key of option `skip`: `folders`, `formats` or `types`
         # @return [Array] List of values, empty if not set
-        def skip_value(key, deprecated)
-          value = options.get_option(:skip).transform_keys(&:to_s)[key]
-          value = options.get_option(deprecated) if value.nil?
-          Array(value)
-        end
+        def skip_value(key) = Array(options.get_option(:skip).transform_keys(&:to_s)[key])
 
         # Process legacy transfer events and trigger preview generation for completed downloads.
         #

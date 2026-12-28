@@ -572,6 +572,7 @@ components:
               description: >-
                 URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`.
                 Not for the hosts of environment variable `no_proxy`. Exclusive with `pac`.
+                Empty: direct connection, also with environment variable `http_proxy`.
             pac:
               type: string
               title: Proxy auto-configuration script (PAC), JavaScript code with function `FindProxyForURL`

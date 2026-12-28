@@ -247,7 +247,7 @@ module Aspera
             Environment.instance.hidden_silent = BoolValue.true?(Parser.get_from_list(v.to_s, 'ui hidden_silent', BoolValue::ALL))
           when :command
             Environment.instance.browser_command = v.nil? || v.empty? ? nil : v.map(&:to_s)
-          # Same state as deprecated options `interactive` and `ask_options` (`nil`: default `false`)
+          # `nil`: default `false`
           when :interactive then @context.options.ask_missing_mandatory = !v.nil? && BoolValue.true?(v)
           when :ask_optional then @context.options.ask_missing_optional = !v.nil? && BoolValue.true?(v)
           else Aspera.error_unexpected_value(k, type: BadArgument) { 'ui sub-option (mode, web_auth, hidden_silent, command, interactive, ask_optional)' }
@@ -295,11 +295,11 @@ module Aspera
 
       private
 
-      # Take the locks of option `lock` (and deprecated `lock_port`), released by `release_locks`.
+      # Take the locks of option `lock`, released by `release_locks`.
       # @return [Boolean] `true` if all the locks set are taken (or none is set), `false` if another process holds one
       def acquire_locks
         lock = (@context.options.get_option(:lock) || {}).transform_keys(&:to_sym)
-        port = lock[:port] || @context.options.get_option(:lock_port)
+        port = lock[:port]
         unless port.nil?
           begin
             Log.log.debug { "Opening lock port #{port}" }
@@ -598,30 +598,30 @@ module Aspera
           on_set: Environment.instance.method(:file_illegal_characters=)
         )
         # Shorthand of `log.level`, not deprecated (as `format` for `out.format`)
-        @context.options.declare(:log_level, description: 'Log level (also: --log.level)', allowed: Log::LEVELS, default: Log.instance.level, on_set: Log.instance.method(:level=))
+        @context.options.declare(:log_level, description: 'Log level (also: --log.level)', allowed: Log::LEVELS, default: Log.instance.level, on_set: @context.options.key_setter(:log_level, 'log.level', same_source: true))
         @context.options.declare(:log, description: 'Logging options', on_set: method(:option_log=), schema: Schema::Registry::LOG_OPTIONS)
-        @context.options.declare(:log_format, description: 'Log formatter', allowed: [Proc, Logger::Formatter, String], on_set: Log.instance.method(:formatter=), deprecation: {last: '4.30.0', message: 'use --log.format'})
-        @context.options.declare(:logger, description: 'Logging method', allowed: Log::LOG_TYPES, on_set: Log.instance.method(:logger_type=), deprecation: {last: '4.30.0', message: 'use --log.type'})
+        @context.options.declare(:log_format, description: 'Log formatter', allowed: [Proc, Logger::Formatter, String], deprecation: {last: '4.30.0', message: 'use --log.format', key: 'log.format'})
+        @context.options.declare(:logger, description: 'Logging method', allowed: Log::LOG_TYPES, deprecation: {last: '4.30.0', message: 'use --log.type', key: 'log.type'})
         @context.options.declare(:security, description: 'Security restrictions', on_set: Security.instance.method(:options=), schema: Schema::Registry::SECURITY_OPTIONS)
         @context.options.declare(
           :lock, description: 'Prevent dual execution of a command, e.g. in cron',
           allowed: [Hash, String], shorthand: 'port', schema: Schema::Registry::LOCK_OPTIONS
         )
-        @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER, deprecation: {last: '4.30.0', message: 'use --lock.port'}, security: :low)
+        @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER, deprecation: {last: '4.30.0', message: 'use --lock.port', key: 'lock.port'}, security: :low)
         @context.options.declare(:once_only, description: 'Process only new items (some commands)', allowed: Option::Type::BOOLEAN, default: false)
         @context.options.declare(:dry_run, description: 'Do not perform changes, only show what would be done', allowed: Option::Type::BOOLEAN, default: false)
         # Secrets in clear in the logs of the process: not for a client of the MCP server, as logs are for the operator (the value of the server is its default)
         @context.options.declare(
-          :log_secrets, description: 'Show passwords in logs', allowed: Option::Type::BOOLEAN, default: Secret::Hider.instance.log_secrets, on_set: Secret::Hider.instance.method(:log_secrets=), security: :low,
-          deprecation: {last: '4.30.0', message: 'use --log.secrets'}
+          :log_secrets, description: 'Show passwords in logs', allowed: Option::Type::BOOLEAN, default: Secret::Hider.instance.log_secrets, security: :low,
+          deprecation: {last: '4.30.0', message: 'use --log.secrets', key: 'log.secrets'}
         )
         @context.options.declare(
           :temp, description: 'Temporary files',
           allowed: [Hash, String], shorthand: 'folder', schema: Schema::Registry::TEMP_OPTIONS,
           on_set: method(:option_temp=)
         )
-        @context.options.declare(:clean_temp, description: 'Cleanup temporary files on exit', allowed: Option::Type::BOOLEAN, on_set: TempFileManager.instance.method(:cleanup_on_exit=), deprecation: {last: '4.27.5', message: 'use --temp.clean'})
-        @context.options.declare(:temp_folder, description: 'Temporary folder', on_set: TempFileManager.instance.method(:global_temp=), deprecation: {last: '4.27.5', message: 'use --temp.folder'}, complete: :folder, security: :low)
+        @context.options.declare(:clean_temp, description: 'Cleanup temporary files on exit', allowed: Option::Type::BOOLEAN, deprecation: {last: '4.27.5', message: 'use --temp.clean', key: 'temp.clean'})
+        @context.options.declare(:temp_folder, description: 'Temporary folder', deprecation: {last: '4.27.5', message: 'use --temp.folder', key: 'temp.folder'}, complete: :folder, security: :low)
         @context.options.declare(:pid_file, description: 'Write process identifier to file, delete on exit', complete: :file, security: :low)
         @context.options.declare(
           :parser, description: 'Default parser for structured parameters and options',

@@ -260,12 +260,11 @@ module Aspera
         option :version_check_days, description: 'Period in days to check new version (zero to disable)',             allowed: Option::Type::INTEGER, default: DEFAULT_CHECK_NEW_VERSION_DAYS
         option :plugin,             description: 'Plugins: folders where they are looked up, and markets', schema: Schema::Registry::PLUGIN_OPTIONS
         option :plugin_folder,      description: "Folders where to find additional plugins (#{SpecialValues::DEF}: folder plugins of the configuration folder)", allowed: Option::Type::STRING_ARRAY, complete: :folder, security: :low,
-          on_set: :plugin_folder_converted, deprecation: {last: '4.30.0', message: 'use --plugin.folder'}
+          deprecation: {last: '4.30.0', message: 'use --plugin.folder', key: 'plugin.folder'}
         option :smtp,               schema: Schema::Registry::SMTP_OPTIONS
         option :notify,             schema: Schema::Registry::NOTIFY_OPTIONS
-        # Deprecated options: read when the key of option `notify` is not set, see `Mailer.notify_value`
-        option :notify_to,          description: 'Email: Recipient for notification of transfers', deprecation: {last: '4.30.0', message: 'use --notify.to'}
-        option :notify_template,    description: 'Email: ERB template for notification of transfers', security: :low, deprecation: {last: '4.30.0', message: 'use --notify.template'}
+        option :notify_to,          description: 'Email: Recipient for notification of transfers', deprecation: {last: '4.30.0', message: 'use --notify.to', key: 'notify.to'}
+        option :notify_template,    description: 'Email: ERB template for notification of transfers', security: :low, deprecation: {last: '4.30.0', message: 'use --notify.template', key: 'notify.template'}
         option :cache_tokens,       description: 'Save and reuse OAuth tokens', allowed: Option::Type::BOOLEAN, default: true
         option :expand_mounts,      description: 'Commands: list commands of sub-trees provided by another plugin', allowed: Option::Type::BOOLEAN, default: false
         # `on_set` callbacks of HTTP options are methods of `http_config`
@@ -296,15 +295,6 @@ module Aspera
         end
 
         completion_commands
-
-        # `on_set` callback of the deprecated option `plugin_folder`: its value is the key `folder` of option `plugin`,
-        # with less priority than a value of option `plugin` from any source (a configuration with the former option, and the new one on the command line)
-        # @param value [Array<String>] Folders
-        def plugin_folder_converted(value)
-          # Not the initial value of the option (a list option without default is empty, set while it is declared): only a value given by the user
-          return if value.nil? || !options.option_declared?(:plugin_folder) || options.option_def(:plugin_folder).source.eql?(:default)
-          options.set_option(:plugin, {PluginEnvironment::FOLDER_KEY => value}, source: :plugin_preset, warn_deprecation: false, configured: true)
-        end
 
         # `on_set` callback of option `preset`
         # @param value [String, Hash] preset name, or set of option values

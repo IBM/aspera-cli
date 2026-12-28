@@ -27,7 +27,8 @@ module Aspera
         # @param on_set     [Symbol, Proc, #call, nil] `on_set` callback (see Option)
         # @param shorthand   [String, nil]             For a `Hash` option: a `String` value is stored as `{shorthand => value}`
         # @param deprecation [Hash, nil]               Deprecation `{last:, message:}` forwarded to options.declare (see `Deprecation`):
-        #                                              in a bundle with a `version`, `last` is a version of the bundle, else of the gem
+        #                                              in a bundle with a `version`, `last` is a version of the bundle, else of the gem.
+        #                                              For an option replaced by a key of a `Hash` option: also `key:`, e.g. `'out.level'`
         # @param schema      [String, nil]             Schema reference (e.g. "opts:components.schemas.Foo");
         #                                              when description: is nil, the schema title or first description line is used
         # @param complete    [Symbol, nil]             Values proposed by shell completion, one of `Complete::KINDS`
