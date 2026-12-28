@@ -378,6 +378,9 @@ module Aspera
             '-font', @options.thumb_text_font,
             '-pointsize', 12,
             '-fill', 'black', # Font color.
+            # Characters of a page, also those cut at its width: ImageMagick refuses more than 32768 by default (e.g. minified JSON).
+            # The text has at most `TEXT_MAX_BYTES`, and the line breaks that ImageMagick adds
+            '-define', "text:max-glyphs=#{2 * TEXT_MAX_BYTES}",
             # First page only
             "text:#{text_file}[0]",
             '+page',

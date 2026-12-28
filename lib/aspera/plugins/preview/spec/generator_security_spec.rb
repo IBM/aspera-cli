@@ -117,6 +117,14 @@ module Aspera
               width, height = pixels(generate('long.txt')).split(':').first.split('x').map(&:to_i)
               expect([width, height].max).to(be <= 800 + 16)
             end
+
+            # ImageMagick refuses more than 32768 characters in a page by default, also those that are not visible
+            it 'renders a text with a very long line, or many long lines, e.g. minified JSON or CSV' do
+              {'minified.txt' => '{"key":"é"},' * 10_000, 'table.txt' => "#{'a,b;' * 200}\n" * 1000}.each do |name, content|
+                write(name, content)
+                expect(pixels(generate(name)).split(':').first.split('x').map(&:to_i)).to(all(be_between(50, 800 + 16)), name)
+              end
+            end
           end
 
           describe 'images' do
