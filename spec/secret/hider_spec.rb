@@ -104,7 +104,7 @@ RSpec.describe(Aspera::Secret::Hider) do
 
     it 'hides private keys' do
       pem = "-----BEGIN RSA PRIVATE KEY-----\n#{secret}\n-----END RSA PRIVATE KEY-----\n"
-      expect(log(pem)).not_to(include(secret))
+      expect(log("a #{pem}b")).to(eq('a -----BEGIN RSA PRIVATE KEY-----🔑-----END RSA PRIVATE KEY-----b'))
     end
 
     it 'hides private keys of all kinds, not public keys' do
@@ -141,6 +141,39 @@ RSpec.describe(Aspera::Secret::Hider) do
 
     it 'keeps end of line and following lines after a logged secret' do
       expect(hider.hide_secrets_in_string("a --secret=#{secret}\nnext\n", all: true)).to(eq("a --secret=🔑\nnext\n"))
+    end
+
+    it 'hides the value of the last key of a word, and of a key with a long name' do
+      expect(hider.hide_secrets_in_string("token:token: #{secret}", all: true)).to(eq('token:token: 🔑'))
+      expect(hider.hide_secrets_in_string("?a?access_key=?token=#{secret}#a", all: true)).to(eq('?a?access_key=?token=🔑#a'))
+      name = "#{'a b' * 100}_token"
+      expect(hider.hide_secrets_in_string(%Q({"#{name}":"#{secret}"}), all: true)).to(eq(%Q({"#{name}":"🔑"})))
+    end
+
+    # The text may come from a client of `mcp server` or from a remote server.
+    # CPU time, not elapsed time: about 0.1 second for a time linear in the size of the text, minutes (or a stack overflow) if it grows with its square
+    {
+      'a quote, then names of secrets'                       => ['"', 'token', ''],
+      'a quote, then names of secrets with spaces'           => ['"', 'token ', ''],
+      'the name of a secret, then spaces'                    => ['"token', ' ', ''],
+      'keys without value'                                   => ['', ':token', ' "'],
+      'a key, then separators'                               => ['token', ':', '"'],
+      'keys that are not secrets, in logged data'            => ['', 'access_key=', 'abcde'],
+      'keys that are not secrets, in the query of a URL'     => ['', '?access_key=', 'abcde'],
+      'many question marks, without key'                     => ['?token', '?', ''],
+      'keys that are not secrets, with characters not ASCII' => ['é', '"token_type":"a",', '']
+    }.each do |title, (first, repeated, last)|
+      it "reads a long text in a time linear in its size: #{title}" do
+        text = "#{first}#{repeated * (200_000 / repeated.length)}#{last}"
+        timeout = Regexp.timeout
+        # Stops the example if the time is not linear
+        Regexp.timeout = 20
+        start = Process.times.utime
+        expect(hider.hide_secrets_in_string(text, all: true).length).to(be <= text.length)
+        expect(Process.times.utime - start).to(be < 5)
+      ensure
+        Regexp.timeout = timeout
+      end
     end
   end
 

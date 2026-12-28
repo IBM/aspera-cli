@@ -202,6 +202,7 @@ Highlights:
   * `server`: arguments and short options that the command did not use were ignored. The result is an error, with the result of the command, which was executed without them.
   * `server`: `--out.fields` applies to the result of a command (list or single object), as on the command line with format `json` (it was ignored).
   * `server`: the options of a command (e.g. `--log.level`, `--ui.mode`, `--parser`, `--node-api`) changed the settings of the next commands, also of other clients: they are set back when the command ends. The server runs one command at a time.
+  * `server`: a long text (e.g. 200 KB) with many names of secrets (e.g. `token`, `access_key=`) in a command or its result kept all the clients waiting for minutes, or failed with `stack level too deep`, while the secrets to hide were searched. Same for the lines of the logs, of any command.
 * `config`:
   * `ascp install` (also `transferd install`) with `--http.retry_on_error=yes` (formerly `--http-options.retry_on_error=yes`): when the download of the SDK archive was retried after an error, the new attempt was appended to the bytes already received, and the archive was corrupt.
   * `ascp logs` (also `server logs`): log files with the line endings of Windows (CR LF) are read as the others: the role and the user of a session were wrong (e.g. `server` instead of `client`).

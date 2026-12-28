@@ -42,12 +42,15 @@ module Aspera
       FORM_CREDENTIALS = %w[code code_verifier assertion].freeze
       # boolean values as text: not secrets, even for a name that denotes a secret (e.g. `show_secrets`)
       BOOLEAN_TEXTS = %w[yes no true false].freeze
-      # min length of hidden secrets, use `+` or `{n,}`
-      SECRET_LENGTH = '{5,}'
+      # min length of the value of a key in logged data (`key: value`, without quotes)
+      LOGGED_VALUE_LENGTH = 5
       # min length of a declared secret value to be hidden inside a string: shorter ones are hidden only when they are the whole string,
       # else common words would be hidden (e.g. password `aspera` in URLs), or optionally as a word (`short_in_text`)
       VALUE_IN_STRING_LENGTH = 8
-      # regex that define named captures :begin and :end, and :key for the name of a key (not hidden if it is not a secret, see `KEY_FALSE_POSITIVES`)
+      # regex that define named captures :begin and :end, and :key for the name of a key (not hidden if it is not a secret, see `KEY_FALSE_POSITIVES`).
+      # A value without quotes may contain other keys: the regex stops before it, a second one, with :end, reads it if the key is a secret.
+      # The text may come from a client (`mcp server`) or a remote server: the time must be linear in its size, whatever it is.
+      # So a name is read once (`*+`), and what cannot contain a secret is matched without :begin (or :end), not to be read again (see `hide_pattern`).
       REGEX_LOG_REPLACES = [
         # private key values, e.g. `PRIVATE`, `RSA PRIVATE`, `ENCRYPTED PRIVATE`, `OPENSSH PRIVATE` (place first); a public key is not a secret
         /(?<begin>--+BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY--+)[[:ascii:]]+?(?<end>--+?END (?:[A-Z0-9]+ )*PRIVATE KEY--+)\n*/,
@@ -56,17 +59,24 @@ module Aspera
         # env var ascp exec
         /(?<begin> (?:#{ASCP_ENV_SECRETS.join('|')})=)[^ \n]+(?<end> |$)/,
         # rendered JSON or Ruby (quoted key or legacy symbol key: `"k":"v"`, `"k" => "v"`, `:k=>"v"`)
-        /(?<begin>(?:(?<quote>["'])|:)(?<key>[^"':=]*(?:#{ALL_SECRETS.join('|')})[^"':=]*)\k<quote>? *(?:=>|:) *")(?:[^"\\]|\\.)+(?<end>")/i,
+        /(?<begin>(?:(?<quote>["'])|:)(?=[^"':=]*?(?:#{ALL_SECRETS.join('|')}))(?<key>[^"':=]*+)\k<quote>? *(?:=>|:) *")(?:[^"\\]|\\.)+(?<end>")/i,
         # rendered Ruby 3.4+ symbol key: `k: "v"`
-        /(?<begin>\b(?<key>\w*(?:#{ALL_SECRETS.join('|')})\w*): *")(?:[^"\\]|\\.)+(?<end>")/i,
+        /(?<begin>\b(?=\w*?(?:#{ALL_SECRETS.join('|')}))(?<key>\w*+): *")(?:[^"\\]|\\.)+(?<end>")/i,
         # rendered Ruby Struct or object: `k="v"`, `@k="v"`
-        /(?<begin>@?\b(?<key>\w*(?:#{ALL_SECRETS.join('|')})\w*)=")(?:[^"\\]|\\.)+(?<end>")/i,
+        /(?<begin>@?\b(?=\w*?(?:#{ALL_SECRETS.join('|')}))(?<key>\w*+)=")(?:[^"\\]|\\.)+(?<end>")/i,
         # query parameter of URL: `?token=v` or `&client_secret=v`
-        /(?<begin>[?&](?<key>[^=&\s"]*(?:#{KEY_SECRETS.join('|')})[^=&\s"]*)=)[^&\s"#]+(?<end>)/i,
+        [
+          /(?<begin>[?&](?=[^=&\s"]*?(?:#{KEY_SECRETS.join('|')}))(?<key>[^=&\s"]*+)=)(?=[^&\s"#])|[?&][^=&\s"]*+/i,
+          /\G[^&\s"#]++(?<end>)/
+        ],
         # query parameter of URL, OAuth credential: `?code=v`
         /(?<begin>[?&](?:#{FORM_CREDENTIALS.join('|')})=)[^&\s"#]+(?<end>)/,
-        # logged data (:key is the end of the name, e.g. `_key` of `access_key: v`)
-        /(?<begin>(?<key>#{NON_ENV_SECRETS.join('|')})[ =:]+)[^ "\n]#{SECRET_LENGTH}(?<end>$)/i,
+        # logged data, up to the end of the line (:key is the end of the name, e.g. `_key` of `access_key: v`)
+        [
+          /(?<begin>(?<key>#{NON_ENV_SECRETS.join('|')})[ =:]+)(?=[^ "\n]{#{LOGGED_VALUE_LENGTH}})/i,
+          # Not the end of the line: no key in this word has a value, but the last one if a space follows it, e.g. `token:token: v`
+          /\G(?:[^ "\n]++(?<end>$)|(?:(?!(?:#{NON_ENV_SECRETS.join('|')})[=:]*[ ])[^ "\n])*+)/i
+        ],
         # cred in http dump
         /(?<begin>(?:#{HTTP_SECRETS.join('|')}): )[^\\]+(?<end>\\)/i
       ].freeze
@@ -112,7 +122,7 @@ module Aspera
       REGEX_NAME_WORD = /\A(?:[A-Z]*[a-z]*\d*|\d+[a-z]*)\z/
       # A character that is not in the name of a key in a log line (see `false_positive_key?`)
       REGEX_NOT_IN_KEY = /[\s,;{}\[\]()<>@#|"':=&?]/
-      private_constant :HIDDEN_PASSWORD, :ASCP_ENV_SECRETS, :KEY_SECRETS, :HTTP_SECRETS, :ALL_SECRETS, :NON_ENV_SECRETS, :KEY_FALSE_POSITIVES, :BOOLEAN_TEXTS, :SECRET_LENGTH, :VALUE_IN_STRING_LENGTH, :REGEX_LOG_REPLACES, :REGEX_SERIALIZED_PAIRS,
+      private_constant :HIDDEN_PASSWORD, :ASCP_ENV_SECRETS, :KEY_SECRETS, :HTTP_SECRETS, :ALL_SECRETS, :NON_ENV_SECRETS, :KEY_FALSE_POSITIVES, :BOOLEAN_TEXTS, :LOGGED_VALUE_LENGTH, :VALUE_IN_STRING_LENGTH, :REGEX_LOG_REPLACES, :REGEX_SERIALIZED_PAIRS,
         :FORM_CREDENTIALS, :REGEX_COOKIE_HEADER, :REGEX_COOKIE_PAIR, :REGEX_QUERY_ENCODED, :REGEX_NOT_IN_KEY, :REGEX_URL_AUTHORITY, :REGEX_URL_PART,
         :URL_SCHEME_BYTES, :URL_SCHEME_FIRST_BYTES, :URL_SCHEME_MAX_LENGTH, :REGEX_URL_REST, :URL_TOKEN_MIN_LENGTH, :URL_TOKEN_MIN_ENTROPY, :REGEX_NAME_SEPARATORS, :REGEX_NAME_WORD
       attr_accessor :log_secrets
@@ -462,26 +472,48 @@ module Aspera
       end
 
       # @param text   [String] Text
-      # @param reg_ex [Regexp] One of `REGEX_LOG_REPLACES`
+      # @param reg_ex [Regexp, Array<Regexp>] One of `REGEX_LOG_REPLACES`: for a value without quotes, the regex of the key, and the one of the value
       # @param marker [String] Placeholder
       # @return [String] Text with the values matched by reg_ex replaced by placeholder, but the values of keys that are not secrets (as `secret?`)
       def hide_pattern(text, reg_ex, marker)
-        text.gsub(reg_ex) do
+        reg_ex, value_reg_ex = *reg_ex
+        result = String.new(encoding: text.encoding)
+        # In bytes of text: end of the part already in the result, and start of the part to search
+        copied = position = 0
+        while text.byteindex(reg_ex, position)
           match = Regexp.last_match
-          next "#{match[:begin]}#{marker}#{match[:end]}" unless match.names.include?('key') && false_positive_key?(match)
-          # Not a secret: its value may contain others, e.g. `&token=` after `access_key=` for "logged data"
-          value = match[0][match[:begin].length...(match[0].length - match[:end].length)]
-          "#{match[:begin]}#{hide_pattern(value, reg_ex, marker)}#{match[:end]}"
+          position = match.byteoffset(0).last
+          next if match[:begin].nil?
+          # Not a secret: its value, if without quotes, may contain others, e.g. `&token=` after `access_key=` for "logged data"
+          next if match.names.include?('key') && false_positive_key?(match)
+          value_start = match.byteoffset(:begin).last
+          unless value_reg_ex.nil?
+            text.byteindex(value_reg_ex, position)
+            match = Regexp.last_match
+            position = match.byteoffset(0).last
+            next if match[:end].nil?
+          end
+          result << text.byteslice(copied...value_start) << marker << match[:end]
+          copied = position
         end
+        result << text.byteslice(copied..)
       end
 
       # @param match [MatchData] Match of a regex of `REGEX_LOG_REPLACES` with a named capture :key
       # @return [Boolean] `true` if the key is not a secret (see `secret?`). Its name ends with the capture, and starts after the last character that
       #   cannot be in a name, e.g. `access_key` for `_key` in `data: access_key: v`, `token_type` for ` {token_type` in `text: {token_type: "v"}`
       def false_positive_key?(match)
-        head = match.string[0, match.end(:key)]
-        start = head.rindex(REGEX_NOT_IN_KEY)
-        keyword = start.nil? ? head : head[(start + 1)..]
+        key = match[:key]
+        inside = key.rindex(REGEX_NOT_IN_KEY)
+        keyword =
+          if inside.nil?
+            # Only the text before the key is read, up to the start of the name: there may be many keys in a long text
+            first, last = match.byteoffset(:key)
+            before = match.string.byterindex(REGEX_NOT_IN_KEY, first)
+            match.string.byteslice((before.nil? ? 0 : before + 1)...last)
+          else
+            key[(inside + 1)..]
+          end
         !@additional_keys.include?(keyword) && false_positive?(keyword.downcase)
       end
 
