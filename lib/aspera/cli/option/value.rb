@@ -300,9 +300,11 @@ module Aspera
         end
 
         # A key not declared in the schema has the `x-security` of `additionalProperties` (a schema) at the top level of the option, e.g. a setter of `Net::HTTP` in `http`.
+        # A plain value is the one of the shorthand key (e.g. `--temp=/tmp` is `temp.folder`): it has the level of this key.
         # @param value [Object] Value of the option
         # @raise [BadArgument] If a sub-option with `x-security` in the schema is present and refused at current level
         def check_sub_options_security(value)
+          value = {@shorthand => value} if @shorthand && value.is_a?(String)
           return unless @schema && value.is_a?(Hash)
           reader = Schema::Registry.instance.reader(@schema)
           declared = Set.new

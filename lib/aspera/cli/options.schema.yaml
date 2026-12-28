@@ -195,6 +195,8 @@ components:
           type: integer
           minimum: 1
           maximum: 65535
+          # The client chooses a local port to open: refused at levels medium and high (as key `file`)
+          x-security: low
           description: >-
             Local TCP port opened (`127.0.0.1`) while the command runs: a second instance cannot open it.
             Not shared by containers: each one has its own network.

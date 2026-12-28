@@ -607,7 +607,7 @@ module Aspera
           :lock, description: 'Prevent dual execution of a command, e.g. in cron',
           allowed: [Hash, String], shorthand: 'port', schema: Schema::Registry::LOCK_OPTIONS
         )
-        @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER, deprecation: {last: '4.30.0', message: 'use --lock.port'})
+        @context.options.declare(:lock_port, description: 'Prevent dual execution of a command, e.g. in cron', allowed: Option::Type::INTEGER, deprecation: {last: '4.30.0', message: 'use --lock.port'}, security: :low)
         @context.options.declare(:once_only, description: 'Process only new items (some commands)', allowed: Option::Type::BOOLEAN, default: false)
         @context.options.declare(:dry_run, description: 'Do not perform changes, only show what would be done', allowed: Option::Type::BOOLEAN, default: false)
         # Secrets in clear in the logs of the process: not for a client of the MCP server, as logs are for the operator (the value of the server is its default)

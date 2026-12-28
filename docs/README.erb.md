@@ -3206,6 +3206,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `ui`, key `command` | Command executed to open a URL |
 | Option `sdk`, keys `url`, `locations` and `folder` (and deprecated options `sdk_url`, `locations_url`, `sdk_folder`) | The SDK, including `ascp`, is downloaded from this location, then executed, or executed from this folder |
 | Option `out`, key `file` (and `output`), option `pid_file` | Write (or truncate, or delete) a file chosen by the client |
+| Option `temp`, key `folder` (and deprecated option `temp_folder`), option `lock`, keys `file` and `port` (and deprecated option `lock_port`), also as a plain value (`--temp=<FOLDER>`, `--lock=<PORT>`) | Folder of temporary files, file created, or local port opened, chosen by the client |
 | Option `out`, key `secrets` (and deprecated option `show_secrets`) | Secrets in clear in the results: those of the configuration are the ones of the operator |
 | Option `log`, key `secrets` (and deprecated option `log_secrets`) | Secrets in clear in the logs of the process, that are the ones of the operator (for example, the logs of the MCP server) |
 | Option `home` | Configuration folder: its presets, and its folder `plugins` (Ruby code) are used |
@@ -6351,6 +6352,7 @@ This avoids situations such as:
 
 A plain value is the `port`, for example: `--lock=12345`.
 Option `lock_port` is deprecated: use `--lock.port` (an option preset with `lock_port` still works).
+At [Security Level](#security-level) `medium` and `high`, the locks are those of the configuration or of the environment (`<%=opt_env :lock%>`): option `lock` is refused on the command line.
 
 If another instance holds a lock, the command is not executed: a warning is displayed, and the exit code is 0, so that a scheduler does not report an error.
 The locks are released when the command ends, also if the process is killed.

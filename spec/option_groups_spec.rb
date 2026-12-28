@@ -10,7 +10,9 @@ require_relative '../lib/aspera/plugins/xfer/ascp_actions'
 require_relative '../lib/aspera/ascp/installation'
 require_relative '../lib/aspera/products/transferd'
 require_relative '../lib/aspera/schema/registry'
+require 'socket'
 require 'tmpdir'
+require 'yaml'
 
 # Options that group former flat options (`sdk`, `notify`, `ui`, `log`): a deprecated option still works, with a warning, and sets the same value as the key of the new option.
 # Option `tls` is in `http_spec.rb`, option `skip` of `preview` in its plugin spec.
@@ -176,6 +178,53 @@ module Aspera
               expect { options_of('--security.level=high', option) }.to(raise_error(BadArgument, /option ui.command: disabled by security level high/))
             end
           end
+        end
+      end
+
+      # A plain value is the one of the shorthand key: it has the level of this key
+      describe 'option temp' do
+        folder_forms = ['--temp.folder=%s', '--temp=%s', '--temp=@json:{"folder":"%s"}', '--temp-folder=%s'].freeze
+        %w[medium high].each do |level|
+          folder_forms.each do |form|
+            it "refuses the folder at level #{level}: #{form.sub('%s', '<FOLDER>')}" do
+              expect { options_of("--security.level=#{level}", format(form, home)) }.to(raise_error(BadArgument, /option temp[._]folder: disabled by security level #{level}/))
+            end
+          end
+        end
+
+        it 'accepts the other keys at level high' do
+          expect { options_of('--security.level=high', '--temp.clean=no') }.not_to(raise_error)
+        end
+
+        it 'takes a plain value as the folder at level low' do
+          expect(options_of("--temp=#{home}").get_option(:temp).transform_keys(&:to_s)['folder']).to(eq(home))
+        end
+      end
+
+      # The port is opened on the local host while the command runs
+      describe 'option lock' do
+        # @return [Integer] a local TCP port free at the time of the call
+        def free_port
+          server = TCPServer.new('127.0.0.1', 0)
+          server.addr[1]
+        ensure
+          server&.close
+        end
+
+        port_forms = ['--lock.port=%s', '--lock=%s', '--lock=@json:{"port":%s}', '--lock-port=%s'].freeze
+        %w[medium high].each do |level|
+          port_forms.each do |form|
+            it "refuses the port at level #{level}: #{form.sub('%s', '<PORT>')}" do
+              expect { options_of("--security.level=#{level}", format(form, free_port)) }.to(raise_error(BadArgument, /option lock[._]port: disabled by security level #{level}/))
+            end
+          end
+        end
+
+        it 'takes the port of the configuration at level high' do
+          port = free_port
+          File.write(File.join(home, 'config.yaml'), {'config' => {'version' => VERSION}, 'default' => {'config' => 'glob'}, 'glob' => {'lock' => {'port' => port}}}.to_yaml)
+          runner = Runner.new(['config', 'echo', 'x', '--version-check-days=0', '--security.level=high'], main_folder: home).tap(&:run_with_result)
+          expect(runner.context.options.get_option(:lock).transform_keys(&:to_s)).to(eq('port' => port))
         end
       end
 
