@@ -29,6 +29,8 @@ properties:
     description: >-
       Path to the certificate authority file (PEM) that signed the certificate of an existing daemon (`start` is `false`)
       that has `tls` enabled in its configuration. A self-signed certificate is its own authority.
+    # A local file that the client chooses as the authority of the daemon: TLS trust, as `trusted_certs` of agent `direct`, allowed at level `low` only
+    x-security: low
   ascp_args:
     type: array
     description: >-

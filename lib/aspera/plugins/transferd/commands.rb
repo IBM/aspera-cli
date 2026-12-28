@@ -66,7 +66,10 @@ module Aspera
             :status, description: 'Show the state of the service (the API key is not shown)', security: :medium,
             arguments: [service_config_arg],
             action: lambda do |config:, **|
-              transferd_service { |host, sdk_folder, _dry_run| Cli::Result::SingleObject.new(Service.status(config, sdk_folder, host: host)) }
+              transferd_service do |host, sdk_folder, _dry_run|
+                check_unit_dir(config, host)
+                Cli::Result::SingleObject.new(Service.status(config, sdk_folder, host: host))
+              end
             end
           )
           command(
@@ -131,7 +134,8 @@ module Aspera
 
         option :url,     description: 'Client commands: endpoint of the running daemon, e.g. 127.0.0.1:55002'
         option :api_key, description: 'Client commands: API key of the daemon, if its authentication is enabled'
-        option :ca_file, description: 'Client commands: certificate authority (PEM file) of the daemon, if its TLS is enabled'
+        # The client would choose the authority that the daemon is checked with: level low only, unless read from the configuration (as `tls.trusted_certs`)
+        option :ca_file, description: 'Client commands: certificate authority (PEM file) of the daemon, if its TLS is enabled', security: :low
 
         # Install the transfer SDK (ascp + transferd) from a URL or using the default source.
         # Version defaults to `Cli::Info::SDK_VERSION`; pass `LATEST` as argument to install the latest available version.
@@ -249,6 +253,28 @@ module Aspera
           sdk_folder = sdk_folder_option
           Aspera.assert(!Ascp::Installation.product_selector?(sdk_folder), type: Cli::BadArgument) { 'The service requires a SDK folder, not a product' }
           yield(host, sdk_folder, dry_run)
+        end
+
+        # `service status` tells if the unit file exists in `service.unit_dir`, and reads it.
+        # At level `medium`, a folder other than the default one is a path of the client, read as any other (`security.allowed_paths`),
+        # with the same error for a missing folder and for a folder out of them. The unit file can be a link to a file elsewhere: checked too.
+        # @param config [Hash]          `CONFIG`
+        # @param host   [Service::Host] Access to the system
+        # @return [nil]
+        # @raise [Cli::BadArgument] If reading this folder is refused at current level
+        def check_unit_dir(config, host)
+          security = Cli::Security.instance
+          return if security.level.eql?(:low)
+          service = Service.service_options(config)
+          return if service['unit_dir'].eql?(Service::DEFAULT_UNIT_DIR)
+          unit_dir = host.path(service['unit_dir'])
+          unit_file = File.join(unit_dir, "#{service['name']}.service")
+          paths = [unit_dir]
+          paths.push(unit_file) if File.exist?(unit_file) || File.symlink?(unit_file)
+          paths.each { |path| security.readable_path(path) }
+          nil
+        rescue Cli::BadArgument => e
+          raise Cli::BadArgument, "service.unit_dir: #{e.message}"
         end
 
         # @param steps [Array<String>] Actions done, or to do with `--dry-run=yes`

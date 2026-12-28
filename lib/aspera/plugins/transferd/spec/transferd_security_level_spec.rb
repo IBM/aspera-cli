@@ -80,6 +80,121 @@ module Aspera
           expect { run('high', 'config', 'ascp', 'install') }.to(raise_error(BadArgument, /command (ascp )?install: disabled by security level high/))
         end
       end
+
+      # The authority that the certificate of the daemon is checked with is a file of the operator (as `tls.trusted_certs`)
+      describe 'certificate authority of the daemon (ca_file)' do
+        let(:fake) do
+          Class.new do
+            attr_reader :calls
+
+            def initialize
+              @calls = []
+            end
+
+            def info(params)
+              @calls.push(params)
+              {'apiVersion' => 'v1'}
+            end
+          end.new
+        end
+        # Address of documentation (RFC 5737): not a local one
+        let(:daemon_url) { '192.0.2.1:55002' }
+
+        before { described_class.daemon_client = fake }
+
+        after { described_class.daemon_client = nil }
+
+        %w[medium high].each do |level|
+          it "is refused at level #{level} in option ca_file given by the client" do
+            expect { run(level, 'transferd', 'info', "--url=#{daemon_url}", '--ca-file=/path/ca.pem') }
+              .to(raise_error(BadArgument, /option ca_file: disabled by security level #{level}/))
+            expect(fake.calls).to(be_empty)
+          end
+
+          it "is refused at level #{level} in option transfer given by the client" do
+            expect { run(level, 'transferd', 'info', %Q(--transfer=@json:{"agent":"transferd","url":"#{daemon_url}","ca_file":"/path/ca.pem"})) }
+              .to(raise_error(BadArgument, /option transfer\.ca_file: disabled by security level #{level}/))
+            expect(fake.calls).to(be_empty)
+          end
+        end
+
+        it 'is used at level high when read from the configuration' do
+          File.write(File.join(home, 'config.yaml'), {
+            'config' => {'version' => VERSION},
+            'daemon' => {'url' => daemon_url, 'ca_file' => '/path/ca.pem'}
+          }.to_yaml)
+          run('high', 'transferd', 'info', '--preset=daemon')
+          expect(fake.calls).to(eq([{'url' => daemon_url, 'ca_file' => '/path/ca.pem'}]))
+        end
+
+        it 'is used at level low when given by the client' do
+          run('low', 'transferd', 'info', "--url=#{daemon_url}", '--ca-file=/path/ca.pem')
+          expect(fake.calls).to(eq([{'url' => daemon_url, 'ca_file' => '/path/ca.pem'}]))
+        end
+      end
+
+      # `service status` tells if the unit file exists in `service.unit_dir`, and reads it
+      describe 'service status at level medium, folder of the unit file (service.unit_dir)' do
+        let(:root) { Dir.mktmpdir }
+        let(:sdk) { File.join(root, 'sdk') }
+        let(:allowed) { File.join(root, 'allowed') }
+        let(:unit) { %(Environment="TRANSFERD_PORT=55010"\n) }
+        let(:host) do
+          Aspera::Plugins::Transferd::Service::Host.new(
+            root: root, runner: ->(*_cmd) { ['inactive', true] }, listening: ->(_address, _port) { false },
+            os: Environment::OS_LINUX, euid: 0, systemctl: true
+          )
+        end
+
+        before do
+          [sdk, allowed, File.join(root, 'other')].each { |folder| FileUtils.mkdir_p(folder) }
+          File.write(File.join(allowed, 'aspera-transferd.service'), unit)
+          File.write(File.join(root, 'other', 'aspera-transferd.service'), unit)
+          allow(Aspera::Plugins::Transferd::Service::Host).to(receive(:new).and_return(host))
+          # Option `sdk.folder` is not available to a client at this level: the one of the operator
+          allow(Aspera::Plugins::Xfer::AscpActions).to(receive(:sdk_value).and_call_original)
+          allow(Aspera::Plugins::Xfer::AscpActions).to(receive(:sdk_value).with(anything, 'folder').and_return(sdk))
+        end
+
+        after { FileUtils.rm_rf(root) }
+
+        # @param unit_dir [String, nil] Folder of the unit file, below the root of the test host, `nil`: the default one
+        # @return [Hash] Result of `transferd service status`
+        def status(unit_dir)
+          config = unit_dir.nil? ? [] : [%Q(@json:{"service":{"unit_dir":"#{unit_dir}"}})]
+          Runner.new(['transferd', 'service', 'status', *config, %Q(--security=@json:{"level":"medium","allowed_paths":["#{allowed}"]}), '--version-check-days=0']).run_with_result.data
+        end
+
+        it 'reads the unit file of the default folder' do
+          expect(status(nil)).to(include('installed' => false, 'environment' => {}))
+        end
+
+        it 'reads the unit file of a folder of allowed_paths' do
+          expect(status('/allowed')).to(include('installed' => true, 'environment' => {'TRANSFERD_PORT' => '55010'}, 'port' => 55_010))
+        end
+
+        it 'tells that the service is not installed in a folder of allowed_paths' do
+          FileUtils.rm_f(File.join(allowed, 'aspera-transferd.service'))
+          expect(status('/allowed')).to(include('installed' => false))
+        end
+
+        # The same answer for both: the existence of a file out of allowed_paths is not told
+        %w[/other /missing].each do |unit_dir|
+          it "refuses the folder #{unit_dir}, out of allowed_paths" do
+            expect { status(unit_dir) }.to(raise_error(BadArgument, /\Aservice\.unit_dir: no such file in security\.allowed_paths: .*#{unit_dir}\z/))
+          end
+        end
+
+        it 'refuses a unit file that is a link to a file out of allowed_paths' do
+          FileUtils.rm_f(File.join(allowed, 'aspera-transferd.service'))
+          begin
+            File.symlink(File.join(root, 'other', 'aspera-transferd.service'), File.join(allowed, 'aspera-transferd.service'))
+          rescue NotImplementedError, SystemCallError
+            skip('no symbolic link on this system')
+          end
+          expect { status('/allowed') }.to(raise_error(BadArgument, /\Aservice\.unit_dir: no such file in security\.allowed_paths/))
+        end
+      end
     end
   end
 
