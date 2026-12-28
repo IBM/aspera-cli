@@ -571,6 +571,7 @@ components:
               type: string
               description: >-
                 URL of the proxy, without credentials (see `username` and `password`), e.g. `http://proxy.example.com:3128`.
+                Not for a server on the local host.
                 Not for the hosts of environment variable `no_proxy`. Exclusive with `pac`.
                 Empty: direct connection, also with environment variable `http_proxy`.
             pac:

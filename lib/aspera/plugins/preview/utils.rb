@@ -297,8 +297,11 @@ module Aspera
           # @return [Array<String>]
           def input_options(formats) = ['-protocol_whitelist', 'file', '-format_whitelist', formats.join(',')]
 
-          # Environment of ImageMagick: its configuration first in `config`, its temporary files in `folder`
-          def magick_environment(config, folder) = {'MAGICK_CONFIGURE_PATH' => config, 'MAGICK_TEMPORARY_PATH' => folder}
+          # Environment of ImageMagick: its configuration first in `config`, then in the folders of the user (e.g. fonts), its temporary files in `folder`
+          def magick_environment(config, folder)
+            user_paths = ENV.fetch('MAGICK_CONFIGURE_PATH', '')
+            {'MAGICK_CONFIGURE_PATH' => [config, user_paths].reject(&:empty?).join(File::PATH_SEPARATOR), 'MAGICK_TEMPORARY_PATH' => folder}
+          end
 
           # Write the security policy of ImageMagick for the generator.
           # In each domain, the last rule that matches a name decides.

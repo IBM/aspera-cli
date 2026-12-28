@@ -210,6 +210,19 @@ module Aspera
                 .to(raise_error(RuntimeError, /not (?:authorized|allowed)/))
             end
 
+            it 'is read before the configuration of the user' do
+              # Its fonts are then found
+              paths = [nil, '', ['/user1', '/user2'].join(File::PATH_SEPARATOR)].map do |value|
+                stub_const('ENV', ENV.to_h.merge('MAGICK_CONFIGURE_PATH' => value).compact)
+                path = nil
+                allow(Environment).to(receive(:secure_execute)) { |*, env:, **| path = env['MAGICK_CONFIGURE_PATH'] }
+                Utils.magick('null:', folder: folder, read: [])
+                path
+              end
+              policy = File.join(folder, 'magick')
+              expect(paths).to(eq([policy, policy, [policy, '/user1', '/user2'].join(File::PATH_SEPARATOR)]))
+            end
+
             it 'is the one of the server for the formats of images' do
               policy = File.read(File.join(__dir__, '..', 'magick', 'policy.xml'))
               coders = policy[/rights="read" pattern="\{([^}]+)\}"/, 1].split(',')

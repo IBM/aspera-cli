@@ -141,6 +141,31 @@ module Aspera
           expect(run_with("--http-proxy=http://user1:#{password}@b.example.com:3128", named: {'fpac' => pac}).http_config.proxy).to(eq('pac' => pac))
         end
 
+        it 'is used when the PAC script has no value, as without option fpac' do
+          proxy = {'url' => 'http://a.example.com:3128', 'username' => 'user1', 'password' => password}
+          expect(run_with(default: preset.merge('fpac' => nil)).http_config.proxy).to(eq(proxy))
+          expect(run_with(default: {'fpac' => nil}.merge(preset)).http_config.proxy).to(eq(proxy))
+          expect(run_with('--fpac=@none:', default: preset.merge('fpac' => pac)).http_config.proxy).to(eq(proxy))
+          expect(run_with('--fpac=@none:', named: {'fpac' => pac}.merge(preset)).http_config.proxy).to(eq(proxy))
+          expect(run_with('--fpac=@none:', default: {'fpac' => pac}).http_config.proxy).to(eq({}))
+        end
+
+        it 'does not use proxy_credentials, that are for the PAC script' do
+          credentials = {'proxy_credentials' => ['user2', password]}
+          proxy = {'http_proxy' => 'http://a.example.com:3128'}
+          # Any order in a preset
+          [proxy.merge(credentials), credentials.merge(proxy)].each do |values|
+            expect(run_with(default: values).http_config.proxy).to(eq('url' => 'http://a.example.com:3128'))
+          end
+          [proxy, {'fpac' => pac}, credentials].permutation.each do |values|
+            expect(run_with(default: values.reduce(:merge)).http_config.proxy).to(eq('pac' => pac, 'username' => 'user2', 'password' => password))
+          end
+          expect(run_with('--http-proxy=http://b.example.com:3128', named: credentials.merge('fpac' => pac)).http_config.proxy)
+            .to(eq('pac' => pac, 'username' => 'user2', 'password' => password))
+          expect(run_with('--http.proxy.username=user3', default: credentials.merge('http' => {'proxy' => {'pac' => pac}})).http_config.proxy)
+            .to(eq('pac' => pac, 'username' => 'user3', 'password' => password))
+        end
+
         it 'does not send its credentials to the proxy of http.proxy.url' do
           [{default: preset}, {named: preset}].each do |presets|
             expect(run_with('--http.proxy.url=http://b.example.com:3128', **presets).http_config.proxy).to(eq('url' => 'http://b.example.com:3128'))

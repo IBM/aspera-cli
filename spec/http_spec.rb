@@ -262,6 +262,43 @@ module Aspera
           expect(session_of(http, host: 'other.example.com').proxy_address).to(eq('proxy.example.com'))
         end
 
+        proxy_options = ['--http.proxy.url=http://proxy.example.com:3128', '--http-proxy=http://proxy.example.com:3128']
+
+        # As `URI::Generic#find_proxy`, for environment variable `http_proxy`
+        {
+          'http://localhost:9091'              => '127.0.0.1',
+          'http://127.0.0.1:33024'             => '127.0.0.1',
+          'https://[::1]:9092'                 => '::1',
+          'https://name-of-this-host.test:443' => '127.0.1.1'
+        }.each do |url, address|
+          it "connects directly to the local host: #{url}" do
+            allow(IPSocket).to(receive(:getaddress).with(URI.parse(url).hostname).and_return(address))
+            proxy_options.each do |option|
+              http = build_http([option])
+              expect(http.proxies(url)).to(eq([]))
+              session = session_of(http, host: URI.parse(url).hostname)
+              expect([session.proxy_from_env?, session.proxy?]).to(eq([false, false]))
+            end
+          end
+        end
+
+        it 'compares the address of the host with the networks of no_proxy' do
+          ENV['no_proxy'] = '192.0.2.0/24'
+          http = build_http(['--http.proxy.url=http://proxy.example.com:3128'])
+          allow(IPSocket).to(receive(:getaddress).and_return('192.0.2.7'))
+          expect(http.proxies('https://server.example.com')).to(eq([]))
+          allow(IPSocket).to(receive(:getaddress).and_return('198.51.100.7'))
+          expect(http.proxies('https://server.example.com').map(&:to_s)).to(eq(['http://proxy.example.com:3128']))
+        end
+
+        it 'uses the proxy for a host that only the proxy can resolve' do
+          allow(IPSocket).to(receive(:getaddress).and_raise(SocketError))
+          ENV['no_proxy'] = '192.0.2.0/24,other.example.com'
+          http = build_http(['--http.proxy.url=http://proxy.example.com:3128'])
+          expect(http.proxies('https://server.example.com').map(&:to_s)).to(eq(['http://proxy.example.com:3128']))
+          expect(http.proxies('https://other.example.com')).to(eq([]))
+        end
+
         it 'refuses credentials in the URL' do
           expect { build_http(["--http.proxy.url=http://user1:#{URI.encode_www_form_component(password)}@proxy.example.com:3128"]) }
             .to(raise_error(BadArgument, /credentials in http.proxy.username and http.proxy.password/))

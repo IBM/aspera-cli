@@ -19,6 +19,7 @@ require_relative '../ssl'
 require_relative '../proxy_auto_config'
 require_relative '../secret/hider'
 require 'openssl'
+require 'socket'
 require 'uri'
 
 module Aspera
@@ -53,7 +54,9 @@ module Aspera
       # Schemes of `http.proxy.url`: `https` (TLS to the proxy) requires `Net::HTTP#proxy_use_ssl=` (not in Ruby 3.3)
       PROXY_SCHEMES = %w[http https].freeze
 
-      private_constant :CERT_EXT, :SELF_SIGNED_CERT, :DURATION_KEYS, :REST_KEYS, :PROXY_KEYS, :PROXY_SCHEMES
+      # Address of the local host
+      LOOPBACK_ADDRESS = /\A127\.|\A::1\z/
+      private_constant :CERT_EXT, :SELF_SIGNED_CERT, :DURATION_KEYS, :REST_KEYS, :PROXY_KEYS, :PROXY_SCHEMES, :LOOPBACK_ADDRESS
 
       class << self
         # @param value [Numeric, String] Duration: number of seconds, or string, e.g. `12h`, `1d`, `1h 30m`, `0.5`
@@ -97,6 +100,9 @@ module Aspera
         @proxy_pac             = nil
         # Deprecated option `http_proxy`: keys of `PROXY_KEYS`, its credentials are only for its URL
         @http_proxy            = {}
+        # Deprecated option `proxy_credentials`: keys of `PROXY_KEYS`, not for the URL of `http_proxy`
+        @proxy_credentials     = {}
+        @http_proxy_warned     = false
         @ssl_warned_urls       = []
         @certificate_store     = nil
         @certificate_paths     = nil
@@ -172,7 +178,8 @@ module Aspera
 
       # @return [Hash] Proxy: keys of `PROXY_KEYS` that are set, see `#proxy=`
       def proxy
-        @proxy['url'].eql?(@http_proxy['url']) ? @http_proxy.merge(@proxy) : @proxy
+        by_http_proxy = @proxy.key?('url') && @proxy['url'].eql?(@http_proxy['url'])
+        (by_http_proxy ? @http_proxy : @proxy_credentials).merge(@proxy)
       end
 
       # Proxy of the HTTP/S sessions: key `proxy` of option `http`, merged with the current one.
@@ -213,10 +220,11 @@ module Aspera
       end
 
       # Deprecated option `fpac`: PAC script, used instead of the URL of `http_proxy` and its credentials
-      # @param value [String] PAC script
+      # @param value [String, nil] PAC script, `nil`: no script, the proxy of `http_proxy` is used, if any
       # @return [Hash] Value of `http.proxy`
       def proxy_of_pac(value)
-        {'pac' => value, 'url' => nil}
+        return {'pac' => value, 'url' => nil} unless value.nil?
+        @proxy.key?('url') || @http_proxy.empty? ? {'pac' => nil} : {'pac' => nil, 'url' => @http_proxy['url']}
       end
 
       # Deprecated option `proxy_credentials`
@@ -227,7 +235,8 @@ module Aspera
         Aspera.assert(value.nil? || value.length.eql?(2), type: BadArgument) { "Option proxy_credentials: shall have two elements (#{value.length})" }
         username, password = value
         Secret::Hider.instance.add_secret_values(password)
-        {'username' => username, 'password' => password}
+        @proxy_credentials = {'username' => username, 'password' => password}.compact
+        {'username' => nil, 'password' => nil}
       end
 
       # Proxies for a URL, according to `http.proxy`, without credentials.
@@ -238,9 +247,11 @@ module Aspera
         return if @proxy['url'].nil?
         return [] if @proxy['url'].empty?
         uri = URI.parse(url)
-        # As for environment variable `http_proxy`: not for the hosts of `no_proxy`
+        # As for environment variable `http_proxy` (`URI::Generic#find_proxy`): not for the local host, nor for the hosts of `no_proxy`
+        address = host_address(uri.hostname)
+        return [] if address&.match?(LOOPBACK_ADDRESS)
         no_proxy = ENV['no_proxy'] || ENV.fetch('NO_PROXY', nil)
-        return [] if no_proxy && !URI::Generic.use_proxy?(uri.hostname, uri.hostname, uri.port, no_proxy)
+        return [] if no_proxy && !URI::Generic.use_proxy?(uri.hostname, address, uri.port, no_proxy)
         [URI.parse(@proxy['url'])]
       end
 
@@ -357,6 +368,14 @@ module Aspera
 
       private
 
+      # @param hostname [String] Name or address of a host
+      # @return [String, nil] Address, `nil` if the name is not known here (the proxy may resolve it)
+      def host_address(hostname)
+        IPSocket.getaddress(hostname)
+      rescue SocketError
+        nil
+      end
+
       # Set the proxy of `http.proxy` on the session, if configured: else, the session uses the one of environment variable `http_proxy`.
       # @param http_session [Net::HTTP] Session, not started
       # @return [nil]
@@ -382,8 +401,11 @@ module Aspera
         nil
       end
 
+      # Only once: the options are evaluated several times
       # @return [nil]
       def warn_http_proxy_ignored
+        return if @http_proxy_warned
+        @http_proxy_warned = true
         Log.log.warn('Option http_proxy: ignored, the proxy is given by the PAC script')
         nil
       end

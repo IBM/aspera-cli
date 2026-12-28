@@ -2049,6 +2049,9 @@ The value for **any** options can come from the following locations (in this ord
 The same applies when an option is replaced by a key of another option (a deprecated option, e.g. `insecure`, replaced by `tls.insecure`): for example, `--tls.insecure=no` overrides `insecure` of a preset, and `--insecure=no` overrides `tls.insecure` of a preset.
 If both are given in the same location, the new option is used.
 
+A list in a key of an option of type `Hash` (e.g. `tls.ignore`, `tls.trusted_certs`, `plugin.folder`) replaces the list of a location with a lower priority: give all the values.
+The values of a deprecated option that is a list (e.g. `ignore_certificate`) are added to the ones of the same option in other locations.
+
 Environment variables starting with prefix <%=opt_env ''%> are taken as option values, for example, `<%=opt_env :option_name%>` is for `--option-name`.
 
 Option `show_config` dry runs the configuration, and then returns currently set values for options.
@@ -4777,6 +4780,7 @@ The proxy is defined by key `proxy` of option `http`, either by URL (`url`), or 
 
 `url` is the URL of the proxy, without credentials: scheme `http` (or `https` for a TLS connection to the proxy, not supported by Ruby 3.3), host and port, e.g. `http://proxy.example.com:3128`.
 The credentials are given in `username` and `password`: the password is hidden in logs and in the display of presets, and can be a reference, e.g. `@vault:`.
+A server on the local host (e.g. `localhost`, or the application used by agents `desktop` and `connect`) is always connected directly.
 The hosts listed in environment variable `no_proxy` are connected directly.
 With an empty `url` (`--http.proxy.url=`), the connection is direct, also if environment variable `http_proxy` is set.
 
