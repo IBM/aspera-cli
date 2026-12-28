@@ -283,6 +283,9 @@ module Aspera
               find('bwrap'),
               # user, IPC, processes, network, name of host, control groups
               '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
+              # `bwrap` waits for the end of the program. Else the program is the child of a process of `bwrap` that ends after it, waited by nobody:
+              # a zombie for each program executed, when `ascli` is the process 1 of a container
+              '--as-pid-1',
               *mounts, '--ro-bind', File.realpath(path), path,
               *DEVICES.flat_map { |name| ['--dev-bind', name, name] },
               '--bind', folder, LINUX_FOLDER, '--chdir', LINUX_FOLDER, '--remount-ro', '/',
