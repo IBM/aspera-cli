@@ -135,7 +135,8 @@ RSpec.describe(Aspera::Ascp::ManagedProcess, if: !Gem.win_platform?) do
     expect { run(fake_process("#{trap}; exit(4)", exec: :async)) }.to(raise_error(Aspera::Transfer::Error, /\Aasync ended .* exit 4\)\z/))
     # Not connected
     process = fake_process("#{trap}; exit(4)", connect: false)
-    process.instance_variable_set(:@spawn_timeout_sec, 1)
+    # Time to start the program: JRuby is slower
+    process.instance_variable_set(:@spawn_timeout_sec, defined?(JRUBY_VERSION) ? 10 : 1)
     expect { run(process) }.to(raise_error(Aspera::Transfer::Error, /\Atimeout waiting mgt port connect .*: ascp failed \(pid \d+ exit 4\)\z/))
   end
 

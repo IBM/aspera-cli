@@ -52,7 +52,12 @@ RSpec.describe('Start of ascli') do
     output, loaded = run_cold('config', 'echo', '@json:{"a":1,"b":2}', '--format=table')
     expect(output).to(match(/a.+1/))
     expect(loaded).to(eq(%w[terminal-table]))
-    expect(run_cold('config', 'echo', "@csvt:a,b\n1,2", '--format=csv')).to(eq(["1,2\n", %w[csv]]))
+    Dir.mktmpdir do |dir|
+      # In a file: on Windows, Ruby cuts an argument at the end of a line
+      file = File.join(dir, 'table.csv')
+      File.write(file, "a,b\n1,2\n")
+      expect(run_cold('config', 'echo', "@csvt:@file:#{file}", '--format=csv')).to(eq(["1,2\n", %w[csv]]))
+    end
   end
 
   it 'loads the library of tables for the help' do
