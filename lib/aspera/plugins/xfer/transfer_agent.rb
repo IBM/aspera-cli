@@ -388,8 +388,9 @@ module Aspera
         # @param direction     [String]            Direction of the command: `send` or `receive`
         # @param paths         [Array<Hash>, nil]  Paths set by the command (e.g. a file it generated), else: those of the user, and for `receive` those of the server
         # @param oauth_api     [Rest::Client, nil] API whose OAuth token renews the bearer token of the transfer, if rejected
+        # @param wait          [Boolean]           `true`: the command uses the files after the transfer: it waits for its end, also with `asynchronous` of option `transfer`
         # @return [Aspera::Transfer::Result] Result of the transfer, `Async` if it is not finished, `DryRun` if it is not started
-        def start(transfer_spec, direction:, paths: nil, oauth_api: nil)
+        def start(transfer_spec, direction:, paths: nil, oauth_api: nil, wait: false)
           Aspera.assert_type(transfer_spec, Hash) { 'transfer_spec' }
           Aspera.assert_values(direction, [Aspera::Transfer::Spec::DIRECTION_SEND, Aspera::Transfer::Spec::DIRECTION_RECEIVE]) { 'direction' }
           Aspera.assert_type(paths, Array, NilClass) { 'paths' }
@@ -411,7 +412,7 @@ module Aspera
           return Aspera::Transfer::Result.dry_run(final_spec) if dry_run?
           Commands::TransferCredentials.check_egress(final_spec.merge(agent_hosts), application_host: trusted_application_host(application_host))
           agent_instance.start_transfer(final_spec, token_regenerator: token_regenerator(oauth_api))
-          return save_async_job(agent_params) if agent_params['asynchronous']
+          return save_async_job(agent_params) if agent_params['asynchronous'] && !wait
           result = agent_instance.wait_for_completion
           @notification_cb&.call(final_spec, result)
           return result

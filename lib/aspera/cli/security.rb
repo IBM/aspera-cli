@@ -59,6 +59,7 @@ module Aspera
         @default_level = LEVELS.first
         @allowed_paths = []
         @writable_paths = []
+        @own_folders = []
         @locked = nil
         # Value => names of the keys that hold it
         @configured_values = {}
@@ -341,10 +342,23 @@ module Aspera
           "writing is refused by security level #{level}: symbolic link to a missing file: #{existing}"
         end
         real_path = File.join(File.realpath(existing), *missing)
-        Aspera.assert(@writable_paths.any? { |allowed| Environment.inside_folder?(real_path, allowed) }, type: BadArgument) do
+        Aspera.assert((@writable_paths + @own_folders).any? { |allowed| Environment.inside_folder?(real_path, allowed) }, type: BadArgument) do
           "writing is refused by security level #{level}: not in security.writable_paths: #{path} (#{where_to_set})"
         end
         real_path
+      end
+
+      # Execute the block with a folder created, then deleted, by the command (e.g. its temporary folder), where it writes files:
+      # `writable_path` accepts it, as the client did not choose it. Do not use it for a folder given by the client.
+      # @param folder [String] Folder, that exists
+      # @return [Object] Value of the block
+      # @api public
+      def with_own_folder(folder)
+        previous = @own_folders
+        @own_folders = [*previous, File.realpath(folder)]
+        yield
+      ensure
+        @own_folders = previous
       end
 
       # @return [String] Where to set the level, for error messages

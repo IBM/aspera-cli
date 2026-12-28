@@ -312,6 +312,11 @@ case "$*" in *trev*) tmout=10m ;; *) tmout=30m ;; esac
 - `scan [path]` : generate previews for a file or recursively scan a folder. The default path is the access key&apos;s **storage root**. A file or folder can also be selected with `%id:<file_id>`.
 - `test` : test using a local file
 
+`scan`, `events` and `trevents` do not stop on a file that fails: the error is logged (level `error`), and the result of the command gives the number of previews generated, of previews replaced with the error image (the file cannot be converted), and of files that failed (no preview), for example `scan finished (previews generated: 12, files failed: 1)`.
+
+At [security level](#security-level) `medium`, files are read and written on the local storage in `allowed_paths` and `writable_paths`.
+With the access by the Node API, nothing is to be declared: files are downloaded in a temporary folder of the command.
+
 Use `--filter` with `scan`, `events`, or `trevents` to select files by name. It accepts a glob string, a regular expression using `@re:`, or a Proc using `@ruby:`. For example:
 
 ```shell

@@ -9,6 +9,7 @@
 require_relative '../../../cli/context'
 require_relative '../../../cli/parser'
 require_relative '../commands'
+require_relative '../../direct/agent'
 require_relative '../../xfer/transfer_agent'
 require_relative '../../../cli/runner'
 require_relative '../../../persistency_folder'
@@ -141,6 +142,41 @@ module Aspera
             expect(execute('scan', '%id:d1', "--root-url=#{UriReader.file_url(storage)}").data).to(eq('scan finished'))
             expect(File.read(File.join(storage, 'previews', '.aspera_access_key'))).to(eq('ak1'))
             expect(logged).to(include('An error occurred: folder gone, ignoring'))
+          end
+        end
+
+        describe 'root of local storage that is a symbolic link' do
+          let(:events) { [] }
+          let(:storage) { File.join(tmp, 'storage').tap { |dir| FileUtils.mkdir_p([File.join(dir, 'previews'), File.join(dir, 'd')]) } }
+          # Same folder, and a folder in a link, e.g. `/tmp/storage` on macOS
+          let(:links) do
+            File.symlink(storage, File.join(tmp, 'link'))
+            File.symlink(tmp, File.join(tmp, 'parent'))
+            [File.join(tmp, 'link'), File.join(tmp, 'parent', 'storage')]
+          end
+
+          before do
+            skip('symbolic links need a privilege') if Gem.win_platform?
+            File.write(File.join(storage, 'd', 'a.png'), 'png')
+            allow(Generator).to(receive(:new)) do |_source, destination, *_args, **_options|
+              generator.tap { |g| allow(g).to(receive(:generate)) { File.write(destination, 'preview') } }
+            end
+          end
+
+          it 'has previews' do
+            links.each do |link|
+              expect(execute('scan', '%id:d1', "--root-url=#{UriReader.file_url(link)}", '--overwrite=always', '--skip.formats=mp4').data).to(eq('scan finished (previews generated: 1)'))
+              expect(File.read(File.join(storage, 'previews', 'f2.asp-preview', 'preview.png'))).to(eq('preview'))
+              FileUtils.rm_rf(File.join(storage, 'previews', 'f2.asp-preview'))
+            end
+            expect(logged).to(all(include('unknown entry type')))
+          end
+
+          it 'refuses an entry outside of the storage' do
+            File.write(File.join(tmp, 'outside.png'), 'png')
+            file_entry['path'] = '/../outside.png'
+            expect(execute('scan', '%id:d1', "--root-url=#{UriReader.file_url(links.first)}").data).to(eq('scan finished (files failed: 1)'))
+            expect(logged).to(include('Ignore: /../outside.png: assertion failed: Preview entry path traversal attempt detected'))
           end
         end
 
@@ -296,7 +332,7 @@ module Aspera
             end
 
             it 'deletes them after a scan of the storage root' do
-              expect(execute('scan').data).to(eq('scan finished'))
+              expect(execute('scan').data).to(eq('scan finished (error images: 2)'))
               expect(node).to(have_received(:delete).once.with('files/pv-f9'))
               expect(node).not_to(have_received(:read).with('files/f2'))
             end
@@ -308,7 +344,7 @@ module Aspera
 
             it 'keeps a preview whose file cannot be checked' do
               allow(node).to(receive(:read).with('files/f9').and_raise(Rest::CallError.new(messages: ['HTTP 500'], response: instance_double(Net::HTTPResponse, code: '500'))))
-              expect(execute('scan').data).to(eq('scan finished'))
+              expect(execute('scan').data).to(eq('scan finished (error images: 2)'))
               expect(node).not_to(have_received(:delete))
               expect(logged).to(include('Cannot check preview f9.asp-preview: HTTP 500'))
             end
@@ -331,9 +367,51 @@ module Aspera
           let(:events) { [[download]] }
 
           it 'downloads, generates (error asset on failure) and uploads previews of files of the folder' do
-            expect(execute('trevents').data).to(eq('trevents finished'))
+            expect(execute('trevents').data).to(eq('trevents finished (error images: 2)'))
             expect(transfers).to(eq(%w[receive send]))
-            expect(logged).to(include('Ignoring: RuntimeError conversion failed', 'unknown entry type: weird'))
+            expect(logged).to(include('Ignoring: /d/a.png: RuntimeError conversion failed', 'unknown entry type: weird'))
+          end
+
+          it 'tells how many files have no preview' do
+            allow(transfer).to(receive(:start).and_raise(Transfer::Error, 'no transfer'))
+            expect(execute('trevents').data).to(eq('trevents finished (files failed: 1)'))
+            expect(logged).to(include('Ignore: /d/a.png: no transfer'))
+          end
+
+          describe 'at security level medium, with the checks of the transfer service' do
+            # Service `transfer`, whose agent writes the original file on the local host
+            let(:transfer) do
+              context = Cli::Context.new
+              # As the commands of `mcp server`
+              context.options = Cli::Parser.new('test', ['--transfer.asynchronous=true'])
+              context.options.declare(:notify, schema: Schema::Registry::NOTIFY_OPTIONS)
+              context.options.declare(:dry_run, description: 'Dry run', allowed: Cli::Option::Type::BOOLEAN, default: false)
+              Xfer::TransferAgent.new(context)
+            end
+            # Folders of the downloads
+            let(:folders) { [] }
+
+            before do
+              agent = instance_double(Direct::Agent, local_files?: true, wait_for_completion: Transfer::Result::Success.new)
+              allow(agent).to(receive(:start_transfer)) do |spec, **_|
+                next unless spec['direction'].eql?('receive')
+                folders.push(spec['destination_root'])
+                File.write(File.join(spec['destination_root'], 'a.png'), 'png')
+              end
+              allow(transfer).to(receive_messages(agent_instance: agent, start: nil))
+              allow(transfer).to(receive(:start).and_call_original)
+              Cli::Security.instance.options = {'level' => 'medium'}
+            end
+
+            after { Cli::Security.instance.reset }
+
+            it 'downloads the files in the temporary folder of the command, which is not in writable_paths, and waits for the transfers' do
+              expect(execute('trevents').data).to(eq('trevents finished (error images: 2)'))
+              expect(folders.length).to(eq(1))
+              expect(File.basename(folders.first)).to(start_with('prev_tmp.'))
+              # Only while the command is executed
+              expect { Cli::Security.instance.writable_path(folders.first) }.to(raise_error(Cli::BadArgument, /not in security.writable_paths/))
+            end
           end
 
           it 'retries without iteration token if refused' do
@@ -436,7 +514,7 @@ module Aspera
           before { allow(node).to(receive(:read).with('files/f2').and_return(file_entry.merge('path' => '/d/a.png'))) }
 
           it 'generates previews of new files' do
-            expect(execute('events').data).to(eq('events finished'))
+            expect(execute('events').data).to(eq('events finished (error images: 2)'))
             expect(transfers).to(eq(%w[receive send]))
           end
 

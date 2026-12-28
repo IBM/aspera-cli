@@ -237,6 +237,9 @@ Highlights:
   * `scan`, `events`, `trevents` (remote Node API access): the name and the identifier of a file returned by the Node API must be a plain file name: a name with `../` made the cleanup delete a file outside of the temporary folder, and an identifier with `../` designated a preview folder outside of it.
   * `scan`, `events`, `trevents` on Windows: option `root_url` accepts a local folder with a drive (e.g. `file:///D:/storage`): it was refused (`not local storage`).
   * `scan` of the storage root (default path) deletes the previews of the files that no longer exist (they were kept).
+  * `scan`, `events`, `trevents` with local access to the files: no preview was generated, without error, when the root of the storage was, or was in, a symbolic link (e.g. a mount), or was `/`.
+  * `scan`, `events`, `trevents` with access by the Node API and asynchronous transfers (`--transfer.asynchronous=true`, the default of `mcp server`): the files were converted before the end of their download. The command waits for its transfers.
+  * `scan`, `events`, `trevents`: the result tells how many previews were generated, or replaced with the error image, and how many files failed, e.g. `scan finished (previews generated: 12, files failed: 1)`. The log of an error has the path of the file.
   * `events`, `trevents`: only a file or folder that no longer exists is skipped, any other error of the Node API is raised (it was silently taken as a deleted file).
 * `server`:
   * `logs`: the argument `-` is refused with an error (the command never ended).

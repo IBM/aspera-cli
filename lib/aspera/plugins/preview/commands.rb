@@ -133,6 +133,8 @@ module Aspera
           skip_value('formats', :skip_format).each { |format| @preview_formats_to_generate.delete(format.to_sym) }
           # Created by `tools_cleanup`, only for commands that use it
           @tmp_folder = File.join(TempFileManager.instance.global_temp, "#{TMP_DIR_PREFIX}.#{SecureRandom.uuid}")
+          # What was done, for the result of the command, see `finished`
+          @counts = {generated: 0, error_images: 0, failed: 0}
         end
 
         # Value of a key of option `skip`, else of the deprecated option that it replaces.
@@ -306,7 +308,8 @@ module Aspera
           # Force the destination on the transfer agent object.
           # Setting `t_spec['destination_root']` directly would later be overwritten.
           transfer.user_transfer_spec['destination_root'] = destination
-          Xfer::TransferAgent.result_transfer(transfer.start(t_spec, direction: direction, paths: [{'source' => source_filename}]))
+          # The original file is converted, and the previews are deleted from the temporary folder, once transferred (e.g. `mcp server`: asynchronous by default)
+          Xfer::TransferAgent.result_transfer(transfer.start(t_spec, direction: direction, paths: [{'source' => source_filename}], wait: true))
         end
 
         # Populate generation metadata for a source file available on the local filesystem.
@@ -315,11 +318,9 @@ module Aspera
         # @param entry [Hash] file entry containing at least the relative path
         # @return [String] local directory where previews for this entry are stored
         def get_infos_local(gen_infos, entry)
-          # Resolve to a real path and ensure it stays within the storage root (prevents path traversal via API response)
-          candidate = File.expand_path(File.join(@local_storage_root, entry['path']))
-          resolved_root = File.realpath(@local_storage_root)
-          Aspera.assert(candidate.start_with?("#{resolved_root}/")) { 'Preview entry path traversal attempt detected' }
-          local_original_filepath = candidate
+          # Ensure it stays within the storage root (prevents path traversal via API response)
+          local_original_filepath = File.expand_path(File.join(@local_storage_root, entry['path']))
+          Aspera.assert(Environment.inside_folder?(local_original_filepath, @local_storage_root)) { 'Preview entry path traversal attempt detected' }
           original_mtime = File.mtime(local_original_filepath)
           # Output directory for previews generated from the local source file.
           local_entry_preview_dir = File.join(@local_preview_folder, entry_preview_folder_name(entry))
@@ -453,13 +454,15 @@ module Aspera
             gen_infos.select! { |gen_info| assign_generator(gen_info, entry) }
           end
           Log.log.debug { "source: #{entry['id']}: #{entry['path']}" }
+          error_images = 0
           gen_infos.each do |gen_info|
             gen_info[:generator].generate
           rescue => e
-            Log.log.error { "Ignoring: #{e.class} #{e.message}" }
+            Log.log.error { "Ignoring: #{entry['path']}: #{e.class} #{e.message}" }
             Log.log.debug(e.backtrace.join("\n").red)
             # in case of any error, place a standard error image
             FileUtils.cp(gen_info[:generator].error_asset, gen_info[:dst])
+            error_images += 1
           end
           if @access_remote
             # upload
@@ -468,11 +471,23 @@ module Aspera
             FileUtils.rm_rf(local_entry_preview_dir)
             File.delete(remote_original_filepath(entry))
           end
+          @counts[:error_images] += error_images
+          @counts[:generated] += gen_infos.length - error_images
           # force read file updated previews
           @api_node.read("files/#{entry['id']}") if @option_folder_reset_cache.eql?(:read)
         rescue StandardError => e
-          Log.log.error { "Ignore: #{e.message}" }
+          @counts[:failed] += 1
+          Log.log.error { "Ignore: #{entry['path']}: #{e.message}" }
           Log.log.debug(e.backtrace.join("\n").red)
+        end
+
+        # Result of a command that generates previews: files that failed have no preview, they do not stop the command (errors are logged)
+        # @param command [Symbol] Name of the command
+        # @return [Cli::Result::Status] Status, with what was done, if any
+        def finished(command)
+          labels = {generated: 'previews generated', error_images: 'error images', failed: 'files failed'}
+          details = @counts.reject { |_, count| count.zero? }.map { |key, count| "#{labels.fetch(key)}: #{count}" }
+          Cli::Result::Status.new("#{command} finished#{" (#{details.join(', ')})" unless details.empty?}")
         end
 
         # Scan all files in provided folder entry
@@ -579,7 +594,8 @@ module Aspera
             Aspera.assert(File.directory?(@local_storage_root), type: Cli::Error) { "Local storage root folder #{@local_storage_root} does not exist." }
             # The root (option `root_url`) and the previews folder (option `previews_folder`) can be chosen by the client:
             # files are read in the root, and written (previews, marker) or deleted (previews of deleted files) in the previews folder, see Security
-            @local_storage_root = Cli::Security.instance.readable_path(@local_storage_root)
+            # Real path: the root can be, or be in, a symbolic link (e.g. a mount, `/tmp` on macOS)
+            @local_storage_root = File.realpath(Cli::Security.instance.readable_path(@local_storage_root))
             @local_preview_folder = Cli::Security.instance.writable_path(File.join(@local_storage_root, @option_previews_folder))
             Aspera.assert(File.directory?(@local_preview_folder), type: Cli::Error) { "Folder #{@local_preview_folder} does not exist locally. Please create it, or specify an alternate name." }
             # Protection to avoid clash of file id for two different access keys
@@ -610,7 +626,7 @@ module Aspera
             found_file_ids = scan_folder_files(@api_node.read("files/#{apifid.file_id}"))
             # Only a scan of the storage root finds all the files
             delete_orphan_previews(found_file_ids) if apifid.file_id.eql?(@access_key_self['root_file_id'])
-            Cli::Result::Status.new('scan finished')
+            finished(:scan)
           end
         end
 
@@ -661,13 +677,14 @@ module Aspera
 
         # Check tools and set option flag.
         # Create the temporary folder for the command, and clean it up after.
-        def tools_cleanup
+        def tools_cleanup(&)
           FileTypes.instance.detect_mime = options.get_option(:detect_mime, mandatory: true)
           Utils.check_tools(@option_skip_types, font: @gen_options.thumb_text_font)
           VectorConverter.check unless @option_skip_types.include?(:image)
           FileUtils.mkdir_p(@tmp_folder)
           Log.log.debug { "tmpdir: #{@tmp_folder}" }
-          yield
+          # The original files are downloaded there: this folder is not chosen by the client
+          Cli::Security.instance.with_own_folder(@tmp_folder, &)
         ensure
           Log.log.debug { "cleaning up temp folder #{@tmp_folder}" }
           FileUtils.rm_rf(@tmp_folder)
@@ -694,7 +711,7 @@ module Aspera
               )
             end
             send(:"process_#{command}", iteration_persistency)
-            Cli::Result::Status.new("#{command} finished")
+            finished(command)
           end
         end
       end

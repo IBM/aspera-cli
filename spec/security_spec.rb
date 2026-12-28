@@ -286,6 +286,17 @@ module Aspera
           expect(security.writable_path(File.join(writable_folder, 'ok'))).to(eq(File.join(File.realpath(writable_folder), 'target.txt')))
         end
 
+        it 'allows the folder of a command, while it is executed' do
+          file = File.join(writable_folder, 'new.txt')
+          security.with_own_folder(writable_folder) do
+            expect(security.writable_path(file)).to(eq(File.join(File.realpath(writable_folder), 'new.txt')))
+            expect { security.writable_path(File.join(writable_folder, '..', 'new.txt')) }.to(raise_error(BadArgument))
+          end
+          expect { security.writable_path(file) }.to(raise_error(BadArgument))
+          expect { security.with_own_folder(writable_folder) { raise(Cli::Error, 'failure') } }.to(raise_error(Cli::Error, 'failure'))
+          expect { security.writable_path(file) }.to(raise_error(BadArgument))
+        end
+
         it 'cannot be changed when locked' do
           expect { security.options = {'writable_paths' => [writable_folder]} }.to(raise_error(BadArgument, /cannot be changed/))
         end
