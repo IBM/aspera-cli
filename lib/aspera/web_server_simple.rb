@@ -21,6 +21,8 @@ module Aspera
     CLOCK_SKEW_OFFSET_SEC = 5
     # Largest body of a refused request that is read before the connection is closed, see `#service`
     DRAIN_MAX_BYTES = 1 << 20
+    # Largest body of a request: a servlet reads it whole, in memory (JSON, form). A larger one is refused (413), see `#service`
+    BODY_MAX_BYTES = 8 << 20
 
     private_constant :PARAMS, :DEFAULT_URL, :GENERIC_ISSUER, :ONE_YEAR_SECONDS, :PKCS12_EXT, :CLOCK_SKEW_OFFSET_SEC, :DRAIN_MAX_BYTES
 
@@ -30,6 +32,22 @@ module Aspera
       def info? = debug?
     end
     private_constant :WebrickLogger
+
+    # Body of a request sent in chunks: its size is not announced, so it is counted when a servlet reads it
+    module LimitedBody
+      # @yieldparam chunk [String] Part of the body, if a block is given: nothing is kept
+      # @return [String, nil] Body, read whole when no block is given
+      # @raise [WEBrick::HTTPStatus::RequestEntityTooLarge] If the body is larger than `BODY_MAX_BYTES`
+      def body(&block)
+        # Once read, the request has no more `Transfer-Encoding`
+        return super if block || !self['transfer-encoding']
+        super do |chunk|
+          raise WEBrick::HTTPStatus::RequestEntityTooLarge if @body.bytesize + chunk.bytesize > BODY_MAX_BYTES
+          @body << chunk
+        end
+      end
+    end
+    private_constant :LimitedBody
 
     # Socket under a TLS connection: ready to read also when the TLS layer already holds data.
     # WEBrick waits for a request on the raw socket. JRuby can read the request from the socket with the end of the TLS 1.3 handshake:
@@ -219,7 +237,13 @@ module Aspera
     # which can reach the client before it reads the response: `Connection reset by peer`.
     # With TLS, `Net::HTTP` sends headers and body in separate records, so the body is often unread.
     # So the body is read first, unless it is large or chunked.
+    # A body larger than `BODY_MAX_BYTES` is refused: here by its announced size, else when it is read (see `LimitedBody`).
     def service(request, response)
+      if request['transfer-encoding']
+        request.extend(LimitedBody)
+      elsif request['content-length'].to_i > BODY_MAX_BYTES
+        raise WEBrick::HTTPStatus::RequestEntityTooLarge
+      end
       super
     rescue StandardError
       drain_body(request)

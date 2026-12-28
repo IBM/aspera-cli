@@ -177,6 +177,72 @@ RSpec.describe(Aspera::WebServerSimple) do
     end
   end
 
+  # A servlet reads the body of a request whole, in memory
+  describe 'size of the body of a request' do
+    let(:limit) { 1000 }
+    let(:received) { [] }
+    let(:server) { described_class.new(URI('http://127.0.0.1:0')) }
+    let(:thread) { Thread.new { server.start } }
+
+    before do
+      stub_const("#{described_class}::BODY_MAX_BYTES", limit)
+      bodies = received
+      server.mount_proc('/echo') do |request, response|
+        bodies.push(request.body)
+        response.body = request.body.to_s.bytesize.to_s
+      end
+      thread
+      sleep(0.01) until server.status.eql?(:Running)
+    end
+
+    after do
+      server.shutdown
+      thread.join
+    end
+
+    # @param body    [String, nil] Body sent with its size
+    # @param chunked [String, nil] Body sent in chunks, without its size
+    # @return [Array(String, String)] Status and body of the response
+    def post(body: nil, chunked: nil)
+      request = Net::HTTP::Post.new('/echo', 'Content-Type' => 'text/plain')
+      if chunked.nil?
+        request.body = body
+      else
+        request['Transfer-Encoding'] = 'chunked'
+        request.body_stream = StringIO.new(chunked)
+      end
+      response = Net::HTTP.start('127.0.0.1', server.uri.port) { |http| http.request(request) }
+      [response.code, response.body]
+    rescue SystemCallError, IOError => e
+      # The server answers and closes before the whole body is sent
+      [e.class.name, nil]
+    end
+
+    it 'gives the servlet a body up to the limit, with its size or in chunks' do
+      expect(post(body: 'a' * limit)).to(eq(['200', limit.to_s]))
+      expect(post(chunked: 'b' * limit)).to(eq(['200', limit.to_s]))
+      expect(received).to(eq(['a' * limit, 'b' * limit]))
+    end
+
+    it 'refuses a larger body, by its size, before the servlet' do
+      expect(post(body: 'a' * (limit + 1)).first).to(eq('413'))
+      expect(received).to(be_empty)
+    end
+
+    it 'refuses a larger body in chunks, when the servlet reads it' do
+      expect(post(chunked: 'b' * (limit + 1)).first).to(eq('413'))
+      expect(received).to(be_empty)
+    end
+
+    it 'refuses a body announced larger than the limit without reading it' do
+      request = instance_double(WEBrick::HTTPRequest, unparsed_uri: '/echo', path: '/echo', body: nil)
+      # Larger than what is read of a refused request (1 MiB)
+      allow(request).to(receive(:[]) { |name| {'content-length' => (2 << 20).to_s}[name] })
+      expect { server.service(request, nil) }.to(raise_error(WEBrick::HTTPStatus::RequestEntityTooLarge))
+      expect(request).not_to(have_received(:body))
+    end
+  end
+
   describe 'access log' do
     it 'hides the secrets of the query: code of a browser login, and by key name' do
       log = Aspera::Log.instance

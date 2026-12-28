@@ -38,6 +38,7 @@ require_relative '../../sealed_hash'
 require_relative '../../web_auth/relay'
 require 'fileutils'
 require 'openssl'
+require 'tmpdir'
 
 module Aspera
   module Cli
@@ -390,11 +391,24 @@ module Aspera
 
         def action_download(file_url:, file_dest: nil, **)
           file_url = file_url.chomp
-          # Default: destination folder of downloads of the service `transfer` (option `to_folder`)
-          file_dest = File.join(transfer.destination_folder(:receive), file_url.rpartition('/').last) if file_dest.nil?
-          file_dest = Security.instance.writable_path(file_dest)
+          client = Rest::Client.new(base_url: file_url)
           Log.log.info("Downloading: #{file_url}")
-          Rest::Client.new(base_url: file_url).call(operation: 'GET', save_to: file_dest)
+          if file_dest.nil?
+            # Default: destination folder of downloads of the service `transfer` (option `to_folder`), the server can name the file (header `Content-Disposition`)
+            file_dest = Security.instance.writable_path(File.join(transfer.destination_folder(:receive), file_url.rpartition('/').last))
+            client.call(operation: 'GET', save_to: file_dest)
+          else
+            file_dest = Security.instance.writable_path(file_dest)
+            # The file named by the user is the one written: the client saves under the name given by the server, in the folder given.
+            # So it saves in a folder of its own, next to the file (same volume: the file is then renamed).
+            FileUtils.mkdir_p(File.dirname(file_dest))
+            Dir.mktmpdir('.download-', File.dirname(file_dest)) do |folder|
+              client.call(operation: 'GET', save_to: File.join(folder, 'content'))
+              saved = Dir.children(folder)
+              Aspera.assert(saved.length.eql?(1)) { "download: files saved: #{saved.length}" }
+              File.rename(File.join(folder, saved.first), file_dest)
+            end
+          end
           Result::Status.new("Saved to: #{file_dest}")
         end
 

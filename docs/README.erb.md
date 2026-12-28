@@ -4400,6 +4400,8 @@ To refuse them, the server checks each request:
 Clients that are not browsers send no `Origin`, and the `Host` of the URL they call.
 They shall send the type of a JSON body: for example, with `curl`, add `-H 'Content-Type: application/json'`.
 
+The body of a request is at most 8 MiB, else HTTP 413: these servers receive JSON and forms, read in memory.
+
 ### Image and video thumbnails
 
 <%=tool%> can display thumbnails for images and videos in the **terminal**, using [iTerm2 inline image protocol](https://iterm2.com/documentation-images.html) or through colorized text.
