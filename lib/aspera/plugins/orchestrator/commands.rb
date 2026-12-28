@@ -226,7 +226,7 @@ module Aspera
           command :submit, description: 'Complete a task with values of its user inputs (all required inputs must be given)',
             arguments: [
               {name: :task_id, description: 'Task identifier', type: :identifier},
-              {name: :inputs, description: 'Values of the user inputs, by name', type: Hash, schema: 'orchestrator:components.schemas.TaskUserInputs'}
+              {name: :inputs, description: 'Values of the user inputs', type: Hash, schema: 'orchestrator:components.schemas.TaskUserInputs'}
             ],
             action: ->(task_id:, inputs:, **) { Cli::Result::SingleObject.new(call_ao("submit_task/#{task_id}", query: inputs.transform_keys { |name| :"outputs[#{name}]" })) }
         end
@@ -356,7 +356,7 @@ module Aspera
           command :start,      description: 'Start a workflow: create a work order (sync or async)',
             arguments: [
               {name: :workflow_id, description: 'Workflow identifier', type: :identifier},
-              {name: :parameters, description: 'Input parameters, as shown by `workflows inputs`', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorInitiateParameters'},
+              {name: :parameters, description: 'Input parameters of the workflow', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorInitiateParameters'},
               {name: :execution, description: 'Synchronous call, and output variable to return', type: Hash, mandatory: false, default: {}, schema: 'orchestrator_opts:components.schemas.OrchestratorWorkflowStart'}
             ]
           command :import,     description: 'Import a workflow from a file created by `workflows export`, local problems are reported as warnings (see `check_import`)',
