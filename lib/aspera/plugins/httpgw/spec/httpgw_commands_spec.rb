@@ -11,6 +11,7 @@ require 'aspera/transfer/spec'
 require 'base64'
 require 'digest'
 require 'json'
+require 'net/protocol'
 require 'tmpdir'
 require 'websocket'
 require_relative '../commands'
@@ -33,21 +34,31 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
     attr_reader :handshake
 
     # @param protocol [String] `v1` or `v2`
-    # @param error    [String, nil] Message sent after the last slice instead of an acknowledgment
+    # @param error    [String, nil] Message sent after the last slice, followed by a `close` frame
+    # @param stop_at  [Integer, nil] Number of messages of the client after which the gateway closes the connection, without a `close` frame:
+    #   what the gateway does after the last file, and after an error
+    # @param last     [String, nil] Message sent just before, instead of the acknowledgment of the last message
+    # @param ignore   [Boolean] `true`: no acknowledgment
     # @param status   [String] Status line of the answer to the handshake
-    def initialize(protocol: 'v2', error: nil, status: '101 Switching Protocols')
+    def initialize(protocol: 'v2', error: nil, stop_at: nil, last: nil, ignore: false, status: '101 Switching Protocols')
       @protocol = protocol
       @error = error
+      @stop_at = stop_at
+      @last = last
+      @ignore = ignore
       @status = status
       @messages = []
       @parser = WebSocket::Frame::Incoming::Server.new(version: VERSION)
       @reader, @writer = IO.pipe
       @reader.binmode
       @writer.binmode
+      # Same class as the connection: it has its own buffer
+      @connection = Net::BufferedIO.new(@reader)
     end
 
     def write(data)
       return @handshake = data if @handshake.nil?
+      raise Errno::EPIPE if @writer.closed?
       @parser << data
       while (frame = @parser.next)
         receive(frame)
@@ -60,9 +71,9 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
       "HTTP/1.1 #{@status}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: #{Digest::SHA1.base64digest("#{key}#{GUID}")}\r\n\r\n"
     end
 
-    def eof? = @reader.eof?
+    def eof? = @connection.eof?
 
-    def read(length) = @reader.read(length)
+    def read(length) = @connection.read(length)
 
     def close
       [@reader, @writer].each { |io| io.close unless io.closed? }
@@ -75,7 +86,7 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
       when :text then receive_text(JSON.parse(frame.data.to_s))
       when :binary
         @messages.push([:binary, frame.data.to_s.b])
-        send_frame('end upload')
+        acknowledge('end upload')
       when :close
         # The error of the end of the transfer comes after all the data was sent
         send_frame(JSON.generate({'message' => @error})) unless @error.nil?
@@ -87,10 +98,17 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
     def receive_text(message)
       @messages.push([:text, message])
       slice = message.key?('slice_upload')
-      send_frame(slice && @protocol.eql?('v2') ? 'end_slice_upload' : 'end upload')
+      acknowledge(slice && @protocol.eql?('v2') ? 'end_slice_upload' : 'end upload')
+    end
+
+    def acknowledge(signal)
+      stop = @messages.length.eql?(@stop_at)
+      send_frame(stop && !@last.nil? ? @last : signal) unless @ignore
+      @writer.close if stop
     end
 
     def send_frame(data, type: :text)
+      return if @writer.closed?
       @writer.write(WebSocket::Frame::Outgoing::Server.new(data: data, type: type, version: VERSION).to_s)
     end
   end
@@ -189,6 +207,18 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
       expect(Dir.children(folder)).to(eq(['a 2 Files.zip']))
     end
 
+    # Media type of a file by its extension
+    it 'saves a file of type JSON as it is' do
+      content = %Q({"a":1}\n{"a":2}\n)
+      http_answers do |request|
+        next info if request.path.end_with?('/v1/info')
+        next {'url' => "#{root}/v1/download/uuid-1"} if request.operation.eql?('POST')
+        http_response(content, headers: {'content-type' => 'application/json'})
+      end
+      api.download({'paths' => [{'source' => '/remote/lines.json'}], 'destination_root' => folder})
+      expect(File.read(File.join(folder, 'lines.json'))).to(eq(content))
+    end
+
     it 'saves a folder in a zip file' do
       api.download({'paths' => [{'source' => '/'}], 'destination_root' => folder})
       expect(Dir.children(folder)).to(eq(['http_download.zip']))
@@ -259,8 +289,41 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
       File.binwrite(File.join(sub, 'x'), '12')
       api = api_for(FakeWsGateway.new)
       api.upload({'token' => 'token-1', 'paths' => [{'source' => source, 'destination' => 'other.bin'}, {'source' => sub}]})
-      expect(texts[0]['transfer_spec']['paths']).to(eq([{'source' => 'other.bin'}, {'source' => File.join(sub, 'x')}]))
+      expect(texts[0]['transfer_spec']['paths']).to(eq([{'source' => 'other.bin'}, {'source' => 'sub/x'}]))
       expect(binaries.join).to(eq("#{content}12"))
+    end
+
+    it 'names the files of a folder from this folder, not with their local path' do
+      FileUtils.mkdir_p(File.join(folder, 'sub', 'deep'))
+      File.binwrite(File.join(folder, 'sub', 'deep', 'x'), '12')
+      api = api_for(FakeWsGateway.new)
+      api.upload({'token' => 'token-1', 'paths' => [{'source' => File.join(folder, 'sub', '.')}, {'source' => File.join(folder, 'sub'), 'destination' => 'new'}]})
+      expect(texts[0]['transfer_spec']['paths']).to(eq([{'source' => 'sub/deep/x'}, {'source' => 'new/deep/x'}]))
+      expect(texts.drop(1).map { |message| message['slice_upload']['name'] }).to(eq(['sub/deep/x'] * 2 + ['new/deep/x'] * 2))
+    end
+
+    # The gateway creates a file when it receives its end, after data
+    %w[v1 v2].each do |protocol|
+      it "sends an empty file with protocol #{protocol}" do
+        File.binwrite(source, '')
+        api = api_for(FakeWsGateway.new(protocol: protocol), api_version: protocol)
+        api.upload(spec_of)
+        slices = texts.drop(1).map { |message| message['slice_upload'] }
+        expect(slices).to(all(include('name' => 'data.bin', 'size' => 0, 'slice' => 0, 'total_slices' => 1)))
+        expect(slices.length).to(eq(protocol.eql?('v1') ? 1 : 2))
+        expect(protocol.eql?('v1') ? slices.map { |slice| slice['data'] } : binaries).to(eq(['']))
+      end
+    end
+
+    # The gateway has one file for each name: it ends after the first one
+    it 'refuses two files with the same name, before any connection' do
+      sub = File.join(folder, 'sub')
+      Dir.mkdir(sub)
+      File.binwrite(File.join(sub, 'data.bin'), '12')
+      api = api_for(FakeWsGateway.new)
+      expect { api.upload({'token' => 'token-1', 'paths' => [{'source' => source}, {'source' => File.join(sub, 'data.bin')}]}) }
+        .to(raise_error(Aspera::ParameterError, /same name: data\.bin/))
+      expect(@gateway.handshake).to(be_nil)
     end
 
     it 'fails before any connection on a file that does not exist' do
@@ -276,7 +339,32 @@ RSpec.describe(Aspera::Plugins::Httpgw::Commands) do
 
     it 'fails with an error that the gateway sends after all the data' do
       api = api_for(FakeWsGateway.new(error: 'destination is full'))
-      expect { api.upload(spec_of) }.to(raise_error(/destination is full/))
+      expect { api.upload(spec_of) }.to(raise_error(Aspera::Transfer::Error, /destination is full/))
+    end
+
+    # Messages of the client: transfer spec, start, 3 slices, end
+    (1..6).each do |stop_at|
+      it "fails with the error of the gateway, that then closes the connection, after message #{stop_at}" do
+        api = api_for(FakeWsGateway.new(stop_at: stop_at, last: JSON.generate({'message' => 'invalid remote host'})))
+        expect { api.upload(spec_of) }.to(raise_error(Aspera::Transfer::Error, /invalid remote host/))
+      end
+    end
+
+    it 'succeeds when the gateway closes the connection after the last acknowledgment' do
+      [true, false].each do |synchronous|
+        api = api_for(FakeWsGateway.new(stop_at: 6), synchronous: synchronous)
+        expect { api.upload(spec_of) }.not_to(raise_error)
+      end
+    end
+
+    it 'fails when the gateway closes the connection before the end' do
+      api = api_for(FakeWsGateway.new(stop_at: 3))
+      expect { api.upload(spec_of) }.to(raise_error(Aspera::Transfer::Error, /closed the connection: 3 messages acknowledged of/))
+    end
+
+    it 'fails when the gateway did not acknowledge the messages' do
+      api = api_for(FakeWsGateway.new(ignore: true))
+      expect { api.upload(spec_of) }.to(raise_error(Aspera::Transfer::Error, /0 messages acknowledged of 6/))
     end
   end
 

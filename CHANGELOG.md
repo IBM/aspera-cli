@@ -235,7 +235,9 @@ Highlights:
 * `faspex5`, `aoc`:
   * `gateway`: errors have the format of Faspex 4, so that Faspex 4 clients display them.
 * `httpgw`:
-  * Upload: an error sent by the HTTP Gateway after the last data was ignored, the transfer was reported as successful.
+  * Upload: an error sent by the HTTP Gateway just before it closes the connection (e.g. transfer spec refused, `ascp` failed) was ignored, the transfer was reported as successful, or failed with only `Broken pipe`. An upload that the gateway did not acknowledge completely is also an error. The exit code is the one of a transfer error (5).
+  * Upload: an empty file is created at the destination (it was ignored). The files of a folder are named from this folder, e.g. `<FOLDER>/<FILE>`: the full local path was sent, and created at the destination. Two files with the same name are refused: the gateway ended after the first one.
+  * Download of a file of type JSON that is not a single JSON document (e.g. JSON lines): it failed with `JSON::ParserError`.
   * A URL that is not of an HTTP Gateway (e.g. a web page answers) is reported as such: it failed with `undefined method 'any?' for nil`.
 * `httpgw` (agent):
   * The name of the package used as name of the zip file must be a plain file name.

@@ -245,7 +245,14 @@ module Aspera
           # TODO : related to mime type encoding ?
           # result_http.body.force_encoding('UTF-8') if result_http.body.is_a?(String)
           # Log.log.debug{"result: body=#{result_http.body}"}
-          result_data = parse_response(result_http, mime_type: result_mime, json_opts: json_opts)
+          result_data =
+            begin
+              parse_response(result_http, mime_type: result_mime, json_opts: json_opts)
+            rescue JSON::ParserError
+              # A file to save, e.g. JSON lines: type JSON comes from its extension
+              raise if save_to.nil?
+              result_http.body
+            end
           ErrorAnalyzer.instance.raise_on_error(req, result_data, result_http, handlers: errors + @errors)
           unless file_saved || save_to.nil?
             raise 'save_to: IO object requires a streaming response' if save_to.respond_to?(:write)

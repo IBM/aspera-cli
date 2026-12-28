@@ -5548,6 +5548,9 @@ Example:
 
 > [!NOTE]
 > The gateway only supports transfers authorized with a token.
+>
+> For an upload, the gateway identifies a file by its name: two files with the same name (e.g. `a/file.txt` and `b/file.txt`) are refused.
+> The files of a folder are named from this folder: `<FOLDER>/<FILE>`.
 
 If the application, for example, AoC or Faspex 5, is configured to use the HTTP Gateway, then <%=tool%> will automatically use the gateway URL if `--transfer=httpgw` is specified, so `transfer` URL becomes optional.
 

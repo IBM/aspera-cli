@@ -5,11 +5,13 @@
 
 require_relative '../../log'
 require_relative '../../rest'
+require_relative '../../transfer/error'
 require_relative '../../transfer/faux_file'
 require_relative '../../assert'
 require_relative '../../environment'
 require_relative '../../rainbow'
 require 'net/protocol'
+require 'openssl'
 require 'securerandom'
 require 'websocket'
 require 'base64'
@@ -48,7 +50,11 @@ module Aspera
         API_V2 = 'v2'
         THR_RECV = 'recv'
         WS_HEARTBEAT_TYPES = %i[ping pong].freeze
-        private_constant :MSG_RECV_DATA_RECEIVED_SIGNAL, :MSG_RECV_SLICE_UPLOAD_SIGNAL, :WS_HEARTBEAT_TYPES
+        # Errors of a connection that the gateway closed
+        CONNECTION_ERRORS = [SystemCallError, IOError, OpenSSL::SSL::SSLError].freeze
+        # Seconds to read the last message of the gateway, once it closed the connection
+        LAST_MESSAGE_TIMEOUT = 5
+        private_constant :MSG_RECV_DATA_RECEIVED_SIGNAL, :MSG_RECV_SLICE_UPLOAD_SIGNAL, :WS_HEARTBEAT_TYPES, :CONNECTION_ERRORS, :LAST_MESSAGE_TIMEOUT
 
         # Send message on http gw web socket
         # @param msg_type [String] type of message to send
@@ -68,7 +74,14 @@ module Aspera
           Log.log.trace1 { "#{log_ws_send}sending: #{ws_type} (#{data&.length || 0} bytes)" }
           @shared_info[:count][:sent_general] += 1 if ws_type.eql?(:binary)
           frame_generator = ::WebSocket::Frame::Outgoing::Client.new(data: data, type: ws_type, version: @ws_handshake.version)
-          @ws_io.write(frame_generator.to_s)
+          begin
+            @ws_io.write(frame_generator.to_s)
+          rescue *CONNECTION_ERRORS => e
+            Log.log.debug { "#{log_ws_send}#{e.class}: #{e}" }
+            # The reason is in the last message of the gateway, maybe not read yet
+            @ws_read_thread.join(LAST_MESSAGE_TIMEOUT)
+            check_acknowledged
+          end
           if @synchronous
             @shared_info[:mutex].synchronize do
               # if read thread exited, there will be no more updates
@@ -83,6 +96,16 @@ module Aspera
           end
           raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
           Log.log.trace2 { "#{log_ws_send}counts: #{@shared_info[:count]}" }
+        end
+
+        # The gateway acknowledges each message that it handled. When it fails, it sends an error, then closes the connection.
+        # @raise [Transfer::Error] the error sent by the gateway, or if messages are not acknowledged and the connection is closed
+        def check_acknowledged
+          raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
+          count = @shared_info[:count]
+          sent = count[:sent_general] + count[:sent_v2_delimiter]
+          received = count[:received_general] + count[:received_v2_delimiter]
+          raise Transfer::Error, "HTTP Gateway closed the connection: #{received} messages acknowledged of #{sent}" if received < sent
         end
 
         # Check header ourself and give precise error message, as websocket will only throw error without details
@@ -118,7 +141,7 @@ module Aspera
               else
                 "unknown message from gateway: [#{message}]"
               end
-            raise error_message
+            raise Transfer::Error, error_message.to_s
           end
         end
 
@@ -126,33 +149,36 @@ module Aspera
         def process_read_thread
           Log.log.debug { "#{log_ws_recv}read thread started" }
           frame_parser = ::WebSocket::Frame::Incoming::Client.new(version: @ws_handshake.version)
-          until @ws_io.eof?
-            begin
-              # ready byte by byte until frame is ready
-              # blocking read
-              byte = @ws_io.read(1)
-              Log.log.trace2 { "#{log_ws_recv}read: #{byte} (#{byte.class}) eof=#{@ws_io.eof?}" }
-              frame_parser << byte
-              frame_ok = frame_parser.next
-              next if frame_ok.nil?
-              # Control frames are not messages of the gateway. After its `close` frame, there is nothing more to read.
-              break if frame_ok.type.eql?(:close)
-              next if WS_HEARTBEAT_TYPES.include?(frame_ok.type)
-              process_received_message(frame_ok.data.to_s)
-              Log.log.trace2 { "#{log_ws_recv}counts: #{@shared_info[:count]}" }
-            rescue => e
-              Log.log.debug { "#{log_ws_recv}Exception: #{e}" }
-              @shared_info[:mutex].synchronize do
-                @shared_info[:read_exception] = e
-                @shared_info[:cond_var].signal
-              end
-              break
+          ws_io = @ws_io
+          loop do
+            # Read byte by byte until the frame is complete (blocking).
+            # Not `eof?`: it does not see the bytes in the buffer of `Net::BufferedIO`, i.e. the last message.
+            frame_parser << ws_io.read(1)
+            frame_ok = frame_parser.next
+            next if frame_ok.nil?
+            # Control frames are not messages of the gateway. After its `close` frame, there is nothing more to read.
+            break if frame_ok.type.eql?(:close)
+            next if WS_HEARTBEAT_TYPES.include?(frame_ok.type)
+            process_received_message(frame_ok.data.to_s)
+            Log.log.trace2 { "#{log_ws_recv}counts: #{@shared_info[:count]}" }
+          rescue Net::ReadTimeout
+            Log.log.warn { 'HTTP Gateway: no answer yet. It may signal a permission problem on destination. Check ascp logs on httpgw.' }
+          rescue *CONNECTION_ERRORS => e
+            # Closed by the gateway, see `#check_acknowledged`
+            Log.log.debug { "#{log_ws_recv}#{e.class}: #{e}" }
+            break
+          rescue => e
+            Log.log.debug { "#{log_ws_recv}Exception: #{e}" }
+            @shared_info[:mutex].synchronize do
+              @shared_info[:read_exception] = e
+              @shared_info[:cond_var].signal
             end
+            break
           end
           Log.log.debug do
             "#{log_ws_recv}exception: #{@shared_info[:read_exception]},cls=#{@shared_info[:read_exception].class})"
           end unless @shared_info[:read_exception].nil?
-          Log.log.debug { "#{log_ws_recv}read thread stopped (ws eof=#{@ws_io.eof?})" }
+          Log.log.debug { "#{log_ws_recv}read thread stopped" }
         end
 
         def upload(transfer_spec)
@@ -207,7 +233,8 @@ module Aspera
           session_sent_bytes = 0
           # process each file
           files_to_send.each do |file_to_send|
-            last_slice = (file_to_send[:size] - 1) / @upload_chunk_size
+            # An empty file has one empty slice: the gateway creates the file when it receives its end, after data
+            last_slice = [file_to_send[:size] - 1, 0].max / @upload_chunk_size
             slice_info = {
               name:         file_to_send[:name],
               # TODO: get mime type?
@@ -221,32 +248,25 @@ module Aspera
             file = file_to_send[:file]
             file = File.open(file) unless file.is_a?(Aspera::Transfer::FauxFile)
             begin
-              until file.eof?
-                slice_bin_data = file.read(@upload_chunk_size)
+              loop do
+                slice_bin_data = file.read(@upload_chunk_size) || ''
                 # interrupt main thread if read thread failed
                 raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
-                begin
-                  if @upload_version.eql?(API_V1)
-                    slice_info[:data] = Base64.strict_encode64(slice_bin_data)
-                    ws_snd_json(MSG_SEND_SLICE_UPLOAD, slice_info)
-                  else
-                    # send once, before data, at beginning
-                    ws_snd_json(MSG_SEND_SLICE_UPLOAD, slice_info) if slice_info[:slice].eql?(0)
-                    ws_send(ws_type: :binary, data: slice_bin_data)
-                    Log.log.trace1 { "#{log_ws_send}buffer: file: #{file_index}, slice: #{slice_info[:slice]}/#{last_slice}" }
-                    # send once, after data, at end
-                    ws_snd_json(MSG_SEND_SLICE_UPLOAD, slice_info) if slice_info[:slice].eql?(last_slice)
-                  end
-                rescue Errno::EPIPE => e
-                  raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
-                  raise e
-                rescue Net::ReadTimeout => e
-                  Log.log.warn { 'A timeout condition using HTTPGW may signal a permission problem on destination. Check ascp logs on httpgw.' }
-                  raise e
+                if @upload_version.eql?(API_V1)
+                  slice_info[:data] = Base64.strict_encode64(slice_bin_data)
+                  ws_snd_json(MSG_SEND_SLICE_UPLOAD, slice_info)
+                else
+                  # send once, before data, at beginning
+                  ws_snd_json(MSG_SEND_SLICE_UPLOAD, slice_info) if slice_info[:slice].eql?(0)
+                  ws_send(ws_type: :binary, data: slice_bin_data)
+                  Log.log.trace1 { "#{log_ws_send}buffer: file: #{file_index}, slice: #{slice_info[:slice]}/#{last_slice}" }
+                  # send once, after data, at end
+                  ws_snd_json(MSG_SEND_SLICE_UPLOAD, slice_info) if slice_info[:slice].eql?(last_slice)
                 end
                 session_sent_bytes += slice_bin_data.length
                 @notify_cb&.call(:transfer, session_id: session_id, info: session_sent_bytes)
                 slice_info[:slice] += 1
+                break if file.eof?
               end
             ensure
               file.close
@@ -261,7 +281,7 @@ module Aspera
           @ws_read_thread.join
           Log.log.debug { 'Read thread joined' }
           # Error sent by the gateway after the last data was sent
-          raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
+          check_acknowledged
         ensure
           # session no more used
           @ws_io = nil
@@ -388,20 +408,22 @@ module Aspera
                 size: file_size
               })
             elsif File.directory?(source_path)
-              folders_to_process = [source_path]
+              # Names in the gateway start with the one of the folder: the local path of the folder is not sent
+              folders_to_process = [[source_path, File.basename(one_path['destination'] || File.expand_path(source_path))]]
               until folders_to_process.empty?
-                folder = folders_to_process.shift
+                folder, folder_name = folders_to_process.shift
                 # read all entries
                 Dir.each_child(folder) do |entry|
                   entry_path = File.join(folder, entry)
+                  entry_name = File.join(folder_name, entry)
                   if File.directory?(entry_path)
-                    folders_to_process.push(entry_path)
+                    folders_to_process.push([entry_path, entry_name])
                   elsif File.file?(entry_path)
                     file_size = File.size(entry_path)
                     total_bytes_to_transfer += file_size
                     files_to_send.push({
                       file: entry_path,
-                      name: entry_path,
+                      name: entry_name,
                       size: file_size
                     })
                   else
@@ -413,7 +435,11 @@ module Aspera
               raise "File not found: #{source_path}"
             end
           end
-          transfer_spec['paths'] = files_to_send.map { |i| {'source' => i[:name]} }
+          names = files_to_send.map { |i| i[:name] }
+          # The gateway identifies a file by its name: it would end after the first one
+          same = names.tally.select { |_, count| count > 1 }.keys
+          Aspera.assert(same.empty?, type: ParameterError) { "HTTP Gateway: several files with the same name: #{same.join(', ')}" }
+          transfer_spec['paths'] = names.map { |name| {'source' => name} }
           files_to_send.push(total_bytes_to_transfer)
         end
       end
