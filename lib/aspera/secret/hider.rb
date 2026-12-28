@@ -125,7 +125,41 @@ module Aspera
       private_constant :HIDDEN_PASSWORD, :ASCP_ENV_SECRETS, :KEY_SECRETS, :HTTP_SECRETS, :ALL_SECRETS, :NON_ENV_SECRETS, :KEY_FALSE_POSITIVES, :BOOLEAN_TEXTS, :LOGGED_VALUE_LENGTH, :VALUE_IN_STRING_LENGTH, :REGEX_LOG_REPLACES, :REGEX_SERIALIZED_PAIRS,
         :FORM_CREDENTIALS, :REGEX_COOKIE_HEADER, :REGEX_COOKIE_PAIR, :REGEX_QUERY_ENCODED, :REGEX_NOT_IN_KEY, :REGEX_URL_AUTHORITY, :REGEX_URL_PART,
         :URL_SCHEME_BYTES, :URL_SCHEME_FIRST_BYTES, :URL_SCHEME_MAX_LENGTH, :REGEX_URL_REST, :URL_TOKEN_MIN_LENGTH, :URL_TOKEN_MIN_ENTROPY, :REGEX_NAME_SEPARATORS, :REGEX_NAME_WORD
+      # Secret values declared, and their escaped forms, with the regular expressions that find them in a text.
+      # Replaced, not modified, for readers in other threads.
+      # @!attribute forms [Set<String>] Values, and their escaped forms
+      # @!attribute long  [Regexp, nil] Finds the ones long enough to be hidden inside a string
+      # @!attribute short [Regexp, nil] Finds the shorter ones, as a word
+      DeclaredValues = Data.define(:forms, :long, :short) do
+        # @param added [Array<String>] Values, and their escaped forms
+        # @return [DeclaredValues] With these values, `self` if it has them all
+        def add(added)
+          all = forms | added
+          return self if all.size.eql?(forms.size)
+          long, short = all.partition { |v| v.length >= VALUE_IN_STRING_LENGTH }
+          self.class.new(
+            forms: all.freeze,
+            # Longest first, so that a secret is not partly hidden by another one that it contains
+            long:  long.empty? ? nil : Regexp.union(long.sort_by { |v| -v.length }),
+            short: short.empty? ? nil : /(?<![[:alnum:]])#{Regexp.union(short.sort_by { |v| -v.length })}(?![[:alnum:]])/
+          )
+        end
+      end
+      private_constant :DeclaredValues
+
       attr_accessor :log_secrets
+
+      # Secret values declared that are hidden in results.
+      # Where the commands of several clients run in one process (`mcp server`), the values declared by a command are for its result only:
+      # the former ones are set back when it ends (see `Cli::ProcessSettings`), else a value given by a client, e.g. a common word, would be hidden in the results of the others.
+      # The logs of the process hide all the values declared since its start (parameter `log` of `hide_secrets_in_string` and `hidden_copy`).
+      # @return [DeclaredValues]
+      attr_reader :declared_values
+
+      # @param values [DeclaredValues] Value returned formerly by `declared_values`
+      def declared_values=(values)
+        @mutex.synchronize { @declared_values = values }
+      end
 
       # @return [Proc] new log formatter that hides secrets
       def log_formatter(original_formatter)
@@ -134,7 +168,7 @@ module Aspera
         # Hiding is applied on the formatted line, so that non-String messages (e.g. Exception) are covered too
         return lambda do |severity, date_time, program_name, msg|
           line = original_formatter.call(severity, date_time, program_name, msg)
-          line = hide_secrets_in_string(line, all: true) if line.is_a?(String) && !@log_secrets
+          line = hide_secrets_in_string(line, all: true, log: true) if line.is_a?(String) && !@log_secrets
           line
         end
       end
@@ -142,11 +176,12 @@ module Aspera
       # Replace secrets in a string with the hidden password placeholder
       # @param value [String] Input string possibly containing secrets
       # @param all   [Boolean] `false`: only declared values and private keys, `true`: also all known secret patterns
+      # @param log   [Boolean] `true`: for the logs, all the values declared since the start of the process, see `declared_values`
       # @return [String] String with secrets replaced by placeholder
       # @api public
-      def hide_secrets_in_string(value, all: false)
+      def hide_secrets_in_string(value, all: false, log: false)
         marker = hidden_marker
-        value = hide_values_in_string(value, marker)
+        value = hide_values_in_string(value, marker, log: log)
         (all ? REGEX_LOG_REPLACES : REGEX_LOG_REPLACES.first(1)).each do |reg_ex|
           value = hide_pattern(value, reg_ex, marker)
         end
@@ -191,15 +226,16 @@ module Aspera
       # @param short_in_text [Boolean] `true`: a declared value shorter than 8 characters is also hidden inside a text, as a word
       #   (not next to a letter or digit), e.g. a short password in an error message of `mcp server`
       # @param serialized    [Boolean] `true`: also hide secrets by key name in structures serialized in strings (see `hide_serialized_secrets`)
+      # @param log           [Boolean] `true`: for the logs, all the values declared since the start of the process, see `declared_values`
       # @return [Object] Copy of obj with secrets replaced by placeholder
-      def hidden_copy(obj, short_in_text: false, serialized: false)
-        copy = ->(item) { hidden_copy(item, short_in_text: short_in_text, serialized: serialized) }
+      def hidden_copy(obj, short_in_text: false, serialized: false, log: false)
+        copy = ->(item) { hidden_copy(item, short_in_text: short_in_text, serialized: serialized, log: log) }
         case obj
         when Hash then obj.to_h { |k, v| [k.is_a?(String) ? copy.call(k) : k, hidden_value?(k, v) ? hidden_marker : copy.call(v)] }
         when Array then obj.map(&copy)
         when Struct then obj.dup.tap { |s| s.each_pair { |k, v| s[k] = hidden_value?(k, v) ? hidden_marker : copy.call(v) } }
         when String
-          text = hide_values_in_string(obj, hidden_marker, short_in_text: short_in_text)
+          text = hide_values_in_string(obj, hidden_marker, short_in_text: short_in_text, log: log)
           serialized ? hide_serialized_secrets(text) : text
         else obj
         end
@@ -274,14 +310,9 @@ module Aspera
         end.compact
         return if forms.empty?
         @mutex.synchronize do
-          values = @values | forms
-          next if values.size.eql?(@values.size)
-          long, short = values.partition { |v| v.length >= VALUE_IN_STRING_LENGTH }
-          # Longest first, so that a secret is not partly hidden by another one that it contains
-          @values_regex = long.empty? ? nil : Regexp.union(long.sort_by { |v| -v.length })
-          @short_values_regex = short.empty? ? nil : /(?<![[:alnum:]])#{Regexp.union(short.sort_by { |v| -v.length })}(?![[:alnum:]])/
-          # Replaced, not modified, for readers in other threads
-          @values = values.freeze
+          same = @declared_values.equal?(@logged_values)
+          @logged_values = @logged_values.add(forms)
+          @declared_values = same ? @logged_values : @declared_values.add(forms)
         end
       end
 
@@ -323,12 +354,10 @@ module Aspera
       def initialize
         @log_secrets = false
         @additional_keys = Set.new
-        # Declared secret values, and their escaped forms
-        @values = Set.new.freeze
-        # Matches declared values long enough to be hidden inside a string
-        @values_regex = nil
-        # Matches shorter declared values as a word
-        @short_values_regex = nil
+        # Values declared since the start of the process, hidden in logs
+        @logged_values = DeclaredValues.new(forms: Set.new.freeze, long: nil, short: nil)
+        # Those hidden in results: the same ones, unless set back
+        @declared_values = @logged_values
         @mutex = Mutex.new
       end
 
@@ -520,14 +549,14 @@ module Aspera
       # @param value         [String]  Input string
       # @param marker        [String]  Placeholder
       # @param short_in_text [Boolean] `true`: also hide short values as a word
+      # @param log           [Boolean] `true`: all the values declared since the start of the process
       # @return [String] value with declared secret values replaced by placeholder
-      def hide_values_in_string(value, marker, short_in_text: false)
-        return marker if @values.include?(value)
-        long_regex = @values_regex
-        short_regex = @short_values_regex if short_in_text
+      def hide_values_in_string(value, marker, short_in_text: false, log: false)
+        declared = log ? @logged_values : @declared_values
+        return marker if declared.forms.include?(value)
         # Long values first, as they may contain short ones
-        value = value.gsub(long_regex, marker) unless long_regex.nil?
-        value = value.gsub(short_regex, marker) unless short_regex.nil?
+        value = value.gsub(declared.long, marker) unless declared.long.nil?
+        value = value.gsub(declared.short, marker) unless declared.short.nil? || !short_in_text
         value
       end
     end

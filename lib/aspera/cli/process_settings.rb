@@ -22,7 +22,7 @@ module Aspera
     #
     # Not restored, on purpose:
     # - values that each `Runner` sets again: `Log` `status_line`, `Rest::Parameters` `progress_bar`, `session_cb`, `egress_cb`, `retry_delay_cb` and `spinner_cb`, extended values `@preset:` and `@vault:`
-    # - what must stay: secret values declared (`Secret::Hider`), extended values disabled by the server, security level (locked), temporary files created (`TempFileManager`)
+    # - what must stay: secret values hidden in logs (`Secret::Hider`), extended values disabled by the server, security level (locked), temporary files created (`TempFileManager`)
     # - what only level `low` sets (`sdk.folder`, `sdk.locations`, `plugin.folder`, `pid_file`...): a client can already run any code at this level
     #
     # The settings of a bundle are added by its code when it is loaded (`add`).
@@ -53,7 +53,8 @@ module Aspera
             Setting.new('Log.level', -> { Log.instance.level }, ->(value) { Log.instance.level = value }),
             # The formatter of the logger already hides secrets: `Log#formatter=` would wrap it again
             Setting.new('Log.formatter', -> { Log.log.formatter }, ->(value) { Log.log.formatter = value }),
-            *accessors(Secret::Hider.instance, :log_secrets),
+            # The secret values declared by the command are hidden in its result, those of the server in all results. In logs, they stay hidden
+            *accessors(Secret::Hider.instance, :log_secrets, :declared_values),
             *accessors(
               Rest::Parameters.instance,
               :user_agent, :download_partial_suffix, :retry_on_error, :retry_on_timeout, :retry_on_unavailable, :retry_on_rate_limit, :retry_max, :retry_sleep

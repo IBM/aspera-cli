@@ -78,10 +78,31 @@ module Aspera
           expect(Log.log.formatter).to(equal(formatter))
         end
 
-        it 'keeps the secret values declared' do
-          secret = SecureRandom.hex(12)
-          described_class.preserve { Secret::Hider.instance.add_secret_values(secret) }
-          expect(Secret::Hider.instance.hide_secrets_in_string("a #{secret} b")).not_to(include(secret))
+        it 'keeps the secret values declared hidden in logs, not in results' do
+          hider = Secret::Hider.instance
+          server, client, short = Array.new(3) { SecureRandom.alphanumeric(12) }
+          short = short[0, 5]
+          hider.add_secret_values(server)
+          described_class.preserve do
+            hider.add_secret_values(client, short)
+            expect(hider.hidden_copy([server, client, short])).to(all(eq(hider.hidden_marker)))
+          end
+          expect(hider.hidden_copy([server, client, short])).to(eq([hider.hidden_marker, client, short]))
+          expect(hider.hide_secrets_in_string("a #{client} b")).to(eq("a #{client} b"))
+          expect(hider.hidden_copy([server, client, short], log: true)).to(all(eq(hider.hidden_marker)))
+          expect(hider.log_formatter(->(*, message) { message }).call('INFO', nil, nil, "a #{client} b")).to(eq("a #{hider.hidden_marker} b"))
+        end
+
+        it 'hides again a value declared again' do
+          hider = Secret::Hider.instance
+          secret = SecureRandom.alphanumeric(12)
+          2.times do
+            described_class.preserve do
+              hider.add_secret_values(secret)
+              expect(hider.hidden_copy(secret)).to(eq(hider.hidden_marker))
+            end
+            expect(hider.hidden_copy(secret)).to(eq(secret))
+          end
         end
 
         it 'keeps the temporary files created, which are deleted by their manager' do

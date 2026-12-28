@@ -164,6 +164,16 @@ module Aspera
           expect(store.read(job_id)).to(include('status' => 'failed', 'error' => 'no space', 'bytes_transferred' => 5, 'transfer_id' => 'tid-123'))
         end
 
+        it 'has no secret in its error, also declared by a former command (hidden in logs only)' do
+          hider = Aspera::Secret::Hider.instance
+          saved = hider.declared_values
+          secret = SecureRandom.alphanumeric(12)
+          hider.add_secret_values(secret)
+          hider.declared_values = saved
+          expect(store.update_status(store.read(job_id), {'status' => 'failed', 'error' => "refused: #{secret}"})['error']).to(eq("refused: #{hider.hidden_marker}"))
+          expect(store.read(job_id)['error']).to(eq("refused: #{hider.hidden_marker}"))
+        end
+
         it 'is released at the next job if the job was deleted by another process' do
           persistency.delete("async_transfer_#{job_id}")
           register_other

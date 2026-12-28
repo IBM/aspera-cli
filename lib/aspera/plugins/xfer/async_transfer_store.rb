@@ -117,6 +117,8 @@ module Aspera
         # @return [Hash] The new entry
         def update_status(entry, live)
           entry = entry.except(*QUERY_FIELDS).merge(live)
+          # The transfer was started by a former command: its secrets may be hidden in the logs only
+          entry['error'] = Secret::Hider.instance.hide_secrets_in_string(entry['error'], all: true, log: true) if entry['error'].is_a?(String)
           write(entry['job_id'], entry)
           entry
         end

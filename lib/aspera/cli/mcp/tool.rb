@@ -183,14 +183,7 @@ module Aspera
             prompt = catch(Secrets::THROW_TAG) do
               response = Secrets.with_call(secret_call) { execute(args) }
               secret_call.finish
-              # Secret values (e.g. entered by the user, tokens) never reach the client, even if displayed by the command,
-              # also short ones in a text (e.g. a short password in an error message)
-              hider = Secret::Hider.instance
-              return MCP::Tool::Response.new(
-                hider.hidden_copy(response.content, short_in_text: true),
-                structured_content: hider.hidden_copy(response.structured_content, short_in_text: true),
-                error:              response.error?
-              )
+              return response
             end
             return secret_call.input_required(prompt) if secret_call.url_elicitation?
             secret_call.finish
@@ -205,9 +198,24 @@ module Aspera
             EXECUTE_LOCK.synchronize do
               ProcessSettings.preserve do
                 response, printed = Streams.capture { run_command(args) }
-                printed.empty? ? response : with_printed(response, printed)
+                response = with_printed(response, printed) unless printed.empty?
+                # Before the settings are set back: the secret values declared by the command are for its response
+                without_secrets(response)
               end
             end
+          end
+
+          # Secret values (e.g. entered by the user, tokens) never reach the client, even if displayed by the command,
+          # also short ones in a text (e.g. a short password in an error message)
+          # @param response [MCP::Tool::Response] Response of a command
+          # @return [MCP::Tool::Response] The response with secrets hidden
+          def without_secrets(response)
+            hider = Secret::Hider.instance
+            MCP::Tool::Response.new(
+              hider.hidden_copy(response.content, short_in_text: true),
+              structured_content: hider.hidden_copy(response.structured_content, short_in_text: true),
+              error:              response.error?
+            )
           end
 
           # @param response [MCP::Tool::Response] Response of a command

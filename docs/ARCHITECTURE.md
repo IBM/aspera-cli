@@ -1371,7 +1371,8 @@ Specs: `security_spec.rb`, `credential_host_spec.rb`, `credential_egress_spec.rb
 
 The commands of all the clients run in one process: the options of a command apply to this command only.
 `Mcp::Tool.execute` runs the command in `Cli::ProcessSettings.preserve` ([`process_settings.rb`](../lib/aspera/cli/process_settings.rb)), which sets back the settings of the process that options write (singletons `Log`, `Secret::Hider`, `Rest::Parameters`, `OAuth::Factory`, `Environment`, `TempFileManager`, `ExtendedValue`, SSL options, `Rainbow`, `$stdout`), also if the command fails.
-It keeps what must stay: secret values declared, extended values disabled by the server, the locked security level, temporary files created.
+It keeps what must stay: extended values disabled by the server, the locked security level, temporary files created.
+The secret values declared by a command (`Secret::Hider#declared_values`) are hidden in its response, before they are set back, and stay hidden in the logs of the process; those declared by the server (e.g. its configuration) are hidden in all responses. Code that keeps a secret between commands declares it again when it is used (e.g. token from the cache).
 An option with an `on_set` callback that writes such a state adds its setting to the list (a bundle, with `ProcessSettings.add` when its code is loaded, e.g. `Node::Api`), and a row to `spec/process_settings_rows.rb`: `process_settings_spec.rb` fails for an option with an `on_set` callback that is not classified there.
 A command has its own standard streams (`Mcp::Tool::Streams`): what it prints (`$stdout`) is added to its response and displayed on the standard error, and its standard input is empty.
 With transport `stdio`, those of the process are the stream of the protocol: `Mcp::StdioTransport` keeps them for its messages, and gives the standard error, and no input, to the programs started by a command and to the constants `STDOUT` and `STDIN`.

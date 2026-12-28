@@ -7779,6 +7779,8 @@ It is also displayed at once on the standard error of the server.
 The output of a program that a command starts (for example, `async`) goes to the standard error only.
 A command has no standard input: a question to the user (option `ui.interactive`) fails.
 
+Secrets are hidden (see [Secret Vault](#secret-vault)): the values of the secrets given in a command are hidden in the result of this command, those of the configuration of the server in all results, and both in all the logs of the server.
+
 When a command does not use all its arguments and short options, the result is an error, as on the command line, but the command was executed: the error gives what was not used, followed by the result of the command.
 
 ### Secrets entered in a web page

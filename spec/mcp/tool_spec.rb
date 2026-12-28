@@ -770,13 +770,30 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
       expect(settings.capture).to(eq(before))
     end
 
-    it 'keeps the secret values declared by a call, hidden in the next ones' do
-      secret = SecureRandom.hex(12)
-      expect(described_class.call(args: ['config', 'echo', 'x', "--secret=#{secret}"]).error?).to(be(false))
-      resp = described_class.call(args: ['config', 'echo', "value #{secret} shown"])
-      expect(resp.error?).to(be(false))
-      expect(resp.content.first[:text]).not_to(include(secret))
-      expect(hider.hide_secrets_in_string("log #{secret}")).not_to(include(secret))
+    it 'hides a secret value given in a call in the result of this call only, and in all the logs' do
+      # A password that is a common word: as a value, and as the name of a field
+      ['name', 'transfer', SecureRandom.alphanumeric(12)].each do |secret|
+        resp = described_class.call(args: ['config', 'echo', "the #{secret} is here", "--secret=#{secret}"])
+        expect(resp.content).to(eq([{type: 'text', text: "the #{hider.hidden_marker} is here"}]))
+        resp = described_class.call(args: ['config', 'echo', "@json:#{JSON.generate({secret => 'a', 'x' => "the #{secret} is here"})}"])
+        expect([resp.error?, resp.structured_content]).to(eq([false, {secret => 'a', 'x' => "the #{secret} is here"}]))
+        expect(hider.hidden_copy(secret, log: true)).to(eq(hider.hidden_marker))
+      end
+    end
+
+    it 'hides a secret value in the error of the call' do
+      secret = SecureRandom.alphanumeric(5)
+      resp = described_class.call(args: ['config', 'test', 'throw', 'RuntimeError', "bad: #{secret}", "--secret=#{secret}"])
+      expect(resp.content).to(eq([{type: 'text', text: "RuntimeError: bad: #{hider.hidden_marker}"}]))
+    end
+
+    it 'hides the secret values of the server in the results of all calls' do
+      secret = SecureRandom.alphanumeric(12)
+      hider.add_secret_values(secret)
+      2.times do
+        resp = described_class.call(args: ['config', 'echo', "the #{secret} is here"])
+        expect(resp.content).to(eq([{type: 'text', text: "the #{hider.hidden_marker} is here"}]))
+      end
     end
 
     log_secrets_options = ['--log-secrets=yes', '--log-secrets=no', '--log.secrets=yes'].freeze

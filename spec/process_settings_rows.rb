@@ -7,6 +7,7 @@ require_relative '../lib/aspera/cli/process_settings'
 # Registers the settings of the bundle `node` (`ProcessSettings.add`), whatever the order of the examples
 require_relative '../lib/aspera/plugins/node/commands'
 require 'openssl'
+require 'securerandom'
 require 'tmpdir'
 
 # What `Aspera::Cli::ProcessSettings` restores, as data for the specs `process_settings_spec.rb` and `mcp/tool_spec.rb`:
@@ -58,6 +59,8 @@ module ProcessSettingsRows
         Row.new('Log.formatter', :log, %w[--log.format=caller], ECHO),
         Row.new('Secret::Hider.log_secrets', :log_secrets, %w[--log-secrets=yes], ECHO),
         Row.new('Secret::Hider.log_secrets', :log, %w[--log.secrets=yes], ECHO),
+        # A value not declared yet
+        Row.new('Secret::Hider.declared_values', :http, -> { ["--http.proxy.password=#{SecureRandom.alphanumeric(12)}"] }, ECHO),
         *rest.map { |setting| Row.new("Rest::Parameters.#{setting.split('=').first}", :http, ["--http.#{setting}"], ECHO) },
         Row.new('Rest::Parameters.retry_max', :http_options, %w[--http-options.retry_max=7], ECHO),
         Row.new('OAuth::Factory.parameters', :http, %w[--http.token_refresh_threshold=7], ECHO),

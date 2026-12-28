@@ -165,7 +165,7 @@ module Aspera
       # @return [String] Text without secrets, unless they are to be shown
       def without_secrets(text)
         hider = Secret::Hider.instance
-        hider.log_secrets ? text : hider.hide_secrets_in_string(text, all: true)
+        hider.log_secrets ? text : hider.hide_secrets_in_string(text, all: true, log: true)
       end
     end
     private_constant :TerminalDevice, :HostLogger
@@ -193,7 +193,7 @@ module Aspera
         object = yield if block_given?
         # Secrets hidden by key name in the structure, whatever the dump format (the log formatter then hides secrets in text),
         # and in structures serialized in strings (e.g. raw HTTP body): the dump escapes their quotes, the formatter would not find them
-        object = Secret::Hider.instance.hidden_copy(object, serialized: true) unless Secret::Hider.instance.log_secrets
+        object = Secret::Hider.instance.hidden_copy(object, serialized: true, log: true) unless Secret::Hider.instance.log_secrets
         dump_text =
           case instance.dump_format
           when :json

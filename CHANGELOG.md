@@ -202,6 +202,7 @@ Highlights:
   * `server`: what a command prints (e.g. `--version`, `config completion`, the number of items of `node browse`) was written in the stream of the protocol (transport `stdio`), or lost for the client (`http`). It is in the result of the command. The output of a program that a command starts (e.g. `async`) goes to the standard error.
   * `server`: the file of option `out.file` of a command is closed when the command ends: it stayed open, and its end could be missing until later.
   * `server`: with `--ui.interactive=yes`, a command read the next message of the client as the answer of the user (transport `stdio`). It has no standard input.
+  * `server`: the value of a secret given in a command (e.g. `--password=transfer`) was hidden in the results of all the next commands, also of other clients, until the end of the server (e.g. a field `transfer_id` was shown as `***_id`). It is hidden in the result of this command, and in the logs.
   * `server`: arguments and short options that the command did not use were ignored. The result is an error, with the result of the command, which was executed without them.
   * `server`: `--out.fields` applies to the result of a command (list or single object), as on the command line with format `json` (it was ignored).
   * `server`: the options of a command (e.g. `--log.level`, `--ui.mode`, `--parser`, `--node-api`) changed the settings of the next commands, also of other clients: they are set back when the command ends. The server runs one command at a time.
