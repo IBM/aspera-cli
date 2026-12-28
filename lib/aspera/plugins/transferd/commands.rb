@@ -32,11 +32,11 @@ module Aspera
 
         # Downloads executables, then runs them
         command :install, description: 'Install the transfer daemon', security: :low,
-          arguments: [{name: :version, mandatory: false, default: nil}]
+          arguments: [{name: :version, description: 'Version to install, or LATEST (default: the one of ascli)', mandatory: false, default: nil}]
         command :list, description: 'List available SDK locations'
         command :service, description: 'Manage the transfer daemon as a system service'
         commands_under :service do
-          service_config_arg = {name: :config, type: Hash, mandatory: false, default: {}, schema: Service::SERVICE_CONFIG}
+          service_config_arg = {name: :config, description: 'Settings of the daemon and of its service', type: Hash, mandatory: false, default: {}, schema: Service::SERVICE_CONFIG}
           command(
             :spec, description: 'Show the transfer daemon configuration schema',
             action: lambda do |**|
@@ -81,7 +81,7 @@ module Aspera
           )
           command(
             :use, description: 'Use an installed version of the SDK (SDK folder named current), and restart the service', security: :low,
-            arguments: [{name: :version}, service_config_arg],
+            arguments: [{name: :version, description: 'Installed version, as shown by `versions`'}, service_config_arg],
             action: lambda do |version:, config:, **|
               transferd_service do |host, sdk_folder, dry_run|
                 transferd_service_steps(Service.use(config, sdk_folder, version, host: host, dry_run: dry_run))
@@ -109,7 +109,7 @@ module Aspera
         commands_under :transfers do
           command(
             :show, description: 'Show the status of a transfer (the daemon keeps it for some time after its end)',
-            arguments: [{name: :transfer_id}],
+            arguments: [{name: :transfer_id, description: 'Transfer identifier, as known by the daemon'}],
             action: lambda do |transfer_id:, **|
               params = daemon_params
               Cli::Result::SingleObject.new(daemon_client.transfer_status(transfer_id, params))
@@ -117,7 +117,7 @@ module Aspera
           )
           command(
             :cancel, description: 'Stop a transfer',
-            arguments: [{name: :transfer_id}],
+            arguments: [{name: :transfer_id, description: 'Transfer identifier, as known by the daemon'}],
             action: lambda do |transfer_id:, **|
               params = daemon_params
               daemon_client.transfer_cancel(transfer_id, params)
