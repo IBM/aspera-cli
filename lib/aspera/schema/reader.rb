@@ -36,8 +36,9 @@ module Aspera
         # Produces a JSON Schema object whose `properties` map each query param name to its schema,
         # with the OAS-level `description` and `required` merged in.
         # @param params [Array<Hash>] raw OAS parameter objects (may contain path/header params too)
+        # @param root   [Hash, nil]   OpenAPI document, for the `$ref` in the schemas of parameters
         # @return [Reader]
-        def from_query_params(params)
+        def from_query_params(params, root = nil)
           properties = {}
           required_names = []
           params.each do |param|
@@ -50,7 +51,7 @@ module Aspera
           end
           synthetic = {'type' => 'object', 'properties' => properties}
           synthetic['required'] = required_names unless required_names.empty?
-          new(synthetic)
+          new(root || synthetic, synthetic)
         end
       end
 
@@ -73,6 +74,7 @@ module Aspera
             ref = current['$ref']
             Aspera.assert(ref.start_with?('#/')) { "schema $ref must start with '#/': #{ref}" }
             current = @root.dig(*ref[2..].split('/'))
+            Aspera.assert_type(current, Hash) { "schema #{ref}" }
           end
         end
         Reader.new(@root, current)

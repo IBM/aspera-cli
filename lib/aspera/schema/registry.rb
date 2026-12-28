@@ -194,7 +194,7 @@ module Aspera
           params = (node&.fetch('parameters', []) || []).map do |param|
             param.key?('$ref') ? @cache[spec_file].dig(*param['$ref'].delete_prefix('#/').split('/')) : param
           end
-          return Reader.from_query_params(params.compact)
+          return Reader.from_query_params(params.compact, @cache[spec_file])
         end
         reader = Reader.new(@cache[spec_file])
         return reader unless path

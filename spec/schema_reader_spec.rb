@@ -111,6 +111,15 @@ RSpec.describe(Aspera::Schema::Reader) do
         expect(r.current).not_to(have_key('required'))
       end
     end
+
+    it 'follows $ref of a parameter in the document' do
+      document = {'components' => {'schemas' => {'kind' => {'type' => 'string', 'enum' => %w[a b]}}}}
+      param = [{'name' => 'kind', 'in' => 'query', 'schema' => {'$ref' => '#/components/schemas/kind'}}]
+      fields = []
+      described_class.from_query_params(param, document).each_property { |schema, _name, full, _required| fields.push([full, schema.current['enum']]) }
+      expect(fields).to(eq([['kind', %w[a b]]]))
+      expect { described_class.from_query_params(param).each_property { nil } }.to(raise_error(Aspera::AssertError, %r{schema #/components/schemas/kind}))
+    end
   end
 
   describe '#each_property' do

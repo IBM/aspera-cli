@@ -117,13 +117,14 @@ module Aspera
           # @param list_query      [Hash, nil]       Default query of :list
           # @param query_component [String, nil]     API schema of the query of :list and :delete, for --query=help
           # @param body_component  [String, nil]     API schema of the body of :create and :modify
+          # @param schema_id       [String]          Name of the identifier in the path of an instance in the API schema
           # @param is_singleton    [Boolean]         The entity is the full path, there is no identifier
           # @param id_as_arg       [Boolean, String] The identifier is this query parameter, not in the path
           # @param delete_style    [String, nil]     :delete sends the identifiers in the body, with this key
           def crud_commands(
             api:, entity:, operations: nil, name: nil, lookup: nil, id_name: nil, schema_entity: nil,
-            display_fields: nil, items_key: nil, list_query: nil, query_component: nil, body_component: nil, is_singleton: false, id_as_arg: false, delete_style: nil,
-            selector: nil, id_description: nil
+            display_fields: nil, items_key: nil, list_query: nil, query_component: nil, body_component: nil, schema_id: 'id', is_singleton: false, id_as_arg: false,
+            delete_style: nil, selector: nil, id_description: nil
           )
             name ||= entity_noun(entity, singular: !is_singleton) unless entity.is_a?(Symbol)
             # Given to each `entity_<verb>`, which uses those it needs
@@ -166,7 +167,7 @@ module Aspera
                 if body_component && schema_entity
                   case verb
                   when :create then Schema::Registry.req_body(body_component, "#{schema_entity}.post")
-                  when :modify then Schema::Registry.req_body(body_component, "#{schema_entity}/{id}.put")
+                  when :modify then Schema::Registry.req_body(body_component, "#{schema_entity}#{"/{#{schema_id}}" unless is_singleton}.put")
                   end
                 end
               args =

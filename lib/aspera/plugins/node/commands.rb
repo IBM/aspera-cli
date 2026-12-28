@@ -375,6 +375,7 @@ module Aspera
             api:            :api_node,
 
             body_component: API_SCHEMA,
+            schema_id:      'access_key_id',
             lookup:         :lookup_access_key_self_id,
             selector:       '%id:self'
         end
