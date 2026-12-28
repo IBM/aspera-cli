@@ -152,7 +152,7 @@ module Aspera
       # Secret values declared that are hidden in results.
       # Where the commands of several clients run in one process (`mcp server`), the values declared by a command are for its result only:
       # the former ones are set back when it ends (see `Cli::ProcessSettings`), else a value given by a client, e.g. a common word, would be hidden in the results of the others.
-      # The logs of the process hide all the values declared since its start (parameter `log` of `hide_secrets_in_string` and `hidden_copy`).
+      # The logs of the process hide all the values declared since its start (`hide_secrets_in_log`, and parameter `log` of `hidden_copy`).
       # @return [DeclaredValues]
       attr_reader :declared_values
 
@@ -168,7 +168,7 @@ module Aspera
         # Hiding is applied on the formatted line, so that non-String messages (e.g. Exception) are covered too
         return lambda do |severity, date_time, program_name, msg|
           line = original_formatter.call(severity, date_time, program_name, msg)
-          line = hide_secrets_in_string(line, all: true, log: true) if line.is_a?(String) && !@log_secrets
+          line = hide_secrets_in_log(line) if line.is_a?(String) && !@log_secrets
           line
         end
       end
@@ -176,16 +176,18 @@ module Aspera
       # Replace secrets in a string with the hidden password placeholder
       # @param value [String] Input string possibly containing secrets
       # @param all   [Boolean] `false`: only declared values and private keys, `true`: also all known secret patterns
-      # @param log   [Boolean] `true`: for the logs, all the values declared since the start of the process, see `declared_values`
       # @return [String] String with secrets replaced by placeholder
       # @api public
-      def hide_secrets_in_string(value, all: false, log: false)
-        marker = hidden_marker
-        value = hide_values_in_string(value, marker, log: log)
-        (all ? REGEX_LOG_REPLACES : REGEX_LOG_REPLACES.first(1)).each do |reg_ex|
-          value = hide_pattern(value, reg_ex, marker)
-        end
-        return value
+      def hide_secrets_in_string(value, all: false)
+        hide_patterns(hide_values_in_string(value, hidden_marker), all ? REGEX_LOG_REPLACES : REGEX_LOG_REPLACES.first(1))
+      end
+
+      # Same as `hide_secrets_in_string` with all patterns, for the logs of the process:
+      # hides all the values declared since its start, see `declared_values`
+      # @param value [String] Input string possibly containing secrets
+      # @return [String] String with secrets replaced by placeholder
+      def hide_secrets_in_log(value)
+        hide_patterns(hide_values_in_string(value, hidden_marker, log: true), REGEX_LOG_REPLACES)
       end
 
       # @param keyword [String, Symbol] Key name to check
@@ -498,6 +500,14 @@ module Aspera
       # @return [Boolean] `true` if the key is not a secret, though its name contains one that denotes a secret (e.g. `token_type`)
       def false_positive?(keyword)
         KEY_FALSE_POSITIVES.any? { |f| f.match?(keyword) }
+      end
+
+      # @param text        [String]        Text
+      # @param reg_ex_list [Array<Regexp>] Several of `REGEX_LOG_REPLACES`
+      # @return [String] Text with the values matched by each regex replaced by placeholder, see `hide_pattern`
+      def hide_patterns(text, reg_ex_list)
+        marker = hidden_marker
+        reg_ex_list.reduce(text) { |current, reg_ex| hide_pattern(current, reg_ex, marker) }
       end
 
       # @param text   [String] Text

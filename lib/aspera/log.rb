@@ -165,7 +165,7 @@ module Aspera
       # @return [String] Text without secrets, unless they are to be shown
       def without_secrets(text)
         hider = Secret::Hider.instance
-        hider.log_secrets ? text : hider.hide_secrets_in_string(text, all: true, log: true)
+        hider.log_secrets ? text : hider.hide_secrets_in_log(text)
       end
     end
     private_constant :TerminalDevice, :HostLogger
