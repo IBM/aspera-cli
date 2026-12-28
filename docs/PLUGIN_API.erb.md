@@ -11,6 +11,7 @@ The rest of the code is internal: it can change in any release.
 - Create the skeleton of a bundle: `ascli config plugins create <NAME> <FOLDER>` (manifest `plugin.yaml`, `commands.rb`, a spec).
 - Manifest, commands, options, extension points: see the manual, section [Writing a plugin bundle](https://github.com/IBM/aspera-cli/blob/main/docs/README.md#writing-a-plugin-bundle).
 - Code of another bundle (e.g. a module shared by several plugins): `Aspera::BundleRegistry.require_bundle(:<BUNDLE>, '<FILE>')`, with the bundle in `depends` of the manifest: it is found in any plugin folder.
+- Libraries: the code requires each gem and standard library that it uses (e.g. `require 'csv'`), also those that `ascli` uses: `ascli` loads most of them only when it uses them.
 - Session of a plugin (e.g. cookies, tokens of a login): `session_store` (`load`, `save`, `delete`), kept in the cache of `ascli` under the name of the plugin, its secrets hidden in logs.
 - Command `api <PATH> [<BODY>]`: `api_result(path) { |subpath, query| ... }`.
 

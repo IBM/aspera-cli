@@ -22,6 +22,7 @@ Highlights:
 ### New Features
 
 * `ascli`:
+  * Faster start: about one third less CPU time (e.g. `--version`: 0.32 s, was 0.49 s; `aoc -h`: 0.49 s, was 0.75 s). Libraries that a command does not use are not loaded (e.g. SSH, web server, CSV). A plugin, or an expression `@ruby:`, must `require` the libraries that it uses.
   * An unknown value of a command or of an option suggests the closest valid values (e.g. `unknown value for command: confg, did you mean: config?`), in addition to the list of valid values. Same for an unknown word in the command path of `config commands`.
   * `-h` and `config options <PLUGIN>`: one line for each key of an option of type `Hash`, with its type and description, e.g. `--out.query=VALUE  JMESPath expression (or Ruby lambda) applied to the result`. For `ts`, use `--ts=help`.
   * `-h` and `config options <PLUGIN>`: the description of options `url`, `username` and `password` fits each plugin (e.g. `https://<ORG>.ibmaspera.com` for `aoc`).

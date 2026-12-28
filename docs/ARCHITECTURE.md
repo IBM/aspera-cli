@@ -1300,6 +1300,15 @@ The bundles `aoc` and `faspex5` do not depend on each other: the Faspex 4 gatewa
 - **Resume**: Sparse checksum-based resume
 - **Compression**: Optional in-flight compression
 
+### Start Time
+
+Each command is a new process, so the time to load the code counts for every command.
+
+- A library that most commands do not use, or that is slow to load, is loaded where it is used, with `require` in the method (e.g. `net/ssh`, `webrick`, `xmlsimple`, `csv`, `erb`, `terminal-table`, `json_schemer`), not at the top of the file.
+  `spec/startup_spec.rb` checks it. A file loaded on use has its libraries at the top (e.g. `web_server_simple.rb`).
+- A class of such a library is not used at class level, nor in a `rescue` clause evaluated when it may not be loaded (`Runner#run` loads only `net/ssh/errors`).
+- Code executed for each option or each plugin does not access files: `BundleRegistry` keeps its results until the plugins or the sources change.
+
 ### API Optimization
 
 - **Pagination**: Efficient handling of large result sets

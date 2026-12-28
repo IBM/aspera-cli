@@ -11,7 +11,6 @@ require_relative '../environment'
 require_relative '../gem_folder'
 require 'digest'
 require 'fileutils'
-require 'rubygems/package'
 require 'rbconfig'
 require 'securerandom'
 require 'tmpdir'
@@ -56,6 +55,8 @@ module Aspera
             fetch_gems(plugins.flat_map { |plugin| plugin.fetch('gems', []) }.uniq, folder).each { |gem_file| files["#{GEMS}/#{File.basename(gem_file)}"] = File.binread(gem_file) }
           end
           files[SUMS] = files.sort.map { |path, content| "#{Digest::SHA256.hexdigest(content)}  #{path}\n" }.join
+          # Loaded on use: slow
+          require 'rubygems/package'
           temp = "#{file}.#{SecureRandom.hex(4)}.tmp"
           begin
             File.open(temp, 'wb') do |output|

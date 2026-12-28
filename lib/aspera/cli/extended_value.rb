@@ -18,7 +18,6 @@ require_relative '../units/timestamp'
 require 'json'
 require 'base64'
 require 'zlib'
-require 'csv'
 require 'singleton'
 using Rainbow
 
@@ -42,6 +41,8 @@ module Aspera
         def decode_csvt(value)
           col_titles = nil
           hash_array = []
+          # Loaded on use: slow
+          require 'csv'
           CSV.parse(value).each do |values|
             next if values.empty?
             if col_titles.nil?

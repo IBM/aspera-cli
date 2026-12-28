@@ -10,7 +10,6 @@ require_relative '../secret/hider'
 require_relative 'error'
 require_relative 'security'
 require_relative '../hash_ext'
-require 'erb'
 require 'openssl'
 using Aspera::HashExt
 
@@ -107,6 +106,8 @@ module Aspera
           Aspera.assert_type(k, Symbol)
           template_binding.local_variable_set(k, v)
         end
+        # Loaded on use: slow
+        require 'erb'
         msg_with_headers = ERB.new(notify_template).result(template_binding)
         Log.dump(:msg_with_headers, msg_with_headers)
         Security.instance.check_egress(host: mail_conf[:server], auth: mail_conf.slice(:username, :password), body: {to: values[:to], message: msg_with_headers})

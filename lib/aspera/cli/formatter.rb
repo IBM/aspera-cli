@@ -25,7 +25,6 @@ require 'uri'
 require 'json'
 require 'yaml'
 require 'pp'
-require 'csv'
 using Rainbow
 using Aspera::HashExt
 
@@ -630,6 +629,8 @@ module Aspera
           end
         when :csv
           add_headers = format_style.delete(:headers)
+          # Loaded on use: slow
+          require 'csv'
           output = CSV.generate(**format_style) do |csv|
             csv << fields if add_headers
             final_table_rows.each do |row|
