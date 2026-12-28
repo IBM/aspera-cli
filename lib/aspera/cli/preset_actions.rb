@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../assert'
+require_relative '../log'
 require_relative '../dot_container'
 require_relative '../secret/hider'
 require_relative 'security'
@@ -108,7 +109,7 @@ module Aspera
           preset = cp[preset_name]
           next unless preset.is_a?(Hash)
           preset.each_key do |option_name|
-            secure_preset_option(preset, preset_name, option_name)
+            secure_preset_option(preset, preset_name, option_name, required: true)
           end
         end
         Result::Status.new('Secrets secured in vault: Make sure to save the vault password securely.')
@@ -144,6 +145,7 @@ module Aspera
       # @param preset      [Hash]   the preset hash (modified in place)
       # @param preset_name [String] name used as base for the vault label
       # @param option_name [String] option key to inspect
+      # @param required    [Boolean] `true`: raise if the vault is read only, else the value is kept, with a warning
       # A preset is evaluated when used, maybe at a lower security level (e.g. on the command line): it cannot hold what the current level refuses.
       # @param param_name  [String, Symbol] Option name, or dot-path in an option (e.g. `ui.command`)
       # @param param_value [Object] Value to store
@@ -159,7 +161,7 @@ module Aspera
         Security.instance.check_stored_value(param_value, "preset option #{option_name}")
       end
 
-      def secure_preset_option(preset, preset_name, option_name)
+      def secure_preset_option(preset, preset_name, option_name, required: false)
         return unless Secret::Hider.instance.secret_name?(option_name)
         # Vault password is not saved in vault
         return if option_name.eql?('vault_password')
@@ -173,6 +175,11 @@ module Aspera
         # A reference (e.g. `@vault:`, `@file:`, `@env:`) is evaluated in the preset, but not in the vault: not moved
         return if value.start_with?('@vault:') || (ExtendedValue.instance.extended?(value) && !preset[option_name].to_s.start_with?(VALUE_AS_IS))
         return if vault.nil?
+        if vault.read_only?
+          raise Cli::BadArgument, "#{preset_name}.#{option_name}: the default store of option vault is read only" if required
+          Log.log.warn { "#{preset_name}.#{option_name}: secret kept in the preset, as the default store of option vault is read only" }
+          return
+        end
         vault_label = preset_name
         incr = 0
         until vault.get(label: vault_label, exception: false).nil?

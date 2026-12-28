@@ -85,7 +85,7 @@ module Aspera
         # @param url       [String]      URL of Vault server
         # @param token     [String, nil] Token: the value, or `@file:<path>` (e.g. written by Vault Agent), read again when it is modified
         # @param approle   [Hash, nil]   AppRole: `role_id`, `secret_id` (the value, or `@file:<path>`), `mount` (default: `approle`)
-        # @param namespace [String, nil] Namespace (Vault Enterprise)
+        # @param namespace [String, nil] Namespace (Vault Enterprise, OpenBao)
         # @param ca_file   [String, nil] File with CA certificates of server
         # @param allowed_prefixes [Array<String>, nil] Allowed prefixes of `<mount>/<path>` of references, `nil`: all
         def initialize(url:, token: nil, approle: nil, namespace: nil, ca_file: nil, allowed_prefixes: nil)
@@ -153,6 +153,11 @@ module Aspera
         def delete(label:)
           path = path(label)
           call { |client| client.logical.delete(path) }
+        end
+
+        # Labels are in mount `secret`
+        def reference_path(label)
+          "#{STORE_PATH.delete_suffix('data/')}#{label}"
         end
 
         # Read a secret of a KV v2 secrets engine

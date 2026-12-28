@@ -11,11 +11,14 @@ module Aspera
   module Secret
     module Store
       # Creates stores of secrets from their parameters: `type`, and parameters of the class of type (`PARAMETERS`).
-      # Types: `file`, `vault`, `system` (macOS), `secret_service` (Linux), `1password` (`source`: `api` or `cli`), `keeper`, and types added with `register_type`.
+      # Types: `file`, `vault`, `system` (macOS), `secret_service` (Linux), `credential_manager` (Windows), `1password` (`source`: `api` or `cli`), `keeper`, `aws`, `azure`, `cyberark`, `keepass`, `command`, and types added with `register_type`.
       class Factory
-        BUILTIN_TYPES = %w[file vault system secret_service 1password keeper].freeze
+        BUILTIN_TYPES = %w[file vault system secret_service 1password keeper aws azure cyberark keepass command credential_manager].freeze
         ONE_PASSWORD_SOURCES = %w[api cli].freeze
-        private_constant :BUILTIN_TYPES, :ONE_PASSWORD_SOURCES
+        CYBERARK_SOURCES = %w[ccp conjur].freeze
+        # Types with a parameter `source`, which selects the class
+        SOURCE_TYPES = %w[1password cyberark].freeze
+        private_constant :BUILTIN_TYPES, :ONE_PASSWORD_SOURCES, :CYBERARK_SOURCES, :SOURCE_TYPES
 
         # Types added by the application: name → class
         @types = {}
@@ -54,19 +57,19 @@ module Aspera
           private
 
           # @param params [Hash] `type` and parameters of store
-          # @return [Array(Class, Hash)] Class of store, and its parameters (Symbol keys, without `type`, and `source` of `1password`)
+          # @return [Array(Class, Hash)] Class of store, and its parameters (Symbol keys, without `type`, and `source` of `SOURCE_TYPES`)
           def checked(params)
             raise Error, 'expecting a Hash' unless params.is_a?(Hash)
             params = params.transform_keys(&:to_sym)
             type = params.delete(:type).to_s
-            source = params.delete(:source) if type.eql?('1password')
+            source = params.delete(:source) if SOURCE_TYPES.include?(type)
             klass = store_class(type, source)
             klass.check_parameters(params)
             [klass, params]
           end
 
           # @param type   [String]      Type of store
-          # @param source [String, nil] Source of `1password`
+          # @param source [String, nil] Source of `SOURCE_TYPES`
           # @return [Class] Class of store, its file is required
           def store_class(type, source)
             return @types[type] if @types.key?(type)
@@ -84,15 +87,41 @@ module Aspera
             when 'secret_service'
               require_relative 'secret_service'
               SecretService
+            when 'credential_manager'
+              require_relative 'credential_manager'
+              CredentialManager
             when 'keeper'
               # optional gem `keeper_secrets_manager`
               require_relative 'keeper'
               Keeper
+            when 'aws'
+              # optional gem `aws-sdk-secretsmanager`
+              require_relative 'aws'
+              Aws
+            when 'azure'
+              require_relative 'azure'
+              Azure
+            when 'keepass'
+              require_relative 'keepass'
+              Keepass
+            when 'command'
+              require_relative 'command'
+              Command
             when '1password'
               source ||= 'api'
               raise Error, "source: unknown #{source}, use one of: #{ONE_PASSWORD_SOURCES.join(', ')}" unless ONE_PASSWORD_SOURCES.include?(source)
               require "aspera/secret/store/one_password_#{source}"
               source.eql?('api') ? OnePasswordApi : OnePasswordCli
+            when 'cyberark'
+              case source
+              when 'ccp'
+                require_relative 'cyberark_ccp'
+                CyberarkCcp
+              when 'conjur'
+                require_relative 'cyberark_conjur'
+                CyberarkConjur
+              else raise Error, "source: #{source.nil? ? 'missing' : "unknown #{source}"}, use one of: #{CYBERARK_SOURCES.join(', ')}"
+              end
             else raise Error, "type: #{type.empty? ? 'missing' : "unknown #{type}"}, use one of: #{types.join(', ')}"
             end
           end

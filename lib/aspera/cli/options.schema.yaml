@@ -753,7 +753,7 @@ components:
     VaultHashicorpOptions:
       type: object
       description: >-
-        IBM HashiCorp Vault secret store.
+        IBM HashiCorp Vault secret store, also for OpenBao.
         Labels of `config vault` and `@vault:<label>.<field>` are in mount `secret` (KV v2).
         Reference `@vault://<store>/<mount>/<path>#<field>` (field required) in any KV v2 mount, options `version=<n>`, `mount=<mount>` (when the mount contains `/`).
       additionalProperties: false
@@ -798,7 +798,7 @@ components:
             - role_id
         namespace:
           type: string
-          description: Namespace (Vault Enterprise).
+          description: Namespace (Vault Enterprise, OpenBao).
         ca_file:
           type: string
           x-cli-complete: file
@@ -894,6 +894,242 @@ components:
         folder_uid:
           type: string
           description: UID of the shared folder where `config vault create` adds records (not needed to read).
+    VaultAwsOptions:
+      type: object
+      description: >-
+        AWS Secrets Manager secret store, read only, using gem `aws-sdk-secretsmanager`.
+        Authentication is the default credential chain of the AWS SDK (environment, profile, SSO, IAM role).
+        Reference `@vault://<store>/<name or ARN>[?<options>][#<field>]`, options `version_id=<id>` and `version_stage=<stage>`.
+        Field of a JSON object, `password` by default; a plain text is the value.
+      additionalProperties: false
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          description: Vault type selector.
+          enum: [aws]
+        region:
+          type: string
+          description: AWS region. Default, the one of the AWS SDK (`AWS_REGION`, profile).
+        profile:
+          type: string
+          description: Profile of the AWS configuration files.
+        endpoint:
+          type: string
+          description: URL of the service (`https`), e.g. a VPC endpoint. Default, the public endpoint of the region.
+    VaultAzureOptions:
+      type: object
+      # `client_secret` is sent to the login server
+      x-sent-to:
+        - authority
+        - url
+      description: >-
+        Azure Key Vault secret store (secrets), read only.
+        Reference `@vault://<store>/<name>[?version=<version>][#<field>]`: the value of the secret, or a field of the value if it is a JSON object (`password` by default).
+      additionalProperties: false
+      required:
+        - type
+        - url
+      properties:
+        type:
+          type: string
+          description: Vault type selector.
+          enum: [azure]
+        url:
+          type: string
+          description: URL of the vault (HTTPS).
+          examples:
+            - "https://<VAULT_NAME>.vault.azure.net"
+        auth:
+          type: string
+          description: >-
+            Authentication: `client_credentials` (application, with `tenant_id`, `client_id` and `client_secret`),
+            `managed_identity` (on a virtual machine of Azure, optional `client_id`),
+            or `cli` (user signed in with `az login`, optional `tenant_id`).
+          enum: [client_credentials, managed_identity, cli]
+          default: client_credentials
+        tenant_id:
+          type: string
+          description: "Tenant (directory) of Microsoft Entra ID: identifier or domain name."
+        client_id:
+          type: string
+          description: Client ID of the application, or of the user-assigned managed identity.
+        client_secret:
+          type: string
+          description: >-
+            Client secret of the application. Its value, or `@file:<path>`, read each time a token is requested.
+            For the default store, defaults to the value of `vault_password`.
+        authority:
+          type: string
+          description: "URL of the login server, for `client_credentials`. Default: the one of the Azure cloud of `url` (global, China, US Government)."
+          examples:
+            - "https://login.microsoftonline.com"
+        scope:
+          type: string
+          description: "Scope of the access token. Default: the one of the Azure cloud of `url`."
+          examples:
+            - "https://vault.azure.net/.default"
+    VaultCyberarkOptions:
+      type: object
+      description: >-
+        CyberArk secret store, read only: Central Credential Provider (`source`: `ccp`), or Conjur and Secrets Manager (`source`: `conjur`).
+        `ccp`: reference `@vault://<store>/<safe>/<object>[#<field>]`, or `<object>` alone with parameter `safe`, field `password` by default: `password`, `username`, `url`, or a property of the account by name.
+        `conjur`: reference `@vault://<store>/<variable id>[#<field>]`, field of a value that is a JSON object (`password` by default), else the value.
+      additionalProperties: false
+      required:
+        - type
+        - source
+        - url
+      properties:
+        type:
+          type: string
+          description: Vault type selector.
+          enum: [cyberark]
+        source:
+          type: string
+          description: Backend source. Use `ccp` for Central Credential Provider, `conjur` for Conjur (open source) and Secrets Manager.
+          enum: [ccp, conjur]
+        url:
+          type: string
+          description: URL of the server. `https` is required, except for localhost.
+          examples:
+            - "https://ccp.example.com"
+        ca_file:
+          type: string
+          x-cli-complete: file
+          description: File with the CA certificates that verify the certificate of the server (HTTPS).
+        app_id:
+          type: string
+          description: Application ID (required when `source` is `ccp`).
+        safe:
+          type: string
+          description: Default safe, for a reference that has only the name of the object (`source` `ccp`).
+        folder:
+          type: string
+          description: Folder in the safe, not for Privilege Cloud (`source` `ccp`). Default of the server if omitted (`Root`).
+        web_service:
+          type: string
+          description: Name of the web service, if changed by the administrator (`source` `ccp`).
+          default: AIMWebService
+        cert:
+          type: string
+          x-cli-complete: file
+          description: Path of the client certificate (PEM), followed by its intermediate certificates if any (`source` `ccp`).
+        key:
+          type: string
+          x-cli-complete: file
+          description: Path of the private key of the client certificate (PEM) (`source` `ccp`). In the file of `cert` if omitted.
+        key_passphrase:
+          type: string
+          description: >-
+            Passphrase of the private key (`source` `ccp`): the value, or `@file:<path>`.
+            For the default store with `cert`, defaults to the value of `vault_password`.
+        account:
+          type: string
+          description: Account, i.e. organization (required when `source` is `conjur`), `conjur` for Secrets Manager SaaS.
+        login:
+          type: string
+          description: User, or `host/<id>` (required when `source` is `conjur`).
+        api_key:
+          type: string
+          description: >-
+            API key of `login` (required when `source` is `conjur`): the value, or `@file:<path>`, read again when modified.
+            For the default store, defaults to the value of `vault_password`.
+    VaultKeepassOptions:
+      type: object
+      # `password` decrypts the local file: not sent
+      x-sent-to: []
+      description: >-
+        KeePass database (`.kdbx`), read with the tool `keepassxc-cli` of KeePassXC. Read only.
+        The label of an entry is its path `<group>/<entry>`, without the root group.
+        Reference `@vault://<store>/<group>/<entry>[#<field>]`, field `password` by default: `username`, `password`, `url`, `notes`, or name of a custom attribute.
+      additionalProperties: false
+      required:
+        - type
+        - file
+      properties:
+        type:
+          type: string
+          description: Vault type selector.
+          enum: [keepass]
+        file:
+          type: string
+          x-cli-complete: file
+          description: >-
+            Path to the database.
+            Relative paths are resolved from the configuration folder.
+            Read when used, and again when modified.
+        password:
+          type: string
+          description: >-
+            Master password of the database: the value, or `@file:<path>`, read again when modified.
+            For the default store, defaults to the value of `vault_password`.
+            Not required if the database has only a key file.
+        key_file:
+          type: string
+          x-cli-complete: file
+          description: Path to the key file of the database. Relative paths are resolved from the configuration folder.
+    VaultCommandOptions:
+      type: object
+      # The tool of the vault has its own credentials
+      x-sent-to: []
+      description: >-
+        Read only secret store that executes the command line tool of another vault (`gcloud`, `bw`, `pass`...), and reads the secret on its standard output.
+        Reference `@vault://<store>/<path>[#<field>]`, field `password` by default.
+        Available at level `low` of option `security` only.
+      additionalProperties: false
+      required:
+        - type
+        - get
+      properties:
+        type:
+          type: string
+          description: Vault type selector.
+          enum: [command]
+        get:
+          type: array
+          description: >-
+            Program (name in `PATH`, or path) and its arguments, executed without shell.
+            `{path}` (required) and `{field}` are replaced with the path and the field of the reference.
+          items:
+            type: string
+          examples:
+            - - gcloud
+              - secrets
+              - versions
+              - access
+              - latest
+              - "--secret={path}"
+        format:
+          type: string
+          description: >-
+            Format of the output of the tool:
+            `text`: the value, without the last end of line,
+            `line`: the value is the first line,
+            `json`: an object whose keys are the fields.
+          enum: [text, line, json]
+          default: text
+        timeout:
+          type: number
+          exclusiveMinimum: 0
+          description: Maximum time of execution in seconds, the tool is then stopped.
+          default: 30
+    VaultCredentialManagerOptions:
+      type: object
+      description: Windows Credential Manager secret store (generic credentials of the user).
+      additionalProperties: false
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          description: Vault type selector.
+          enum: [credential_manager]
+        name:
+          type: string
+          description: "Name of the group of secrets: the name of a credential is `<name>:<label>`."
+          default: ascli
     VaultFileOptions:
       type: object
       # `password` decrypts the local file: not sent
@@ -957,6 +1193,12 @@ components:
         - $ref: "#/components/schemas/VaultFileOptions"
         - $ref: "#/components/schemas/VaultOnePasswordOptions"
         - $ref: "#/components/schemas/VaultKeeperOptions"
+        - $ref: "#/components/schemas/VaultAwsOptions"
+        - $ref: "#/components/schemas/VaultAzureOptions"
+        - $ref: "#/components/schemas/VaultCyberarkOptions"
+        - $ref: "#/components/schemas/VaultKeepassOptions"
+        - $ref: "#/components/schemas/VaultCommandOptions"
+        - $ref: "#/components/schemas/VaultCredentialManagerOptions"
       discriminator:
         propertyName: type
         mapping:
@@ -966,6 +1208,12 @@ components:
           file:       "#/components/schemas/VaultFileOptions"
           1password:  "#/components/schemas/VaultOnePasswordOptions" # HashiCorpIgnore
           keeper:     "#/components/schemas/VaultKeeperOptions"
+          aws:        "#/components/schemas/VaultAwsOptions"
+          azure:      "#/components/schemas/VaultAzureOptions"
+          cyberark:   "#/components/schemas/VaultCyberarkOptions"
+          keepass:    "#/components/schemas/VaultKeepassOptions" # HashiCorpIgnore
+          command:    "#/components/schemas/VaultCommandOptions"
+          credential_manager: "#/components/schemas/VaultCredentialManagerOptions"
     VaultStores:
       type: object
       title: Secret stores

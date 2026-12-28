@@ -39,7 +39,7 @@ module Aspera
       # A simple in-memory vault double
       let(:vault_store) { {} }
       let(:vault_double) do
-        double('vault').tap do |v|
+        double('vault', read_only?: false).tap do |v|
           allow(v).to(receive(:get)) do |label:, exception: true|
             vault_store[label]
           end
@@ -114,6 +114,17 @@ module Aspera
             config_presets['mypreset'] = {'api_secret' => secret}
             host.action_preset_secure(config_name: 'mypreset')
             expect(config_presets['mypreset']['api_secret']).to(eq('@vault:mypreset.password'))
+          end
+
+          it 'refuses a read only store, which is not read' do
+            allow(vault_double).to(receive(:read_only?).and_return(true))
+            config_presets['mypreset'] = {'password' => secret} # HashiCorpIgnore
+            expect { host.action_preset_secure(config_name: 'mypreset') }.to(raise_error(BadArgument, /read only/))
+            # As done by `preset set`: kept with a warning
+            expect(Log.log).to(receive(:warn))
+            host.send(:secure_preset_option, config_presets['mypreset'], 'mypreset', 'password')
+            expect(config_presets['mypreset']['password']).to(eq(secret))
+            expect(vault_double).not_to(have_received(:get))
           end
 
           it 'moves each kind of secret into the vault' do

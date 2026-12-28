@@ -7,6 +7,7 @@
 
 require_relative '../../lib/aspera/secret/resolver'
 require_relative '../../lib/aspera/secret/store/hashicorp_vault'
+require_relative '../../lib/aspera/cli/vault_manager'
 require 'tmpdir'
 require 'securerandom'
 require 'webrick'
@@ -206,6 +207,16 @@ RSpec.describe(Aspera::Secret::Store::HashicorpVault) do
     end
   end
 
+  describe 'as default store of ascli' do
+    it 'lists the field names of a secret by label, which is in mount secret' do
+      @state[:secrets]['secret/data/app'] = [{username: other, password: secret}]
+      values = {vault: {'default' => 'corp', 'stores' => {'corp' => {'type' => 'vault', 'url' => @url, 'token' => token}}}}
+      options = Object.new
+      options.define_singleton_method(:get_option) { |name, mandatory: false| values[name] }
+      expect(Aspera::Cli::VaultManager.new(options, dir).fields('app')).to(contain_exactly('username', 'password'))
+    end
+  end
+
   describe 'with token value' do
     it 'reads a field' do
       @state[:secrets]['secret/data/app'] = [{password: secret}]
@@ -283,7 +294,7 @@ RSpec.describe(Aspera::Secret::Store::HashicorpVault) do
 
     it 'sends cas:0 in the request body (refuses an existing path)' do
       rw.write('secret://vault_prod/secret/orchestrator/cas_test', {'password' => secret})
-      expect { rw.write('secret://vault_prod/secret/orchestrator/cas_test', {'password' => other}) }
+      expect { rw.write('secret://vault_prod/secret/orchestrator/cas_test', {'password' => other}) } # HashiCorpIgnore
         .to(raise_error(Aspera::Secret::Error, %r{secret exists: secret/orchestrator/cas_test}))
     end
 

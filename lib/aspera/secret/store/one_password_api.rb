@@ -3,9 +3,10 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-require_relative '../../rest'
+require_relative '../hider'
 require_relative 'base'
 require_relative 'one_password_base'
+require_relative 'quiet_client'
 
 module Aspera
   module Secret
@@ -23,7 +24,7 @@ module Aspera
         def initialize(url:, token:, vault_id:)
           super()
           @vault_id = vault_id
-          @api = Rest::Client.new(
+          @api = QuietClient.new(
             base_url: url,
             headers:  {'Authorization' => "Bearer #{token}"}
           )
@@ -50,6 +51,8 @@ module Aspera
         def set(options)
           validate_set(options)
           Aspera.assert(resolve_id(options[:label], exception: false).nil?) { "secret #{options[:label]} already exist, delete first" }
+          # The body of the request is in logs, with the password in key `value`
+          Secret::Hider.instance.add_secret_values(options[:password])
           @api.create("v1/vaults/#{@vault_id}/items", build_item(options))
           nil
         end

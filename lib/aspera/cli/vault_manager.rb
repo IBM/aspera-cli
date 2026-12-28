@@ -20,6 +20,7 @@ module Aspera
     #
     # Values `@file:<path>` in these options (e.g. `token`) are read by `Secret::Bootstrap`, not by `ExtendedValue`:
     # they are checked here as extended value `@file:`, so that option `security` applies (e.g. in MCP server mode).
+    # In the same way, a store that executes a program (`EXECUTE_TYPES`) is refused here at levels `medium` and `high`: the library does not check it.
     class VaultManager
       # Beginning of a reference after `@vault:`, `secret://` without `secret:`
       REFERENCE_PREFIX = '//'
@@ -30,7 +31,9 @@ module Aspera
       STORES_KEY = 'stores'
       # Keys of option `vault`, others are parameters of a store (deprecated form)
       OPTION_KEYS = [DEFAULT_KEY, 'cache_ttl', STORES_KEY].freeze
-      private_constant :DEFAULT_FILE, :DEFAULT_KEY, :STORES_KEY, :OPTION_KEYS
+      # Types of stores that execute a program given in their parameters: level `low` only, also when read from the configuration, as extended value `@ruby:`
+      EXECUTE_TYPES = %w[command].freeze
+      private_constant :DEFAULT_FILE, :DEFAULT_KEY, :STORES_KEY, :OPTION_KEYS, :EXECUTE_TYPES
 
       class << self
         # Value of option `vault` when set (`convert` of option): the parameters of one store (deprecated) are
@@ -86,8 +89,7 @@ module Aspera
         # Label may contain dots (e.g. preset name)
         label, _, param = name.rpartition('.')
         Aspera.assert(!label.empty? && !param.empty?, type: BadArgument) { 'vault name shall match <name>.<param>' }
-        info = store(mandatory: true).get(label: label)
-        value = info[param.to_sym]
+        value = store(mandatory: true).get_field(label: label, field: param)
         raise "no such entry value: #{param}" if value.nil?
         Security.instance.add_configured(value, key: param)
       end
@@ -104,8 +106,8 @@ module Aspera
       # @param label [String] Label of secret
       # @return [Array<String>] Names of fields that a reference can read
       def fields(label)
-        store(mandatory: true)
-        reference = Secret.reference_text(store: @default, path: label)
+        path = store(mandatory: true).reference_path(label)
+        reference = Secret.reference_text(store: @default, path: path)
         resolver(mandatory: true).fields(reference)[:fields]
       end
 
@@ -132,6 +134,7 @@ module Aspera
         stores = stores.to_h { |name, params| [name.to_s, store_parameters(params)] }
         default = config.delete(DEFAULT_KEY)&.to_s
         Aspera.assert(default.nil? || stores.key?(default), type: BadArgument) { "option vault: #{DEFAULT_KEY}: no store #{default}" }
+        check_execute_types(stores)
         check_file_values(:vault, stores)
         add_vault_password(stores[default]) unless default.nil?
         require_relative '../secret/resolver'
@@ -151,11 +154,29 @@ module Aspera
         when 'file'
           # `name`: same as `file`, for compatibility
           file = params.delete(:name) || params[:file] || DEFAULT_FILE
-          params[:file] = file.is_a?(String) && !File.absolute_path?(file) ? File.join(@main_folder, file) : file
-        when 'system', 'secret_service'
+          params[:file] = in_main_folder(file)
+        when 'keepass'
+          %i[file key_file].each { |key| params[key] = in_main_folder(params[key]) if params.key?(key) }
+        when 'system', 'secret_service', 'credential_manager'
           params[:name] ||= Info::CMD_NAME
+        when 'azure'
+          declare_azure_login(params)
         end
         params
+      end
+
+      # The secret of the application (`client_secret`) is sent to the login server of the Azure cloud, which is not in the configuration
+      # @param params [Hash] Parameters of a store of type `azure`
+      def declare_azure_login(params)
+        require_relative '../secret/store/azure'
+        url = Secret::Store::Azure.default_authority(params[:url])
+        Security.instance.service_url(url) unless url.nil?
+      end
+
+      # @param path [Object] Path of a file, in parameters of a store
+      # @return [Object] Path, a relative one is in the configuration folder, `path` if not a String
+      def in_main_folder(path)
+        path.is_a?(String) && !path.empty? && !File.absolute_path?(path) ? File.join(@main_folder, path) : path
       end
 
       # Option `vault_password` is the secret of the default store, if not in its parameters
@@ -163,17 +184,34 @@ module Aspera
       def add_vault_password(params)
         key =
           case params[:type]
-          when 'file' then :password
+          when 'file', 'keepass' then :password
           when 'vault' then :token unless params.key?(:approle)
           when '1password' then :token unless params[:source].eql?('cli')
           when 'keeper' then :config
+          when 'azure' then :client_secret if [nil, 'client_credentials'].include?(params[:auth])
+          when 'cyberark'
+            # `ccp`: passphrase of the private key, if there is a client certificate
+            case params[:source]
+            when 'conjur' then :api_key
+            when 'ccp' then :key_passphrase if params.key?(:cert)
+            end
           end
         return if key.nil? || params.key?(key)
         password = @options.get_option(:vault_password)
-        Aspera.assert(!password.nil? || !params[:type].eql?('file'), type: BadArgument) { 'Missing mandatory option: vault_password' }
+        # A KeePass database may have only a key file
+        mandatory = params[:type].eql?('file') || (params[:type].eql?('keepass') && !params.key?(:key_file))
+        Aspera.assert(!password.nil? || !mandatory, type: BadArgument) { 'Missing mandatory option: vault_password' }
         return if password.nil?
         check_file_values(:vault_password, password)
         params[key] = password
+      end
+
+      # @param stores [Hash{String => Hash}] Name of store → parameters, Symbol keys
+      # @raise [BadArgument] A store executes a program, which is refused at current security level
+      def check_execute_types(stores)
+        stores.each do |name, params|
+          Security.instance.check_level(:low, "option vault: store #{name}: type #{params[:type]}") if EXECUTE_TYPES.include?(params[:type].to_s)
+        end
       end
 
       # Values `@file:<path>` are read like extended value `@file:`, see `Security`

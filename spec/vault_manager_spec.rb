@@ -70,9 +70,44 @@ module Aspera
           expect { manager.store }.to(raise_error(BadArgument, 'option vault: default: no store none'))
         end
 
+        it 'uses vault_password as api_key or key_passphrase of cyberark' do
+          created = []
+          allow(Secret::Resolver).to(receive(:new)) { |config| created.push(config['stores']['c']) && instance_double(Secret::Resolver, store: nil) }
+          [{'source' => 'conjur'}, {'source' => 'ccp', 'cert' => 'c.pem'}, {'source' => 'ccp'}].each do |params|
+            params['type'] = 'cyberark'
+            values.merge!(vault: {'default' => 'c', 'stores' => {'c' => params}}, vault_password: vault_password)
+            described_class.new(options, main_folder).store
+          end
+          expect(created.map { |params| params.slice(:api_key, :key_passphrase) }).to(eq([{api_key: vault_password}, {key_passphrase: vault_password}, {}])) # HashiCorpIgnore
+        end
+
         it 'requires vault_password for a default store of type file without password' do
           values[:vault] = {'default' => 'ops', 'stores' => {'ops' => {'type' => 'file'}}}
           expect { manager.store }.to(raise_error(BadArgument, 'Missing mandatory option: vault_password'))
+        end
+      end
+
+      describe 'type keepass' do
+        # @return [Hash] Parameters given to the store
+        def parameters(params)
+          values[:vault] = {'default' => 'kp', 'stores' => {'kp' => {'type' => 'keepass', 'file' => 'base.kdbx'}.merge(params)}}
+          given = nil
+          allow(Secret::Store::Factory).to(receive(:create)) { |value| given = value }
+          manager.store
+          given.transform_keys(&:to_sym)
+        end
+
+        it 'has its files in the configuration folder, and vault_password as password' do
+          values[:vault_password] = vault_password
+          expect(parameters({'key_file' => 'base.key'}))
+            .to(eq({type: 'keepass', file: File.join(main_folder, 'base.kdbx'), key_file: File.join(main_folder, 'base.key'), password: vault_password})) # HashiCorpIgnore
+        end
+
+        it 'requires vault_password, unless there is a key file' do
+          expect(parameters({'key_file' => File.join(main_folder, 'base.key')})).not_to(include(:password))
+          other = described_class.new(options, main_folder)
+          values[:vault] = {'default' => 'kp', 'stores' => {'kp' => {'type' => 'keepass', 'file' => 'base.kdbx'}}}
+          expect { other.store }.to(raise_error(BadArgument, 'Missing mandatory option: vault_password'))
         end
       end
 
@@ -178,6 +213,40 @@ module Aspera
           expect { manager.store }.to(raise_error(BadArgument, /\Aoption vault: @file: extended value is disabled/))
           values.merge!(vault: {'default' => 'v', 'stores' => {'v' => {'type' => 'vault', 'url' => 'https://127.0.0.1:8200'}}}, vault_password: "@file:#{password_file}")
           expect { manager.store }.to(raise_error(BadArgument, /\Aoption vault_password: @file: extended value is disabled/)) # HashiCorpIgnore
+        end
+      end
+
+      describe 'type command' do
+        let(:tool) do
+          File.join(main_folder, 'tool.rb').tap do |path|
+            File.write(File.join(main_folder, 'secret'), secret)
+            File.write(path, "print ARGV.first.eql?('password') ? File.read(File.join(__dir__, 'secret')) : ARGV.join(' ')")
+          end
+        end
+
+        before do
+          values[:vault] = {'default' => 'tool', 'stores' => {'tool' => {'type' => 'command', 'get' => [RbConfig.ruby, tool, '{field}', '{path}']}}}
+        end
+
+        after { Security.instance.reset }
+
+        it 'reads a field given to the tool, by label and by reference' do
+          expect(manager.value('my.app.password')).to(eq(secret))
+          expect(manager.value('my.app.username')).to(eq('username my.app'))
+          expect(manager.value('//tool/my.app#username')).to(eq('username my.app'))
+        end
+
+        it 'is refused at levels medium and high, also when it is not the default store, and not executed' do
+          values[:vault]['stores']['ops'] = {'type' => 'file', 'file' => 'ops.bin', 'password' => vault_password} # HashiCorpIgnore
+          %w[tool ops].product(%w[medium high], ['command', :command]).each do |default, level, type|
+            values[:vault]['default'] = default
+            values[:vault]['stores']['tool']['type'] = type
+            Security.instance.options = {'level' => level}
+            expect(Environment).not_to(receive(:secure_execute))
+            [-> { manager.value('my.app.password') }, -> { manager.value('//tool/my.app') }, -> { manager.store }, -> { manager.stores }, -> { manager.metadata('//tool/my.app') }].each do |operation|
+              expect(&operation).to(raise_error(BadArgument, /\Aoption vault: store tool: type command: disabled by security level #{level}: use level low/))
+            end
+          end
         end
       end
 

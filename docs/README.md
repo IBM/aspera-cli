@@ -59,7 +59,7 @@ Designed for automation, scripting, and integration scenarios, `ascli` enables o
 : JSON, YAML, CSV or tables, with filtering and JMESPath queries, for scripts, schedulers and CI/CD pipelines.
 
 **Secrets Management**
-: Secrets kept in a vault (encrypted file, HashiCorp Vault, Keeper, 1Password, macOS keychain, Linux Secret Service), never in scripts.
+: Secrets kept in a vault (encrypted file, HashiCorp Vault, OpenBao, AWS Secrets Manager, Azure Key Vault, CyberArk, Keeper, 1Password, KeePass, macOS keychain, Windows Credential Manager, Linux Secret Service), never in scripts.
 
 **AI Assistants and Agents**
 : AI assistants and agents (IBM Bob, Claude, GitHub Copilot, Cursor, agents built with Langflow) operate IBM Aspera products with `ascli`, in a shell (with `llms.txt` or the agent skill) or through the built-in MCP server, with restrictions and without seeing secrets.
@@ -1102,6 +1102,7 @@ See [Gemfile](../Gemfile):
 | syslog | ~> 0.3 | (no jruby) for logger=syslog |
 | zxcvbn | ~> 1.0 | for better estimate of secret strength (faspex5 postprocessing secret_token) |
 | keeper_secrets_manager | ~> 17.2 | for vault of type keeper (Keeper Secrets Manager) |
+| aws-sdk-secretsmanager | ~> 1 | for vault of type aws (AWS Secrets Manager) |
 | rmagick | ~> 7.2 | (no jruby) for terminal view |
 
 Install like this:
@@ -1131,6 +1132,7 @@ gem install bcrypt_pbkdf -v '~> 1.1'
 gem install syslog -v '~> 0.3'
 gem install zxcvbn -v '~> 1.0'
 gem install keeper_secrets_manager -v '~> 17.2'
+gem install aws-sdk-secretsmanager -v '~> 1'
 gem install rmagick -v '~> 7.2'
 ```
 
@@ -3253,6 +3255,7 @@ The argument `-` is the standard input (`@stdin:stream`) only for `config ascp l
 > At level `high`, a transfer that would run on the local host is refused (see below).
 
 The same applies to `@file:<path>` in the parameters of stores of option `vault`, and in option `vault_password` (for example, `token`), although the file is read when used, not when the option is evaluated.
+A store of type `command` executes a program: at levels `medium` and `high`, option `vault` is refused if it has one, also when it comes from the configuration.
 
 A secret (read by `@secret:`, `@vault:`, or `@preset:`) is hidden in results by its value: processed by another extended value, it could be revealed (for example, split by `@list:@vault:...`, or with a short value in a text by `@extend:`).
 With levels `medium` and `high`, a secret must be the whole value of an option or argument, for example `@preset:<PRESET_NAME>.password` for option `password`.
@@ -3318,6 +3321,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `node asperabrowser` | Starts the browser, and gives the credentials of the node to the web application of option `asperabrowserurl` |
 | URL scheme `local:` of plugin `server` | Runs `ascmd` on the local host, on local files |
 | Options `vault` and `vault_password` | Secret stores of `@vault:`: a file store is created and written at the path given, other stores connect to the server given |
+| Stores of type `command` of option `vault`, also when read from the configuration | Executes the program given in the parameters of the store: option `vault` is refused if one of its stores has this type |
 | Option `plugin`, keys `folder` and `market` (and deprecated option `plugin_folder`) | Plugins are Ruby code: the folders where they are looked up, and the markets where they are found |
 | Plugins of the folders of option `plugin.folder` (by default, folder `plugins` of the configuration folder) | Ruby code: not loaded at other levels, also if the file was there before |
 | Command `config plugins create` | Creates Ruby code, loaded as a plugin |
@@ -4161,14 +4165,14 @@ Parameters of a store, with `type` (see sections below):
 
 | Field | Type | Description |
 | ----------------- | ------------- | -------------------------------------------------------------------------------- |
-| **type** | `String` | `vault`: IBM HashiCorp Vault secret store. Labels of `config vault` and `@vault:<label>.<field>` are in mount `secret` (KV v2). Reference `@vault://<store>/<mount>/<path>#<field>` (field required) in any KV v2 mount, options `version=<n>`, `mount=<mount>` (when the mount contains `/`). |
+| **type** | `String` | `vault`: IBM HashiCorp Vault secret store, also for OpenBao. Labels of `config vault` and `@vault:<label>.<field>` are in mount `secret` (KV v2). Reference `@vault://<store>/<mount>/<path>#<field>` (field required) in any KV v2 mount, options `version=<n>`, `mount=<mount>` (when the mount contains `/`). |
 | `allowed_prefixes` | `Array[String]` | Allowed prefixes of `<mount>/<path>` of references: a prefix ending with `/` is a folder, else a path or a folder. All paths are allowed if not set. |
 | `approle` | `Hash` | AppRole authentication: the token is obtained by login, renewed, and obtained again when refused. |
 | `approle.mount` | `String` | Mount path of the AppRole auth method.<br/>Default: `approle`. |
 | `approle.role_id` | `String` | Role ID.<br/>Required. |
 | `approle.secret_id` | `String` | Secret ID (if the role requires one): the value, or `@file:<path>`. |
 | `ca_file` | `String` | File with the CA certificates that verify the certificate of the server (HTTPS). |
-| `namespace` | `String` | Namespace (Vault Enterprise). |
+| `namespace` | `String` | Namespace (Vault Enterprise, OpenBao). |
 | `token` | `String` | The authentication token. Its value, or `@file:<path>` (e.g. written and renewed by Vault Agent), read again when modified. One of `token` or `approle` is required. For the default store, defaults to the value of `vault_password`, unless `approle` is set.<br/>Example: `<TOKEN>`. |
 | `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `vault`. |
 | `url` | `String` | URL of the HashiCorp Vault server.<br/>Required.<br/>Example: `http://127.0.0.1:8200`. |
@@ -4195,6 +4199,48 @@ Parameters of a store, with `type` (see sections below):
 | `config` | `String` | Configuration of the client device (base64 or JSON, e.g. from `ksm profile export`): the value, or `@file:<path>`. For the default store, defaults to the value of `vault_password`. |
 | `folder_uid` | `String` | UID of the shared folder where `config vault create` adds records (not needed to read). |
 | `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `keeper`. |
+| **type** | `String` | `aws`: AWS Secrets Manager secret store, read only, using gem `aws-sdk-secretsmanager`. Authentication is the default credential chain of the AWS SDK (environment, profile, SSO, IAM role). Reference `@vault://<store>/<name or ARN>[?<options>][#<field>]`, options `version_id=<id>` and `version_stage=<stage>`. Field of a JSON object, `password` by default; a plain text is the value. |
+| `endpoint` | `String` | URL of the service (`https`), e.g. a VPC endpoint. Default, the public endpoint of the region. |
+| `profile` | `String` | Profile of the AWS configuration files. |
+| `region` | `String` | AWS region. Default, the one of the AWS SDK (`AWS_REGION`, profile). |
+| `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `aws`. |
+| **type** | `String` | `azure`: Azure Key Vault secret store (secrets), read only. Reference `@vault://<store>/<name>[?version=<version>][#<field>]`: the value of the secret, or a field of the value if it is a JSON object (`password` by default). |
+| `auth` | `Enum[String]` | Authentication: `client_credentials` (application, with `tenant_id`, `client_id` and `client_secret`), `managed_identity` (on a virtual machine of Azure, optional `client_id`), or `cli` (user signed in with `az login`, optional `tenant_id`).<br/>Allowed values: `client_credentials`, `managed_identity`, `cli`.<br/>Default: `client_credentials`. |
+| `authority` | `String` | URL of the login server, for `client_credentials`. Default: the one of the Azure cloud of `url` (global, China, US Government).<br/>Example: `https://login.microsoftonline.com`. |
+| `client_id` | `String` | Client ID of the application, or of the user-assigned managed identity. |
+| `client_secret` | `String` | Client secret of the application. Its value, or `@file:<path>`, read each time a token is requested. For the default store, defaults to the value of `vault_password`. |
+| `scope` | `String` | Scope of the access token. Default: the one of the Azure cloud of `url`.<br/>Example: `https://vault.azure.net/.default`. |
+| `tenant_id` | `String` | Tenant (directory) of Microsoft Entra ID: identifier or domain name. |
+| `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `azure`. |
+| `url` | `String` | URL of the vault (HTTPS).<br/>Required.<br/>Example: `https://<VAULT_NAME>.vault.azure.net`. |
+| **type** | `String` | `cyberark`: CyberArk secret store, read only: Central Credential Provider (`source`: `ccp`), or Conjur and Secrets Manager (`source`: `conjur`). `ccp`: reference `@vault://<store>/<safe>/<object>[#<field>]`, or `<object>` alone with parameter `safe`, field `password` by default: `password`, `username`, `url`, or a property of the account by name. `conjur`: reference `@vault://<store>/<variable id>[#<field>]`, field of a value that is a JSON object (`password` by default), else the value. |
+| `account` | `String` | Account, i.e. organization (required when `source` is `conjur`), `conjur` for Secrets Manager SaaS. |
+| `api_key` | `String` | API key of `login` (required when `source` is `conjur`): the value, or `@file:<path>`, read again when modified. For the default store, defaults to the value of `vault_password`. |
+| `app_id` | `String` | Application ID (required when `source` is `ccp`). |
+| `ca_file` | `String` | File with the CA certificates that verify the certificate of the server (HTTPS). |
+| `cert` | `String` | Path of the client certificate (PEM), followed by its intermediate certificates if any (`source` `ccp`). |
+| `folder` | `String` | Folder in the safe, not for Privilege Cloud (`source` `ccp`). Default of the server if omitted (`Root`). |
+| `key` | `String` | Path of the private key of the client certificate (PEM) (`source` `ccp`). In the file of `cert` if omitted. |
+| `key_passphrase` | `String` | Passphrase of the private key (`source` `ccp`): the value, or `@file:<path>`. For the default store with `cert`, defaults to the value of `vault_password`. |
+| `login` | `String` | User, or `host/<id>` (required when `source` is `conjur`). |
+| `safe` | `String` | Default safe, for a reference that has only the name of the object (`source` `ccp`). |
+| `source` | `Enum[String]` | Backend source. Use `ccp` for Central Credential Provider, `conjur` for Conjur (open source) and Secrets Manager.<br/>Required.<br/>Allowed values: `ccp`, `conjur`. |
+| `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `cyberark`. |
+| `url` | `String` | URL of the server. `https` is required, except for localhost.<br/>Required.<br/>Example: `https://ccp.example.com`. |
+| `web_service` | `String` | Name of the web service, if changed by the administrator (`source` `ccp`).<br/>Default: `AIMWebService`. |
+| **type** | `String` | `keepass`: KeePass database (`.kdbx`), read with the tool `keepassxc-cli` of KeePassXC. Read only. The label of an entry is its path `<group>/<entry>`, without the root group. Reference `@vault://<store>/<group>/<entry>[#<field>]`, field `password` by default: `username`, `password`, `url`, `notes`, or name of a custom attribute. |
+| `file` | `String` | Path to the database. Relative paths are resolved from the configuration folder. Read when used, and again when modified.<br/>Required. |
+| `key_file` | `String` | Path to the key file of the database. Relative paths are resolved from the configuration folder. |
+| `password` | `String` | Master password of the database: the value, or `@file:<path>`, read again when modified. For the default store, defaults to the value of `vault_password`. Not required if the database has only a key file. |
+| `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `keepass`. |
+| **type** | `String` | `command`: Read only secret store that executes the command line tool of another vault (`gcloud`, `bw`, `pass`...), and reads the secret on its standard output. Reference `@vault://<store>/<path>[#<field>]`, field `password` by default. Available at level `low` of option `security` only. |
+| `format` | `Enum[String]` | Format of the output of the tool: `text`: the value, without the last end of line, `line`: the value is the first line, `json`: an object whose keys are the fields.<br/>Allowed values: `text`, `line`, `json`.<br/>Default: `text`. |
+| `get` | `Array[String]` | Program (name in `PATH`, or path) and its arguments, executed without shell. `{path}` (required) and `{field}` are replaced with the path and the field of the reference.<br/>Required.<br/>Example: `["gcloud", "secrets", "versions", "access", "latest", "--secret={path}"]`. |
+| `timeout` | `Number` | Maximum time of execution in seconds, the tool is then stopped.<br/>Default: `30`. |
+| `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `command`. |
+| **type** | `String` | `credential_manager`: Windows Credential Manager secret store (generic credentials of the user). |
+| `name` | `String` | Name of the group of secrets: the name of a credential is `<name>:<label>`.<br/>Default: `ascli`. |
+| `type` | `Enum[String]` | Vault type selector.<br/>Required.<br/>Allowed values: `credential_manager`. |
 
 > [!NOTE]
 > The parameters of one store, without `stores` (for example, `{"type":"file","name":"vault.bin"}`), are deprecated: they define a store named after its type (for example, `file`), which is the default store.
@@ -4204,7 +4250,7 @@ Secrets used to access a store (`token`, `approle.secret_id`, `password`) are th
 As for extended value `@file:`, reading the file is restricted by option `security` (see [Security Level](#security-level)).
 In a YAML file, quote the value: `@` cannot start a plain scalar.
 
-The secret of the default store (`password` of type `file`, `token` of type `vault` without `approle`, of type `1password` with `source` `api`, and `config` of type `keeper`), if not in its parameters, is the value of option `vault_password`.
+The secret of the default store (`password` of types `file` and `keepass`, `token` of type `vault` without `approle`, of type `1password` with `source` `api`, `config` of type `keeper`, `client_secret` of type `azure` with `auth` `client_credentials`, and, for type `cyberark`, `api_key` with `source` `conjur`, or `key_passphrase` with `source` `ccp` and a `cert`), if not in its parameters, is the value of option `vault_password`.
 To avoid exposing the vault password in the shell history, provide it via an environment variable:
 
 ```shell
@@ -4221,6 +4267,8 @@ export ASCLI_VAULT_PASSWORD=<YOUR_PASSWORD>
 #### Vault: IBM HashiCorp Vault
 
 <https://developer.hashicorp.com/vault>
+
+A store of type `vault` also works with [OpenBao](https://openbao.org) (tested with version 2.7.4), with the same parameters.
 
 Quick start macOS:
 
@@ -4257,6 +4305,27 @@ Commands `list`, `ids` and `delete` are not supported: use the **Keychain Access
 ```shell
 --vault=@json:'{"default":"keychain","stores":{"keychain":{"type":"system","name":"ascli"}}}'
 ```
+
+#### Vault: Windows Credential Manager
+
+> [!WARNING]
+> **Windows only**
+
+It is possible to manage secrets in Windows Credential Manager, as generic credentials of the user on this computer.
+The name of a credential is `<name>:<label>`, where `<name>` is parameter `name` (default: `ascli`). It is not case-sensitive.
+The credentials are also visible in the **Credential Manager** control panel, and with `cmdkey /list`.
+A credential created there with such a name can be read by `ascli`.
+
+```shell
+--vault=@json:'{"default":"windows","stores":{"windows":{"type":"credential_manager","name":"ascli"}}}'
+```
+
+Windows limits the size of values: 1280 characters for the password, 512 for the username, 255 for the description, and 256 bytes for the URL.
+
+> [!NOTE]
+> Windows does not give access to Credential Manager in a network logon session, for example with SSH or WinRM (error 1312).
+> Use a desktop session, or a scheduled task run with the password of the user (**Run whether user is logged on or not**).
+> A service or a task that runs as `SYSTEM` has its own credentials, not those of the user.
 
 #### Vault: Linux Secret Service
 
@@ -4387,6 +4456,258 @@ Reading does not need it.
 > [!NOTE]
 > If several records share the same title, use the UID.
 > Deleting a record with `config vault delete` requires that the application has edit permission.
+
+#### Vault: AWS Secrets Manager
+
+<https://docs.aws.amazon.com/secretsmanager/>
+
+Secrets of AWS Secrets Manager are read, not written: create and modify them with AWS tools.
+This type requires the optional gem `aws-sdk-secretsmanager`:
+
+```shell
+gem install aws-sdk-secretsmanager
+```
+
+Authentication is the default credential chain of the AWS SDK: environment variables, profile, SSO (`aws sso login`), IAM role.
+No access key is set in the parameters of the store.
+
+All parameters are optional: `region`, `profile` and `endpoint`.
+
+```shell
+--vault=@json:'{"default":"aws","stores":{"aws":{"type":"aws","region":"<REGION>"}}}'
+```
+
+A reference gives the name or the ARN of the secret.
+If the value of the secret is a JSON object, the field of the reference is one of its keys, `password` by default.
+If it is another text, it is the value itself, with no field or field `password`.
+Binary secrets are not supported.
+
+```shell
+--password=@vault://aws/<SECRET_NAME>
+--password=@vault://aws/<SECRET_NAME>#<FIELD>
+--password=@vault://aws/<SECRET_NAME>?version_stage=AWSPREVIOUS
+--password=@vault:<SECRET_NAME>.password
+```
+
+The options of a reference are `version_id` and `version_stage`, default is the current version.
+
+The application needs permissions `secretsmanager:GetSecretValue` to read secrets, `secretsmanager:ListSecrets` to list them, and `kms:Decrypt` if they are encrypted with a customer managed key.
+
+#### Vault: Azure Key Vault
+
+<https://learn.microsoft.com/en-us/azure/key-vault/secrets/about-secrets>
+
+Read secrets of Azure Key Vault.
+This type is read only: secrets are created and deleted with the tools of Azure (for example, `az keyvault secret set`).
+No gem is needed.
+
+Parameter `url` is the URL of the vault, and `auth` is the authentication:
+
+- `client_credentials` (default): an application of Microsoft Entra ID, with `tenant_id`, `client_id` and `client_secret`.
+  It works on any computer.
+- `managed_identity`: the identity of the virtual machine of Azure where `ascli` runs, without secret.
+  Set `client_id` for a user-assigned identity.
+- `cli`: the user signed in with `az login` ([Azure CLI](https://learn.microsoft.com/en-us/cli/azure/)).
+  Parameter `tenant_id` is optional.
+
+The identity needs permissions `get` and `list` on secrets, for example with role `Key Vault Secrets User`.
+
+```shell
+--vault=@json:'{"default":"azure","stores":{"azure":{"type":"azure","url":"https://<VAULT_NAME>.vault.azure.net","tenant_id":"<TENANT_ID>","client_id":"<CLIENT_ID>","client_secret":"@file:<CLIENT_SECRET_FILE>"}}}'
+```
+
+If `client_secret` is not set in the default store, it is the value of option `vault_password`.
+
+```shell
+--vault=@json:'{"default":"azure","stores":{"azure":{"type":"azure","url":"https://<VAULT_NAME>.vault.azure.net","auth":"cli"}}}'
+```
+
+A secret is found by its name.
+If its value is a JSON object, the field of a reference is a key of this object, `password` by default.
+Else, the only field is `password`: the value.
+
+```shell
+--password=@vault:<SECRET_NAME>.password
+--password=@vault://azure/<SECRET_NAME>
+--password=@vault://azure/<SECRET_NAME>?version=<VERSION_ID>#<FIELD>
+```
+
+Disabled secrets cannot be read, and are not listed.
+An expired secret is read, with a warning: for Key Vault, the date of expiry is only information.
+
+The login server and the scope of the token are found from the domain of `url`: `vault.azure.net`, `vault.azure.cn` (China), or `vault.usgovcloudapi.net` (US Government).
+For another domain, set `scope`, and also `authority` (URL of the login server) with `client_credentials`.
+
+#### Vault: CyberArk
+
+Use `type: cyberark` with a `source` parameter to select the product: `ccp` or `conjur`.
+Access is read only: create and delete secrets in CyberArk.
+`https` is required in `url`, except for localhost, and the certificate of the server is always validated: use `ca_file` for a private certificate authority.
+
+##### Source: Central Credential Provider (`ccp`)
+
+<https://docs.cyberark.com/credential-providers/latest/en/content/ccp/calling-the-web-service-using-rest.htm>
+
+The application is identified by `app_id`, and authenticated by CCP with a client certificate (`cert` and `key`, PEM files), or its address:
+
+```shell
+--vault=@json:'{"default":"ccp","stores":{"ccp":{"type":"cyberark","source":"ccp","url":"https://ccp.example.com","app_id":"<APP_ID>","safe":"<SAFE>","cert":"<CLIENT_CERT_FILE>","key":"<CLIENT_KEY_FILE>"}}}'
+```
+
+If the private key is encrypted, its passphrase is `key_passphrase` (the value, or `@file:<path>`), or option `vault_password` for the default store.
+If the administrator changed the name of the web service (`AIMWebService`), set it in `web_service`.
+
+A secret is an account: its label is `<safe>/<object>`, or `<object>` in the default safe (parameter `safe`).
+The field of a reference is `password` by default, or `username`, `url`, or a property of the account by its name (for example, `Database`):
+
+```shell
+--password=@vault://ccp/<OBJECT>
+--username=@vault://ccp/<SAFE>/<OBJECT>#username
+```
+
+> [!NOTE]
+> CCP does not list accounts: commands `list`, `ids` and `overview` are not supported.
+> Characters `+`, `&`, `%`, `;` and `*` are not supported in the names of safes and objects.
+
+##### Source: Conjur (`conjur`)
+
+<https://github.com/cyberark/conjur-openapi-spec>
+
+Conjur (open source), Secrets Manager Self-Hosted and Secrets Manager SaaS (`url`: `https://<TENANT>.secretsmgr.cyberark.cloud/api`, `account`: `conjur`).
+Parameter `login` is a user, or `host/<id>` for an application, with its API key:
+
+```shell
+--vault=@json:'{"default":"conjur","stores":{"conjur":{"type":"cyberark","source":"conjur","url":"https://conjur.example.com","account":"<ACCOUNT>","login":"host/<HOST_ID>","api_key":"@file:<API_KEY_FILE>"}}}'
+```
+
+If `api_key` is not set in the default store, it is the value of option `vault_password`.
+
+A secret is a variable: its label is its identifier (for example, `ops/db/password`).
+If its value is a JSON object, the field of a reference is one of its fields, `password` by default, else the reference reads the whole value:
+
+```shell
+--password=@vault://conjur/<VARIABLE_ID>
+--password=@vault://conjur/<VARIABLE_ID>#<FIELD>
+```
+
+#### Vault: KeePass
+
+<https://keepassxc.org>
+
+Secrets can be read in a KeePass database: a file `.kdbx` managed with KeePass or KeePassXC.
+It requires the tool `keepassxc-cli`, installed with KeePassXC on Windows, macOS and Linux (for example, package `keepassxc-minimal` on Debian).
+The tool is found in the `PATH`, or in the usual folder of KeePassXC on Windows and macOS.
+
+```shell
+--vault=@json:'{"default":"keepass","stores":{"keepass":{"type":"keepass","file":"<DATABASE_FILE>"}}}' --vault-password=<MASTER_PASSWORD>
+```
+
+Parameters:
+
+- `file`: path to the database. A relative path is in the configuration folder.
+- `password`: the master password, or `@file:<path>`. In the default store, it is the value of option `vault_password` if not set.
+- `key_file`: path to the key file, if the database has one. If there is no `password`, the database has only a key file.
+
+The label of an entry is its path: `<group>/<entry>`, without the root group.
+An entry is also found by its title, if it is unique, or by its identifier (UUID, see `config vault ids`).
+If several entries have the same path, their labels end with `/<id>`.
+
+The field of a reference is `password` by default: `username`, `password`, `url`, `notes` (or `description`), or a custom attribute by its name.
+
+```shell
+--password=@vault:<ENTRY_TITLE>.password
+--password=@vault://keepass/<GROUP>/<ENTRY_TITLE>
+--password=@vault://keepass/<GROUP>/<ENTRY_TITLE>#<ATTRIBUTE>
+```
+
+The database is read when used, and again when it is modified.
+Entries in the recycle bin are ignored.
+A reference to a field of another entry (`{REF:P@I:...}`) is replaced, other placeholders (for example, `{USERNAME}`) are not.
+
+> [!NOTE]
+> This type is read only: add and modify entries with KeePass or KeePassXC.
+> To copy all entries to another vault, see [Migration between vaults](#vault-migration-between-vaults): custom attributes are not copied.
+
+#### Vault: Command line tool of another vault
+
+A store of type `command` reads secrets with the command line tool of a vault that has no type of its own: `gcloud`, `bw`, `pass`, `doppler`, `keepassxc-cli`...
+The tool is installed and authenticated separately.
+The store is read only: secrets are created, listed and deleted with the tool.
+
+Parameter `get` is the program and its arguments, executed without a shell.
+`{path}` (required) is replaced with the path of the reference, or the label, and `{field}` with the field (default: `password`).
+For example, with Google Cloud Secret Manager:
+
+```shell
+--vault=@json:'{"default":"gcp","stores":{"gcp":{"type":"command","get":["gcloud","secrets","versions","access","latest","--secret={path}"]}}}'
+```
+
+```shell
+--password=@vault:<SECRET_NAME>.password
+--password=@vault://gcp/<SECRET_NAME>
+```
+
+Parameter `format` tells how to read the standard output of the tool:
+
+| `format` | Value | Field |
+|----------|-------|-------|
+| `text` (default) | The whole output, without the last end of line | `password` only, or any if `{field}` is used |
+| `line` | The first line | Same as `text` |
+| `json` | A key of the JSON object | Name of the key (default: `password`) |
+
+Other examples of `get`:
+
+| Tool | `get` | `format` |
+|------|-------|----------|
+| Bitwarden | `["bw","get","{field}","{path}"]` | `text` |
+| pass | `["pass","show","{path}"]` | `line` |
+| Doppler | `["doppler","secrets","get","{path}","--plain"]` | `text` |
+
+The tool has an empty standard input: if it asks for a password, it fails.
+It is stopped after `timeout` seconds (default: 30).
+On Windows, a process that the tool started in background may continue.
+An error of the tool, or an empty output, is an error.
+
+If this store is the default store, a secret given to `config preset set` stays in the preset, with a warning.
+
+> [!WARNING]
+> As this type executes a program, it is available only at level `low` of option `security`, also when it is in the configuration.
+> For example, `mcp server`, whose default level is `high`, refuses an option `vault` that has a store of type `command` (see [Security Level](#security-level)).
+
+> [!NOTE]
+> A path or field is refused if it has control characters, or if it would be an option of the tool (argument that begins with `-`).
+> On Windows, if the tool is a `.cmd` or `.bat` file (for example, `gcloud`), only letters without accents, digits, spaces and `_ . : / \ @ + -` are accepted, because `cmd.exe` interprets the others.
+> Also on Windows, a value with a space cannot end with `\`.
+> Do not put a secret in `get`: arguments are visible in the list of processes.
+
+#### Vault: Command in an option value
+
+Without option `vault`, a secret can also be read with a command given in the value of an option, executed by [Extended Value](#extended-value-syntax) `@ruby:`.
+It is convenient for a single use; else prefer a store of type `command` (see [above](#vault-command-line-tool-of-another-vault)), which reports the errors of the tool.
+
+Values to give to an option, for example after `--password=`:
+
+| Vault | Value of the option |
+|-------|---------------------|
+| Google Secret Manager | ``@ruby:'`gcloud secrets versions access latest --secret=<SECRET_NAME>`.chomp'`` |
+| Bitwarden | ``@ruby:'`bw get password <ITEM_NAME>`.chomp'`` |
+| `pass` (first line) | ``@ruby:'`pass show <SECRET_NAME>`.lines.first.chomp'`` |
+
+In Ruby, a command between backticks is executed by a shell, and its output is returned: `.chomp` removes the end of line.
+If the secret is a JSON document, extract the field: ``@ruby:'JSON.parse(`...`)["<FIELD>"]'``.
+
+In a preset, use `@val:` so that the expression is saved, not the secret: the tool is executed only when a command uses the option.
+
+```shell
+ascli config preset set <PRESET_NAME> password @val:@ruby:'`gcloud secrets versions access latest --secret=<SECRET_NAME>`.chomp'
+```
+
+> [!WARNING]
+> Keep the single quotes: between double quotes, a Unix shell executes the command between backticks itself.
+> In Windows `cmd`, single quotes are not quotes: use double quotes around the whole argument.
+
+If the tool fails (for example, session expired), its error is displayed, but the value is empty: the command continues, and typically ends with an authentication error.
+As type `command`, `@ruby:` is refused at levels `medium` and `high` of option `security` (see [Security Level](#security-level)).
 
 #### Vault: Operations
 
@@ -13973,7 +14294,7 @@ With both transports:
 - `@secret:` is entered by the user on a web page, see [Secrets entered in a web page](#secrets-entered-in-a-web-page).
 - Secrets are hidden in responses, also a value shorter than 8 characters as a word in a text (for example, a short password in an error message).
   Of a preset or an entry of the vault, the client sees the names of the values, and only the values of the URL, the user name and the comment (see [Security Level](#security-level)).
-- The [Security Level](#security-level) is `high` by default: `@ruby:`, `@file:` (also in the parameters of stores of option `vault`), `@uri:`, `@env:`, and `@zlib:` are refused, and a secret must be the whole value: hidden in results, it cannot be processed by another extended value.
+- The [Security Level](#security-level) is `high` by default: `@ruby:`, `@file:` (also in the parameters of stores of option `vault`), stores of type `command` of option `vault`, `@uri:`, `@env:`, and `@zlib:` are refused, and a secret must be the whole value: hidden in results, it cannot be processed by another extended value.
   It applies to commands sent by the client, and to presets of the server.
   The configuration of the server (presets and vault) is read-only for the client, and a secret of the configuration is sent only to a URL of the configuration: the client uses the presets of the server, but cannot send their secrets to another host.
   Commands sent by the client cannot change option `security`.
@@ -15557,7 +15878,7 @@ The detailed reasoning is in the [Security Assurance Case](ASSURANCE_CASE.md).
 
 | Area | How `ascli` protects it | Details |
 | ---- | ------------------------ | ------- |
-| Credentials | Secret values are hidden in logs, results and error messages. Secrets can be kept in a vault instead of the configuration file: encrypted file, HashiCorp Vault, Keeper, 1Password, macOS keychain, Linux Secret Service. The configuration folder is readable only by the current user. | [Secret Vault](#secret-vault) |
+| Credentials | Secret values are hidden in logs, results and error messages. Secrets can be kept in a vault instead of the configuration file: encrypted file, HashiCorp Vault, OpenBao, AWS Secrets Manager, Azure Key Vault, CyberArk, Keeper, 1Password, KeePass, macOS keychain, Windows Credential Manager, Linux Secret Service. The configuration folder is readable only by the current user. | [Secret Vault](#secret-vault) |
 | Communications | API calls use HTTPS, and the certificate of the server is verified by default (disabled only with `--tls.insecure=yes`). | [SSL CA certificate bundle](#configuring-the-ssl-ca-certificate-bundle) |
 | File transfers | Transfers use the IBM Aspera transfer engine (`ascp`), with the encryption in transit and at rest defined by the server and the transfer specification. | [Transfer Specification](#transfer-specification) |
 | Execution by a client that is not fully trusted (AI assistant, program that builds commands) | A security level restricts what commands can do: reading local files, executing code, writing files. The MCP server uses level `high` by default, and the client cannot change it. | [Security Level](#security-level) |

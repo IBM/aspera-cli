@@ -29,7 +29,7 @@ RSpec.describe(Aspera::Secret::Store::OnePasswordApi) do
   let(:store) { described_class.new(url: 'http://localhost:8080', token: SecureRandom.hex(16), vault_id: 'V1') }
 
   before do
-    allow(Aspera::Rest::Client).to(receive(:new).and_return(api))
+    allow(Aspera::Secret::Store::QuietClient).to(receive(:new).and_return(api))
     allow(api).to(receive(:read).with(items_path).and_return([{'id' => 'I1', 'title' => 'my_label'}]))
     allow(api).to(receive(:read).with("#{items_path}/I1").and_return(item))
     allow(api).to(receive(:read).with(items_path, {filter: 'title eq "my_label"'}).and_return([{'id' => 'I1'}]))

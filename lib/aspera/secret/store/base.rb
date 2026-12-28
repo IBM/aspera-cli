@@ -5,6 +5,9 @@
 
 require_relative '../../assert'
 require_relative '../reference'
+require 'ipaddr'
+require 'json'
+require 'uri'
 
 module Aspera
   module Secret
@@ -61,9 +64,24 @@ module Aspera
           Aspera.assert(options.key?(:label), 'label is required', type: Error)
         end
 
+        # @return [Boolean] `true` if the type cannot create secrets
+        def read_only? = false
+
+        # Read one field of a secret by label
+        # @param label [String] Label of the secret
+        # @param field [String] Name of the field
+        # @return [Object, nil] Value, `nil` if no such field
+        def get_field(label:, field:) = get(label: label)[field.to_sym]
+
         # Labels are unique: `set` does not overwrite an existing secret
         def assert_new_label(label)
           Aspera.assert(get(label: label, exception: false).nil?, type: Error) { "secret #{label} already exist, delete first" }
+        end
+
+        # @param label [String] Label of a secret of `set` and `get`
+        # @return [String] Path of the reference to this secret
+        def reference_path(label)
+          label
         end
 
         # Checks before access: options of reference, paths allowed by configuration
@@ -116,6 +134,36 @@ module Aspera
         end
 
         private
+
+        # Secrets are not sent in clear on the network: `https`, or `http` to this computer only (e.g. simulator)
+        # @param url  [String] URL of the store
+        # @param name [String] Name of the parameter, for the error
+        # @raise [ParameterError] Not a URL, or not secure
+        def assert_secure_url(url, name)
+          uri = URI.parse(url)
+          return if uri.is_a?(URI::HTTPS) && !uri.hostname.to_s.empty?
+          return if uri.is_a?(URI::HTTP) && loopback?(uri.hostname.to_s)
+          raise ParameterError, "#{name}: expecting a URL https:// (http:// only for localhost)"
+        rescue URI::InvalidURIError
+          raise ParameterError, "#{name}: invalid URL"
+        end
+
+        # @param host [String] Host name or IP address
+        # @return [Boolean] The host is this computer
+        def loopback?(host)
+          host.casecmp?('localhost') || IPAddr.new(host).loopback?
+        rescue IPAddr::Error
+          false
+        end
+
+        # @param text [String] Value of a secret
+        # @return [Hash, nil] Fields of the value when it is a JSON object, `nil` for another text
+        def json_object(text)
+          data = JSON.parse(text)
+          data if data.is_a?(Hash)
+        rescue JSON::ParserError
+          nil
+        end
 
         # @param options [Hash<String,String>] Options of a listing: those of references
         # @raise [Error] Unsupported option

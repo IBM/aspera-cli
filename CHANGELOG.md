@@ -68,6 +68,10 @@ Highlights:
   * Gems of plugins (field `gems` of a manifest) are also loaded from folder `gems/<RUBY_ABI>` of the configuration folder, also with the portable packages and the container. The error for a missing gem gives the command that installs it there.
   * `agents jobs delete <JOB_ID>`: removes the entry of an asynchronous transfer job, whatever its status, e.g. a job that never ends because its agent is gone. The transfer is not cancelled.
   * `proxy_check` also shows the proxy of `http.proxy.url`.
+  * `vault`: new type `credential_manager` (Windows Credential Manager): the counterpart of `system` (macOS) and `secret_service` (Linux).
+  * `vault`: new types of stores, read only: `aws` (AWS Secrets Manager, optional gem `aws-sdk-secretsmanager`), `azure` (Azure Key Vault), `cyberark` (Central Credential Provider, and Conjur or Secrets Manager), and `keepass` (database `.kdbx`, with `keepassxc-cli` of KeePassXC).
+  * `vault`: new type `command`: reads a secret with the command line tool of another vault (e.g. `gcloud`, `bw`, `pass`, `doppler`), executed without shell. Read only, and available only at level `low` of option `security`.
+  * `vault` type `vault` (HashiCorp): also supports OpenBao (tested with 2.7.4).
 * `cos`:
   * New commands on the objects of a bucket: `bucket list`, `ls` (alias `browse`), `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete`, with the names and arguments of the commands of a node. New option `recursive`, for `delete` and `rename` of a prefix that is not empty. See the manual, section "Operations, objects" of `cos`.
 * `faspex5`:
@@ -217,6 +221,8 @@ Highlights:
   * `preset set <NAME> <PARAM> <VALUE>`: the value of some secret parameters (e.g. `node_password`) was in clear in the logs, at level `info`, also the former value (level `warn`). It is hidden.
   * `preset get`: a value stored as a list (e.g. `ssh_keys`) or a Boolean is shown (it failed: `expecting type Hash`).
   * `preset get <NAME> <OPTION>.<KEY>` (e.g. `ui.command`): a key given with a dot path, which `preset set` stores in the value of the option, is found (it failed: `no such option`).
+  * `vault` type `1password` with `source` `api`: the values of the secrets read were in logs at level `debug`. Change the secrets if such logs were shared.
+  * `vault field <LABEL>` and `vault overview`, with a store of type `vault` (HashiCorp): failed with `path shall be <mount>/<path>`.
   * `sync translate`: the value of an integer option (e.g. `--pending-max=10000`) is an `Integer` in the result (it was a `String`, which `async` refuses), and a value that is not an integer is refused. `--support-resume` sets `resume.enabled` (resume was lost). `--support-resume`, `--local-move-cache-timeout` and `--remote-move-cache-timeout` take a value only with `=`, as `async` does: without it, the default of `async` is used (the next argument was taken as the value).
 * `sync`:
   * An error of `async` before the start of the session is displayed: it was hidden by an error of `ascli` (`NoMethodError`).

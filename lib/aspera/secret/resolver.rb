@@ -87,7 +87,7 @@ module Aspera
 
       # Checks that a secret can be read, without its value
       # @param text [String] Reference
-      # @return [Hash] `store`, `version` (`nil` if store has no version), `updated_time` (`Time` or `nil`)
+      # @return [Hash] `store`, `version` (`Integer` or `String` according to type, `nil` if store has no version), `updated_time` (`Time` or `nil`)
       # @raise [Error] Invalid reference, not allowed, or not readable
       def metadata(text)
         ref = Secret.parse_reference(text)
@@ -96,7 +96,7 @@ module Aspera
 
       # Field names of a secret, without values, e.g. to choose the field of a reference
       # @param text [String] Reference, its field is not used
-      # @return [Hash] `store`, `fields` (`Array<String>`), `version` (`nil` if store has no version), `updated_time` (`Time` or `nil`)
+      # @return [Hash] `store`, `fields` (`Array<String>`), `version` (see `metadata`), `updated_time` (`Time` or `nil`)
       # @raise [Error] Invalid reference, not allowed, or not readable
       def fields(text)
         ref = Secret.parse_reference(text)

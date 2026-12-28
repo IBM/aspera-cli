@@ -52,6 +52,13 @@ RSpec.describe(Aspera::Secret::Store::Factory) do
     end
   end
 
+  describe '.create cyberark' do
+    it 'requires a source' do
+      expect { described_class.create({type: 'cyberark'}) }.to(raise_error(Aspera::Secret::Error, 'source: missing, use one of: ccp, conjur'))
+      expect { described_class.create({type: 'cyberark', source: 'cp'}) }.to(raise_error(Aspera::Secret::Error, 'source: unknown cp, use one of: ccp, conjur'))
+    end
+  end
+
   describe '.create system' do
     it 'is only on macOS' do
       allow(Aspera::Environment.instance).to(receive(:os).and_return(Aspera::Environment::OS_LINUX))
@@ -72,7 +79,7 @@ RSpec.describe(Aspera::Secret::Store::Factory) do
   end
 
   it 'refuses an unknown or missing type' do
-    expect { described_class.create({type: 'none'}) }.to(raise_error(Aspera::Secret::Error, /\Atype: unknown none, use one of: file, vault, system, secret_service, 1password, keeper/))
+    expect { described_class.create({type: 'none'}) }.to(raise_error(Aspera::Secret::Error, /\Atype: unknown none, use one of: file, vault, system, secret_service, 1password, keeper, aws, azure, cyberark, keepass, command, credential_manager/))
     expect { described_class.create({}) }.to(raise_error(Aspera::Secret::Error, /\Atype: missing/))
     expect { described_class.create('file') }.to(raise_error(Aspera::Secret::Error, 'expecting a Hash'))
   end

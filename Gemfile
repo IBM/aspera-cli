@@ -47,6 +47,7 @@ group :optional do
   gem 'syslog', '~> 0.3', platforms: %i[ruby windows] # for logger=syslog
   gem 'zxcvbn', '~> 1.0' # for better estimate of secret strength (faspex5 postprocessing secret_token)
   gem 'keeper_secrets_manager', '~> 17.2' # for vault of type keeper (Keeper Secrets Manager)
+  gem 'aws-sdk-secretsmanager', '~> 1' # for vault of type aws (AWS Secrets Manager)
 end
 
 # Special dependency gems for runtime that can cause problems (native part to compile) but required for some features

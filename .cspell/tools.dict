@@ -1,4 +1,6 @@
+AADSTS
 aarch
+APPAP
 appdir
 appimage
 appimagetool
@@ -11,6 +13,7 @@ authed
 autocrlf
 autoloaded
 binutils
+Bitwarden
 bootstrapper
 BRTT
 bubblewrap
@@ -32,9 +35,11 @@ compdef
 compinit
 compset
 configmap
+Conjur
 CREAT
 creds
 CWORD
+CyberArk
 cyclomatic
 dedup
 dedupe
@@ -44,8 +49,10 @@ devel
 devkit
 DICM
 DICOM
+dlopen
 DOCKERHUB
 Docsify
+doppler
 drun
 dtmp
 ecdh
@@ -61,6 +68,7 @@ fpath
 frontmost
 ftyp
 ftype
+gcloud
 gempack
 gethostname
 getremotelogin
@@ -72,6 +80,7 @@ gtar
 gzipped
 hardlink
 headerlink
+helpmsg
 hmac
 hpgl
 ICCP
@@ -84,7 +93,12 @@ jdbc
 JMESPath
 journalctl
 junkimu
+kdbx
+keepass
+keepassxc
 keycloak
+keyvault
+KPXC
 kubeconfig
 Langflow
 LASTEXITCODE
@@ -137,6 +151,7 @@ nupkg
 Ocran
 OIDC
 oneline
+OpenBao
 optipng
 otel
 outdir
@@ -181,6 +196,7 @@ semgrep
 setremotelogin
 shinbox
 sigstore
+skiptoken
 SMPTE
 snapdb
 snapmeta
@@ -188,6 +204,7 @@ soffice
 soname
 squashfs
 SSEAR
+stdcall
 subsampling
 subshell
 substr
@@ -195,6 +212,7 @@ sunrast
 superfences
 systemsetup
 tamatebako
+taskkill
 tebako
 texlive
 timecode
@@ -209,6 +227,7 @@ unsetenv
 usepackage
 vals
 venv
+voidp
 windowszip
 workdir
 WRONLY

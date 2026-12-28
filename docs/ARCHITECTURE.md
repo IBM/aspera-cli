@@ -885,9 +885,18 @@ presets:
 - **file**: `EncryptedHash`, `file` and `password`; the file is read when used, and again when it, or the file of the password, is modified
 - **system**: `MacosSystem`, macOS Keychain
 - **secret_service**: `SecretService`, Linux Secret Service (GNOME Keyring, KWallet...), with `secret-tool`; the password is sent on stdin
+- **credential_manager**: `CredentialManager`, Windows Credential Manager: generic credentials `<name>:<label>`, password in UTF-16 (like `cmdkey`), `url` in an attribute; the Win32 functions of `advapi32.dll` are called by `CredentialApi`, with `fiddle` (default gem before Ruby 4.0, then bundled gem)
 - **vault**: `HashicorpVault`, authentication by `token` or `approle`, own `Vault::Client`; labels in mount `secret`, references in any KV v2 mount (version), limited by `allowed_prefixes`; `error_reason` gives the reason of errors of gem `vault`
 - **1password**: `OnePasswordApi` or `OnePasswordCli`, selected by `source`
 - **keeper**: `Keeper`, Keeper Secrets Manager, with optional gem `keeper_secrets_manager`: `config` of the client device, `folder_uid` to create records
+- **aws**: `Aws`, AWS Secrets Manager, read only, with optional gem `aws-sdk-secretsmanager` and its credential chain; the path is the name or ARN, names with `/` are listed as folders
+- **azure**: `Azure`, Azure Key Vault with its REST API, read only; `auth`: `client_credentials`, `managed_identity` or `cli` (`az`); token kept in memory until shortly before its expiry, sent only to the server of `url`; login server and scope from the domain of `url`
+- **cyberark**: `CyberarkCcp` or `CyberarkConjur`, selected by `source`, read only; common part `CyberarkBase`, with its own HTTP requests, whose bodies are not in logs
+- **keepass**: `Keepass`, KeePass database (`.kdbx`), read only, with `keepassxc-cli`: the whole database is read with command `export` (XML) when used, and again when a file is modified, so labels are never arguments of the tool; the password is sent on stdin; the output is not logged
+- **command**: `Command`, tool of another vault: `get` (program and arguments, `{path}`, `{field}`), `format` of its output, `timeout`; read only. Executed without shell, in its own process group; values that would be an option of the tool, control characters, and, for a batch file on Windows, characters interpreted by `cmd.exe` are refused. The security level is not checked by the library: an application that takes its configuration from others shall refuse this type
+- Stores that read secrets with `Rest::Client` use `QuietClient` (`1password`, `azure`): the bodies of responses are not in logs, as the value of a secret is in a key (`value`) that `Secret::Hider` does not know
+- Types that are read only: `read_only?` is `true`. `config preset set` then keeps a secret in the preset, with a warning
+- A value that is a JSON object has fields (`aws`, `azure`, `cyberark` `conjur`): `password` by default, as for the other types
 - Types added by the application: `Factory.register_type` (a subclass of `Store::Base` with `PARAMETERS`)
 
 **Secret references** ([`secret/reference.rb`](../lib/aspera/secret/reference.rb), [`secret/resolver.rb`](../lib/aspera/secret/resolver.rb)): library for applications that store a reference instead of a secret (e.g. Orchestrator), and `@vault:` of `ascli`.
@@ -900,12 +909,13 @@ presets:
 
 - One `Secret::Resolver` from option `vault`, created when first used (kept once created, not when absent: the global preset is loaded after the handler is registered): `stores` and `cache_ttl`, and `default`, the name of the default store (none if not set)
   - Deprecated form: the parameters of one store, converted by `VaultManager.convert_option` (`convert:` of the option, applied to each value before merge of sources) to a store named after its type (`file` by default), which is the default store, with a warning
-  - Defaults of `ascli` for all stores (`store_parameters`): type `file`: `name` (same as `file`), `vault.bin`, relative path in the configuration folder; types `system` (keychain) and `secret_service` (group of secrets): name `ascli`
-  - Secret of the default store, if not in its parameters (`password` of `file`, `token` of `vault` without `approle`, and of `1password` `api`): the value of option `vault_password`
+  - Defaults of `ascli` for all stores (`store_parameters`): type `file`: `name` (same as `file`), `vault.bin`, relative path in the configuration folder; types `system` (keychain), `secret_service` and `credential_manager` (group of secrets): name `ascli`; relative `file` and `key_file` of type `keepass` in the configuration folder; type `azure`: the login server of the Azure cloud is declared with `Security#service_url`, else `Security#check_egress` refuses to send it `client_secret` at levels `medium` and `high`
+  - Secret of the default store, if not in its parameters (`password` of `file` and `keepass`, `token` of `vault` without `approle`, and of `1password` `api`, `config` of `keeper`, `client_secret` of `azure` `client_credentials`, `api_key` of `cyberark` `conjur`, `key_passphrase` of `cyberark` `ccp` with `cert`): the value of option `vault_password`
 - `store`: the default store (`nil` if none)
 - `value`: `@vault:<label>.<field>` from the default store, `@vault://<store>/<path>[?<options>][#<field>]` from any store
 - `metadata`: `config vault check`, version and time of a reference, without value
 - Values `@file:<path>` of options `vault` and `vault_password` are read by `Secret::Bootstrap`, not by `ExtendedValue`: checked as extended value `@file:` (`Security#check_extended_value`, `Security#readable_path`) before the resolver is created
+- Stores of `VaultManager::EXECUTE_TYPES` (`command`) execute a program: refused at levels `medium` and `high` before the resolver is created (`Security#check_level`), also when option `vault` comes from the configuration
 
 ## Error Handling
 
@@ -1010,7 +1020,7 @@ The runner gives each category of error a label and an exit code (`Cli::ExitCode
   - `plugin_registry_spec.rb` — `validate!(plugin_class:)` consistency of every plugin registry (every leaf has an action or a matching `action_*` method, and every action accepts `**`)
   - `parser_spec.rb`, `sync_log_parser_spec.rb`, `option/declarator_spec.rb`, `preset_actions_spec.rb`, `vault_manager_spec.rb`, `runner_spec.rb`, `mcp/tool_spec.rb`, `formatter_spec.rb`, `http_spec.rb`
   - `transfer_result_spec.rb`; in `lib/aspera/plugins/xfer/spec/`: `async_transfer_store_spec.rb`, `transfer_agent_async_spec.rb`, `transfer_agent_options_spec.rb`, `transfer_agent_start_spec.rb`, `transfer_credentials_spec.rb`
-  - `secret/store_spec.rb`, `secret/store/factory_spec.rb`, `secret/reference_spec.rb`, `secret/reference_vault_spec.rb` (fake Vault server), `secret/reference_encrypted_file_spec.rb`, `secret/strength_spec.rb`
+  - `secret/store_spec.rb`, `secret/store/*_spec.rb` (one per type), `secret/reference_spec.rb`, `secret/reference_vault_spec.rb` (fake Vault server), `secret/reference_encrypted_file_spec.rb`, `secret/strength_spec.rb`
   - `rest/client_spec.rb`, `rest/session_settings_spec.rb`, `persistency_memory_spec.rb`, `oauth_cache_memory_spec.rb`, `core_ext_spec.rb`, `secret/hider_spec.rb`, `proxy_auto_config_spec.rb`, `schema_reader_spec.rb`, `string_ext_spec.rb`, `uri_reader_spec.rb`, `temp_file_manager_spec.rb`, `assert_spec.rb`, `environment_spec.rb`, `version_spec.rb`, …
   - `embedding_spec.rb` — the library in the process of an application with Rails, without the CLI: `fixtures/embedding/host.rb` is run in its own process (core classes unchanged, logger, token cache, TLS settings of two clients in two threads)
 - Specs of a bundle are in `lib/aspera/plugins/<name>/spec/` (see [Plugin bundles](#plugin-bundles)), e.g. `agent_transfer_status_spec.rb` in `node/spec/` and `desktop/spec/`
@@ -1347,6 +1357,7 @@ How it is enforced, in one place for each kind of feature:
 | Command | `security: :low` of `command` (`Command#security`) | `Plugins::Base#dispatch_from_registry`; refused commands are not listed by `config commands` |
 | Plugin folder | `security:` of `Factory#add_lookup_folder` | `Factory#add_plugins_from_lookup_folders` and `Factory#plugin_class`: a file written after start is not loaded |
 | Extended value | `Security::EXTENDED_VALUE_LEVELS` | `Security#check_extended_value` |
+| Store of secrets that executes a program | `VaultManager::EXECUTE_TYPES` | `VaultManager#check_execute_types`: option `vault` refused if one of its stores has such a type, wherever it comes from |
 | Written file | `Security#writable_path` | `config download`, `TransferAgent#start`: destination folder and `destination` of pairs (receive), sources removed or moved once sent (send, `SOURCE_CHANGES`). A command that receives files in its own temporary folder (`preview`), not chosen by the client, runs in `Security#with_own_folder` |
 | File sent by a local agent (level `medium`) | `Security#readable_path` | `TransferAgent#check_local_sources`: sources of the user, and the links found in a folder source when `ascp` follows them (`symlink_policy`) |
 | Local parameters of a sync (level `medium`) | `x-security` (level `low` only) and `x-local-path` (`read`, `write`, `sync`; with `x-local-path-unless` when the value is a path or not after another key, e.g. the `value` of a filter) in the schemas of `sync_info`, also in the elements of a list; a key not in the schema is level `low` only | `SyncActions#check_sync_local_access`, with `Sync::Operations.local_parameters` |
@@ -1385,7 +1396,7 @@ A command that waits for the user to enter a secret (`@secret:`, up to `WebSecre
 - Encrypted configuration file
 - System keychain integration
 - Environment variables
-- Vault integration (HashiCorp Vault, 1Password, Keeper)
+- Vault integration (HashiCorp Vault, OpenBao, AWS Secrets Manager, Azure Key Vault, CyberArk, 1Password, Keeper, KeePass)
 
 ### Secure Communication
 
