@@ -8767,6 +8767,10 @@ To execute an action on a specific resource, select it using one of those method
 - **recommended**: give the ID directly on the command line **after the action**: `aoc admin node show 123`
 - Give another unique field, such as the name, using the [percent selector](#percent-selector) **after the action**: `aoc admin node show %name:abc`
 
+The value must be the whole name, without regard to case.
+A part of the name does not select the resource: the error gives the names that contain it (the first ones).
+For a user, `%name:` accepts the name or the email, and `%email:` only the email.
+
 #### Creating a resource
 
 New resources (users, groups, workspaces, and so on) can be created using a command like:
@@ -9407,9 +9411,10 @@ Use fields: `recipients` and/or `bcc_recipients` to provide the list of recipien
 - Provide either IDs as expected by API: `"recipients":[{"type":"dropbox","id":"<SHBOX_ID>"}]`
 - or names only: `"recipients":["The Dest"]`.
 
-ascli will resolve the list of email addresses and dropbox names to the expected type/ID list, based on case-insensitive partial match.
+ascli will resolve the list of email addresses and dropbox names to the expected type/ID list.
+The lookup is case-insensitive, on the whole email (or name) of a user, or the whole name of a shared inbox: a part of it is not enough.
 
-If a user recipient (email) is not already registered and the workspace allows external users, then the package is sent to an external user, and:
+If a user recipient (email) is not already registered (no contact has exactly this email) and the workspace allows external users, then the package is sent to an external user, and:
 
 - If the option `new_user_option` is `--new-user-option.package_contact=true` (**default**), then a public link is sent and the external user does not need to create an account.
 - If the option `new_user_option` is `@json:{}`, then external users are invited to join the workspace.
@@ -9559,7 +9564,7 @@ By default, when using `aoc packages list` or `aoc packages receive ALL`, the fo
 | `received`                 | `true`  |
 | `completed`                | `true`  |
 | `workspace_id`             | Set based on current workspace.               |
-| `dropbox_id`               | Set according to `dropbox_name`, if provided. |
+| `dropbox_id`               | Set according to `dropbox_name` (whole name, case-insensitive), if provided. |
 | `exclude_dropbox_packages` | `true` unless `dropbox_id` is provided.       |
 
 Parameters provided using option `query` override this query.
@@ -9669,7 +9674,7 @@ When creating a Shared Folder, `ascli` expects a `Hash` payload (typically passe
 | `tags`          | Native<br/>Auto     | Set with expected values for AoC: username who creates, and workspace in which the shared folder is created. |
 | `access_type`   | Native<br/>Required | Type of access, such as `user`, `group`, or `workspace`.<br/>Can be set with parameter `with`. |
 | `access_id`     | Native<br/>Required | ID of the user, group, or workspace (see `with`) |
-| `with`          | `ascli`           | Recipient of shared folder. Can be a username, a group name, or a workspace name.<br/>`ascli` will resolve the name to the proper type and ID in fields `access_type` and `access_id`.<br/>If the value is the empty string, then it declares the shared folder in the workspace (first action to do, see below). |
+| `with`          | `ascli`           | Recipient of shared folder. Can be the email or name of a user, a group name, or a workspace name: the whole value, case-insensitive.<br/>`ascli` will resolve the name to the proper type and ID in fields `access_type` and `access_id`.<br/>If the value is the empty string, then it declares the shared folder in the workspace (first action to do, see below). |
 | `link_name`     |  `ascli`          | Name of the link file created in the user's home folder for private links. |
 | `as`            |  `ascli`          | Name of the link file created in the user's home folder for admin shared folders. |
 
@@ -9712,7 +9717,7 @@ ascli aoc files permission /shared_folder_test1 list
 ##### Example: Share a personal folder with other users
 
 ```shell
-ascli aoc files permission /shared_folder_test1 create @json:'{"with":"laurent"}'
+ascli aoc files permission /shared_folder_test1 create @json:'{"with":"john@example.com"}'
 ```
 
 ##### Example: Revoke shared access
@@ -11634,11 +11639,12 @@ As a convenience, `ascli` also accepts plain `String`s in the recipients `Array`
 ```
 
 When `Strings` are provided, `ascli` automatically looks up the contact across all recipient types.
+The text must be the exact name of the contact, or else its exact email.
 If exactly one match is found, the `name` and `recipient_type` fields are resolved automatically.
-If no match or multiple matches are found, an exception is raised.
+If no match or multiple matches are found, the package is not created, and the error gives the contacts whose name or email contains the text (the first ones).
 
 > [!NOTE]
-> The lookup is case-insensitive and on partial matches.
+> The lookup is case-insensitive. A part of a name or email is not enough: the package could be sent to another person.
 
 #### Sending to a shared inbox
 
@@ -13492,6 +13498,7 @@ When generating preview files, the following options can be modified on command 
 | `thumb_text_font` | `String` | PNG thumbnail of text: font name, as listed by `magick identify -list font`.<br/>Default: `Courier`. |
 | `thumb_vid_fraction` | `Number` | PNG thumbnail of video (`fixed`): position of the snapshot, as a fraction of the video duration.<br/>Default: `0.1`. |
 | `thumb_vid_scale` | `String` | PNG thumbnail of video: frame size, as `ffmpeg` scale filter argument.<br/>Default: `-1:min(ih,100)`. |
+| `tool_timeout` | `Integer` | Maximum time (in seconds) of each execution of an external tool, e.g. `ffmpeg` or `soffice`. Then it is stopped, with the processes that it started, and the file gets the error image.<br/>Default: `600`. |
 | `video_codec` | `String` | MP4 video preview (`reencode`): `ffmpeg` video codec, e.g. `libx264`, `h264_videotoolbox`, `h264_nvenc`. Default: first available H.264 encoder. |
 | `video_conversion` | `Enum[String]` | MP4 video preview: generation method. `reencode`: re-encode the beginning of the video, `blend`: key frames with transitions, `clips`: concatenation of short clips.<br/>Allowed values: `reencode`, `blend`, `clips`.<br/>Default: `reencode`. |
 | `video_png_conv` | `Enum[String]` | PNG thumbnail of video: generation method. `fixed`: single frame, `animated`: animated PNG.<br/>Allowed values: `fixed`, `animated`.<br/>Default: `fixed`. |
@@ -13651,6 +13658,10 @@ So, at any security level, the tools do not choose by themselves how to read a f
   `ascli` checks once that ImageMagick applies its policy: if not (for example on Windows, or when a policy of the system allows all formats), images, text, and PDF without `pdftoppm`, get the error image, and the log tells why.
 - **Video**: `ffmpeg` and `ffprobe` read only the local file, in a format of video or audio container found in its content (MP4, QuickTime, Matroska, WebM, AVI, MPEG-TS, MPEG-PS, ASF, MXF, Ogg, FLV, DV, GXF, raw streams...): not a list of files (`concat`, HLS, DASH) nor a sequence of images, which open other files.
 - **Office documents** are converted by LibreOffice with the settings of the user that runs `ascli`: keep macros disabled (the default).
+- **Time**: a tool that is not finished after 600 seconds is stopped, with the processes that it started (on Windows: only the tool), and the file gets the error image.
+  Option `tool_timeout` (in seconds) changes this maximum, for example if `reencode_ffmpeg` converts whole videos.
+  It applies to each execution of a tool: some previews need several.
+  It is available at security level `low` only, or in the configuration.
 
 ### Generation: Read source files and write preview
 
@@ -14008,6 +14019,8 @@ What a command prints (for example, the output of `config completion`, the numbe
 It is also displayed at once on the standard error of the server.
 The output of a program that a command starts (for example, `async`) goes to the standard error only.
 A command has no standard input: a question to the user (option `ui.interactive`) fails.
+
+Secrets are hidden (see [Secret Vault](#secret-vault)): the values of the secrets given in a command are hidden in the result of this command, those of the configuration of the server in all results, and both in all the logs of the server.
 
 When a command does not use all its arguments and short options, the result is an error, as on the command line, but the command was executed: the error gives what was not used, followed by the result of the command.
 
