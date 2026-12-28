@@ -10,8 +10,11 @@
 
 require 'spec_helper'
 require_relative '../sandbox'
+require 'json'
+require 'rbconfig'
 require 'securerandom'
 require 'socket'
+require 'stringio'
 require 'tmpdir'
 
 module Aspera
@@ -131,11 +134,10 @@ module Aspera
             expect(refused('bash', '-c', 'exec ./mine source copy')).to(be(true)) if Environment.instance.os.eql?(Environment::OS_MACOS)
           end
 
-          # Else `bwrap` leaves a process that only the process 1 of the system can remove, i.e. `ascli` itself in a container
-          it 'leaves no other process: on Linux, the program is the process 1 of the sandbox' do
+          # Else it could cancel its end with its parent, and run after the maximum time
+          it 'does not run the program as the process 1 of the sandbox' do
             run('bash', '-c', 'echo $$ > number')
-            number = File.read(work_file('number')).to_i
-            expect(number.eql?(1)).to(be(Environment.instance.os.eql?(Environment::OS_LINUX)))
+            expect(File.read(work_file('number')).to_i).to(be > 1)
           end
 
           it 'does not see the environment of ascli' do
@@ -218,11 +220,26 @@ module Aspera
             end
           end
 
-          it 'runs the program as the process 1 of the sandbox on Linux' do
+          it 'asks bwrap on Linux to end the sandbox with it, and to give the process 1 of the sandbox' do
             allow(Environment.instance).to(receive(:os).and_return(Environment::OS_LINUX))
-            allow(described_class).to(receive(:find).and_return('/usr/bin/bwrap'))
-            command = described_class.send(:bwrap_command, '/bin/sh', '/tmp', [])
-            expect(command.take_while { |argument| !argument.eql?('--') }).to(include('--as-pid-1'))
+            allow(described_class).to(receive_messages(find: '/usr/bin/bwrap', readable_paths: []))
+            options = described_class.send(:bwrap_command, __FILE__, Dir.tmpdir, []).take_while { |argument| !argument.eql?('--') }
+            expect(options).to(include('--die-with-parent', '--info-fd'))
+            expect(options).not_to(include('--as-pid-1'))
+          end
+
+          it 'collects the process of the sandbox when it is its parent' do
+            reader, writer = IO.pipe
+            pid = ::Process.spawn(RbConfig.ruby, '-e', '', out: writer, err: writer)
+            writer.close
+            # Until it ends: the start of Ruby can take longer than the maximum wait
+            reader.read
+            described_class.send(:collect, StringIO.new({'child-pid' => pid}.to_json))
+            expect { ::Process.wait(pid) }.to(raise_error(Errno::ECHILD))
+            # `bwrap` failed before
+            expect(described_class.send(:collect, StringIO.new(''))).to(be_nil)
+          ensure
+            reader&.close
           end
 
           it 'runs nothing on Linux without bwrap' do

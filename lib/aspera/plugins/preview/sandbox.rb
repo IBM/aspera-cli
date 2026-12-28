@@ -9,6 +9,7 @@ require_relative '../../assert'
 require_relative '../../environment'
 require_relative '../../log'
 require 'fileutils'
+require 'json'
 require 'securerandom'
 require 'socket'
 require 'tmpdir'
@@ -65,13 +66,15 @@ module Aspera
         # The system can limit a program to some folders: on Ubuntu 26.04, the AppArmor profile of `gs` allows `/tmp`.
         LINUX_FOLDER = '/tmp'
         DEVICES = %w[/dev/null /dev/random /dev/urandom].freeze
+        # File descriptor where `bwrap` writes information on the sandbox (JSON)
+        INFO_FD = 3
         MACOS_SANDBOX = '/usr/bin/sandbox-exec'
         # Size of the messages of the program that are kept
         MAX_MESSAGES = 1000
         # Self-test, with `bash`, without another process: copy a line of a file, open a TCP connection on this computer
         TEST_COPY = 'read -r line < "$1" && echo "$line" > "$2"'
         TEST_CONNECT = 'exec 3<>"/dev/tcp/127.0.0.1/$1"'
-        private_constant :PREFIXES, :SYSTEM_PATHS, :TOOL_PATHS, :LINUX_FOLDER, :DEVICES, :MACOS_SANDBOX, :MAX_MESSAGES, :TEST_COPY, :TEST_CONNECT
+        private_constant :PREFIXES, :SYSTEM_PATHS, :TOOL_PATHS, :LINUX_FOLDER, :DEVICES, :INFO_FD, :MACOS_SANDBOX, :MAX_MESSAGES, :TEST_COPY, :TEST_CONNECT
 
         class << self
           # @return [Boolean] `true` if programs can be executed
@@ -202,11 +205,12 @@ module Aspera
           # @return [Array(Process::Status, String)] Status, `nil` if stopped after the maximum time, and messages of the program
           def spawn_and_wait(command, folder, environment)
             reader, writer = IO.pipe(binmode: true)
+            info_reader, info_writer = IO.pipe if os.eql?(Environment::OS_LINUX)
             pid = Environment.secure_execute(
               *command, mode: :background, env: environment, unsetenv_others: true, chdir: folder, umask: 0o077, pgroup: true,
-              in: File::NULL, out: writer, err: writer, **limits
+              in: File::NULL, out: writer, err: writer, **(info_writer ? {INFO_FD => info_writer} : {}), **limits
             )
-            writer.close
+            [writer, info_writer].compact.each(&:close)
             waiter = ::Process.detach(pid)
             messages = Thread.new { read_messages(reader) }
             status = waiter.join(LIMITS[:time])&.value
@@ -215,8 +219,9 @@ module Aspera
           ensure
             # interrupted
             stop(pid, waiter)
+            collect(info_reader) if waiter && info_reader
             messages&.kill
-            [reader, writer].compact.each(&:close)
+            [reader, writer, info_reader, info_writer].compact.each(&:close)
           end
 
           # Stop the program, if it still runs.
@@ -229,6 +234,18 @@ module Aspera
             nil
           rescue Errno::ESRCH
             # ended meanwhile
+            nil
+          end
+
+          # `bwrap` ends before the process 1 of its sandbox. When `ascli` is the process 1 of a container, it becomes the parent of that process:
+          # without this, a zombie is left for each program executed.
+          # @param info [IO] Information written by `bwrap`, empty if it failed before the creation of the sandbox
+          def collect(info)
+            pid = JSON.parse(info.read)['child-pid']
+            # Ends at once if `ascli` is not its parent
+            ::Process.detach(pid).join(1) if pid
+            nil
+          rescue JSON::ParserError
             nil
           end
 
@@ -283,9 +300,10 @@ module Aspera
               find('bwrap'),
               # user, IPC, processes, network, name of host, control groups
               '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
-              # `bwrap` waits for the end of the program. Else the program is the child of a process of `bwrap` that ends after it, waited by nobody:
-              # a zombie for each program executed, when `ascli` is the process 1 of a container
-              '--as-pid-1',
+              # Not `--as-pid-1`: the process 1 of the sandbox ends with `bwrap` (`--die-with-parent`), and all the others with it, only if it is
+              # a process of `bwrap`. The program can cancel this for itself, and the system does it when the program has its own AppArmor profile
+              # (Ubuntu): it would still run after the maximum time.
+              '--info-fd', INFO_FD,
               *mounts, '--ro-bind', File.realpath(path), path,
               *DEVICES.flat_map { |name| ['--dev-bind', name, name] },
               '--bind', folder, LINUX_FOLDER, '--chdir', LINUX_FOLDER, '--remount-ro', '/',
