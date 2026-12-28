@@ -280,7 +280,7 @@ module Aspera
         # test sub-commands
         commands_under :test do
           command(
-            :throw, description: 'Raise an exception (for testing)',
+            :throw, description: 'Raise an exception (for testing)', security: :low,
             arguments: [
               {name: :exception_class_name, description: 'Ruby exception class to raise'},
               {name: :exception_text, description: 'Message of the exception'}

@@ -115,8 +115,8 @@ module Aspera
         @colors_detected = Rainbow.enabled
         # Value of `--out.colors`: `true`, `false`, or `nil` for detection
         @colors = nil
-        # `true` if results are written to a file (`--out.file`)
-        @output_to_file = false
+        # File where results are written (`--out.file`), `nil`: standard output
+        @output_file = nil
         # Destination of results without file: standard output, or the one of the command in `mcp server` (see `Mcp::Tool::Streams`)
         @standard_output = $stdout
         @spinner = nil
@@ -193,12 +193,8 @@ module Aspera
           # The default output level depends on the format, unless the level is set explicitly (e.g. `--out.level`)
           @options[:display] = value.eql?(:table) ? :info : :data if @parser.nil? || @parser.option_def(:display).source.eql?(:default)
         when :output
-          @output_to_file = !value.eql?('-')
-          $stdout = if @output_to_file
-            File.open(value, 'w')
-          else
-            @standard_output
-          end
+          close_output_file
+          $stdout = @output_file = File.open(value, 'w') unless value.eql?('-')
           apply_colors
         when :image
           # get list if key arguments of method
@@ -207,6 +203,19 @@ module Aspera
           unknown_options = value.keys.map(&:to_sym) - allowed_options
           Aspera.assert(unknown_options.empty?, type: Cli::BadArgument) { "Invalid parameter(s) for option image: #{unknown_options.join(', ')}, use #{allowed_options.join(', ')}" }
         end
+        nil
+      end
+
+      # Results go to the standard output again, and the file of `--out.file` is closed, if any: what was written is in the file.
+      # For commands executed in a process that goes on after them (`mcp server`): one file would stay open for each command.
+      # On the command line, the file is closed at the end of the process.
+      # @return [nil]
+      def close_output_file
+        return if @output_file.nil?
+        $stdout = @standard_output
+        file = @output_file
+        @output_file = nil
+        file.close
         nil
       end
 
@@ -258,7 +267,7 @@ module Aspera
       # Enable colors as set by `--out.colors`, else as detected, but not when results go to a file
       # @return [nil]
       def apply_colors
-        Rainbow.enabled = @colors.nil? ? @colors_detected && !@output_to_file : @colors
+        Rainbow.enabled = @colors.nil? ? @colors_detected && @output_file.nil? : @colors
         nil
       end
 

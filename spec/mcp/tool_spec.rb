@@ -590,6 +590,20 @@ RSpec.describe(Aspera::Cli::Mcp::Tool) do
       expect([$stdin, $stdout]).to(match([equal(streams.first), equal(streams.last)]))
     end
 
+    it 'closes the file of option out.file when the command ends, also after a failure: what the command printed is in it' do
+      Dir.mktmpdir do |folder|
+        opened = []
+        allow(File).to(receive(:open).and_wrap_original) { |original, *args, **options, &block| original.call(*args, **options, &block).tap { |file| opened.push(file) if args.first.to_s.start_with?(folder) } }
+        printed = File.join(folder, 'version')
+        expect(texts_of('config', 'echo', 'x', "--out.file=#{printed}", '--version')).to(eq([false, ['']]))
+        expect(File.read(printed)).to(eq("#{Aspera::Cli::VERSION}\n"))
+        texts_of('config', 'test', 'throw', 'LoadError', 'failure', "--out.file=#{File.join(folder, 'failure')}")
+        texts_of('config', 'echo', 'x', "--out.file=#{File.join(folder, 'first')}", "--output=#{File.join(folder, 'second')}")
+        expect(opened.map { |file| File.basename(file.path) }).to(eq(%w[version failure first second]))
+        expect(opened).to(all(be_closed))
+      end
+    end
+
     it 'has no standard input: with transport stdio, it is the stream of the protocol' do
       server_input = $stdin
       $stdin = StringIO.new("next message\n")

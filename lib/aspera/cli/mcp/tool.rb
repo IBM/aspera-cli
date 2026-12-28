@@ -226,7 +226,26 @@ module Aspera
           def run_command(args)
             effective_args = Array(extra_args || DEFAULT_EXTRA_ARGS) + args
             Log.dump(:mcp_execute, effective_args)
-            runner = Runner.new(effective_args, main_folder: main_folder, config_file: config_file, vault: vault, vault_password: vault_password)
+            runner_response(Runner.new(effective_args, main_folder: main_folder, config_file: config_file, vault: vault, vault_password: vault_password))
+          rescue Cli::SchemaRequest => e
+            schema_path = e.path
+            if schema_path.nil?
+              MCP::Tool::Response.new([{type: 'text', text: "#{e.class}: #{e.message} (no schema available)"}], error: true)
+            else
+              rows = schema_to_rows(Schema::Registry.instance.reader(schema_path))
+              structured = {items: rows}
+              MCP::Tool::Response.new([{type: 'text', text: JSON.generate(rows)}], structured_content: structured)
+            end
+          rescue SystemExit => e
+            # Status 0: the result is what the command printed, e.g. option `version`
+            MCP::Tool::Response.new([{type: 'text', text: e.status.zero? ? '' : "exited with status #{e.status}"}], error: !e.status.zero?)
+          rescue StandardError, *FATAL_ERRORS => e
+            MCP::Tool::Response.new([{type: 'text', text: Secret::Hider.instance.hide_secrets_in_string("#{e.class}: #{dedupe_lines(e.message)}", all: true)}], error: true)
+          end
+
+          # @param runner [Runner] Runner of the command
+          # @return [MCP::Tool::Response] Result of the command
+          def runner_response(runner)
             result = runner.run_with_result
             # The command of a poll is executed when the result is displayed, on the command line only
             raise Cli::BadArgument, 'Option poll: not available in MCP server mode, call the tool again instead' if result.is_a?(Result::Poll)
@@ -246,20 +265,9 @@ module Aspera
             # As on the command line: an error, though the command was executed
             unused = runner.unused_errors
             unused.empty? ? response : unused_response(response, unused)
-          rescue Cli::SchemaRequest => e
-            schema_path = e.path
-            if schema_path.nil?
-              MCP::Tool::Response.new([{type: 'text', text: "#{e.class}: #{e.message} (no schema available)"}], error: true)
-            else
-              rows = schema_to_rows(Schema::Registry.instance.reader(schema_path))
-              structured = {items: rows}
-              MCP::Tool::Response.new([{type: 'text', text: JSON.generate(rows)}], structured_content: structured)
-            end
-          rescue SystemExit => e
-            # Status 0: the result is what the command printed, e.g. option `version`
-            MCP::Tool::Response.new([{type: 'text', text: e.status.zero? ? '' : "exited with status #{e.status}"}], error: !e.status.zero?)
-          rescue StandardError, *FATAL_ERRORS => e
-            MCP::Tool::Response.new([{type: 'text', text: Secret::Hider.instance.hide_secrets_in_string("#{e.class}: #{dedupe_lines(e.message)}", all: true)}], error: true)
+          ensure
+            # The server goes on: the file of `--out.file` is not left open. If it cannot be written (e.g. disk full), it is an error of the command.
+            runner.context.formatter&.close_output_file
           end
 
           # @param response [MCP::Tool::Response] Response of a command that was executed

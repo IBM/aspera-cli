@@ -235,9 +235,10 @@ module Aspera
           expect { run('config', 'tokens', 'show', 'unknown_id') }.to(raise_error(Error, /Unknown identifier/))
         end
 
-        it 'refuses commands that run a local program or delete local files' do
+        it 'refuses commands that run a local program, delete local files or stop the server' do
           expect { run('config', 'open') }.to(raise_error(BadArgument, /command (config )?open: disabled by security level high/))
           expect { run('config', 'tokens', 'flush') }.to(raise_error(BadArgument, /command tokens flush: disabled by security level high/))
+          expect { run('config', 'test', 'throw', 'Interrupt', 'stop') }.to(raise_error(BadArgument, /command (test )?throw: disabled by security level high/))
           %w[scan events trevents check].each do |command|
             expect { run('preview', command, '--preset=myserver') }.to(raise_error(BadArgument, /command (preview )?#{command}: disabled by security level high/), command)
           end

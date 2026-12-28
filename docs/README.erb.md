@@ -3219,6 +3219,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Option `config_file` | Configuration file: its presets are used, and a command that changes presets writes it |
 | Commands that change the configuration: `config preset set`, `delete`, `unset`, `initialize`, `update`, `ask`, `secure`, `config wizard`, `config initdemo`, `config vault create`, `delete`, `import`, `password` | The presets and the vault are the ones of the operator: changed by a client, a secret of the server could be sent to a host of the client |
 | Command `config open` | Starts the editor on the configuration file |
+| Command `config test throw` | Raises an exception chosen by the client: some stop the server |
 | Command `config tokens flush` | Deletes the cache of tokens of the operator (files) |
 | Commands `transferd install`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables and run them, write the files of a system service |
 | Command `node asperabrowser` | Starts the browser, and gives the credentials of the node to the web application of option `asperabrowserurl` |
