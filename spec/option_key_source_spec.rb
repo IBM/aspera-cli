@@ -147,9 +147,20 @@ module Aspera
           end
         end
 
-        it 'is a direct connection when empty, whatever the preset and the environment' do
-          http = run_with('--http-proxy=', env: {'http_proxy' => 'http://c.example.com:3128'}, default: preset).http_config
-          expect(http.proxies('https://server.example.com')).to(eq([]))
+        it 'is a direct connection when empty or null, whatever the preset and the environment' do
+          env = {'http_proxy' => 'http://c.example.com:3128'}
+          %w[--http-proxy= --http-proxy=@none:].each do |arg|
+            expect(run_with(arg, env: env, default: preset).http_config.proxies('https://server.example.com')).to(eq([]))
+          end
+          ['', nil].each do |value|
+            expect(run_with(env: env, default: {'http_proxy' => value}).http_config.proxies('https://server.example.com')).to(eq([]))
+          end
+        end
+
+        it 'accepts proxy_credentials without value in a preset' do
+          [nil, []].each do |value|
+            expect(run_with(default: {'http_proxy' => 'http://a.example.com:3128', 'proxy_credentials' => value}).http_config.proxy).to(eq('url' => 'http://a.example.com:3128'))
+          end
         end
       end
     end

@@ -198,10 +198,10 @@ module Aspera
 
       # Deprecated option `http_proxy`: URL of the proxy, with optional credentials.
       # The whole value replaces a former one (e.g. of a preset), and its credentials are kept apart: the credentials of a proxy are not sent to another one.
-      # @param value [String] URL, e.g. `http://<USER>:<PASSWORD>@proxy.example.com:3128`, empty: no proxy
+      # @param value [String, nil] URL, e.g. `http://<USER>:<PASSWORD>@proxy.example.com:3128`, empty or `nil`: no proxy
       # @return [Hash] Value of `http.proxy`
       def proxy_of_url(value)
-        return {'url' => '', 'username' => nil, 'password' => nil} if value.empty?
+        return {'url' => '', 'username' => nil, 'password' => nil} if value.to_s.empty?
         uri = parse_proxy_url(value)
         # Credentials are percent-encoded in a URL
         username, password = [uri.user, uri.password].map { |item| item.nil? ? nil : URI.decode_uri_component(item) }
@@ -220,9 +220,10 @@ module Aspera
       end
 
       # Deprecated option `proxy_credentials`
-      # @param value [Array<String>, nil] User name and password
+      # @param value [Array<String>, nil] User name and password, `nil` or empty: no credentials
       # @return [Hash] Value of `http.proxy`
       def proxy_of_credentials(value)
+        value = nil if value&.empty?
         Aspera.assert(value.nil? || value.length.eql?(2), type: BadArgument) { "Option proxy_credentials: shall have two elements (#{value.length})" }
         username, password = value
         Secret::Hider.instance.add_secret_values(password)
