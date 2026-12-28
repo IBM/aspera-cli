@@ -8,6 +8,7 @@ require_relative '../lib/aspera/cli/plugins/config'
 require_relative '../lib/aspera/cli/context'
 require_relative '../lib/aspera/persistency_folder'
 require_relative '../lib/aspera/sealed_hash'
+require_relative '../lib/aspera/web_auth/relay'
 
 module Aspera
   module Cli

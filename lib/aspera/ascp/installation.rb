@@ -12,7 +12,6 @@ require_relative '../log'
 require_relative '../rest'
 require_relative '../uri_reader'
 require_relative '../assert'
-require_relative '../web_server_simple'
 require_relative '../hash_ext'
 require_relative '../products/desktop'
 require_relative '../products/connect'
@@ -141,6 +140,7 @@ module Aspera
           file_cert = File.join(Products::Transferd.sdk_directory, 'aspera_fallback_cert.pem')
           if !File.exist?(file_key) || !File.exist?(file_cert)
             # create new self signed certificate for http fallback
+            require_relative '../web_server_simple'
             private_key = OpenSSL::PKey::RSA.new(4096)
             cert = WebServerSimple.self_signed_cert(private_key)
             check_or_create_sdk_file('aspera_fallback_cert_private_key.pem', force: true) { private_key.to_pem }

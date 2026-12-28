@@ -35,7 +35,6 @@ require_relative '../../prompt'
 require_relative '../../rest'
 require_relative '../../schema/registry'
 require_relative '../../sealed_hash'
-require_relative '../../web_auth/relay'
 require 'fileutils'
 require 'openssl'
 require 'tmpdir'
@@ -353,6 +352,8 @@ module Aspera
         def action_web_login(code:, **)
           data = SealedHash.unseal(code, base_key: Cli::Info::CMD_NAME)
           raise BadArgument, 'This code is for ascli that waits for the login: run this command with the code that ascli gives' unless data.is_a?(Hash) && data.key?('login_url')
+          # Loaded on use: `webrick` is slow to load
+          require_relative '../../web_auth/relay'
           login = WebAuth::Relay.parse(data)
           confirm_web_login_host(login.host)
           Log.log.debug { "Redirection to #{login.redirect_uri}" }

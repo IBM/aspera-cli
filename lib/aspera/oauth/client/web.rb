@@ -5,7 +5,6 @@
 
 require_relative 'base'
 require_relative '../../environment'
-require_relative '../../web_auth/receiver'
 require_relative '../../assert'
 require 'base64'
 require 'digest'
@@ -35,6 +34,8 @@ module Aspera
         pkce: false,
         **base_params
       )
+        # Web server loaded on use: `webrick` is slow to load
+        require_relative '../../web_auth/receiver'
         super(**base_params)
         @redirect_uri = redirect_uri
         @path_authorize = path_authorize
