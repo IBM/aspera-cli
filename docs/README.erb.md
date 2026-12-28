@@ -3245,6 +3245,13 @@ Neither are the values of a preset read from the configuration (a default preset
 Extended values in a preset are restricted as on the command line (for example `@ruby:`).
 A sub-option of an option is restricted in the same way: it is marked `x-security: low` in the schema of the option (for example, `file` of option `out`), and refused when given, by dot notation (`--out.file=...`) or in a `Hash`.
 
+At levels `medium` and `high`, a client cannot make a request wait without end, because the commands of the other clients of `mcp server` wait for it:
+
+- The keys of option `http` have a maximum: `retry_max` 3, `retry_sleep` 60 seconds, `open_timeout` 60 seconds, `read_timeout` and `write_timeout` 5 minutes. A command with a larger value is refused.
+- When a server asks to wait more than 60 seconds before a new request (header `Retry-After`), the request is not retried: the command ends with the error of the server.
+
+As for other options, this applies to what the client gives: for a slow server, set larger values in a preset of the configuration, or in the environment (e.g. `<%=opt_env :http%>`).
+
 At level `high`, a transfer uses an agent that runs on a host that the user controls, not the local host: agent `node`, or agent `transferd` attached to a remote daemon (parameter `url` of a daemon on another host).
 An agent that runs on the local host is refused: `direct` (local `ascp`), a local `transferd` daemon (started by `ascli`, or with a `url` whose host is local by its addresses: loopback, `0.0.0.0` or `::`, an address of the local host, or a name that resolves to one of them or does not resolve), `connect` and `desktop` (local applications), and `httpgw` (the files pass through the process).
 These agents read and write local files and run local programs, so they are available at levels `low` and `medium` only.
@@ -4728,6 +4735,7 @@ Time values are durations: a number of **seconds** (`Integer` or `Float`), or a 
 
 A request is retried, up to `retry_max` times, on a connection timeout or no response in `read_timeout` for the HTTP methods of `retry_on_timeout` (`true`: `GET` only, e.g. `--http.retry_on_timeout=@list:,GET,POST`), HTTP 503 (`retry_on_unavailable`), HTTP 429 (`retry_on_rate_limit`), or any error (`retry_on_error`).
 It waits the delay given by the server (header `Retry-After` of HTTP 429 and 503), else `retry_sleep`.
+At security levels `medium` and `high`, these values have a maximum for a client (see [Security Level](#security-level)).
 Any additional key is forwarded as a setter to the `Net::HTTP` session, at security level `low` only (see [Security Level](#security-level)).
 For a full list, refer to the Ruby library: [`Net::HTTP`](https://github.com/ruby/net-http/blob/master/lib/net/http.rb).
 
@@ -7712,6 +7720,7 @@ With both transports:
 - The options of a command apply to this command only: the settings of the server process that they change (for example `log.level`, `log.format`, `http`, `ui`, `temp`, `parser`, `out.colors`) are set back when the command ends, also if it fails, so a command does not change the next ones, also those of other clients.
   The values of the server (given when starting it, or by its presets) are kept.
   The server runs one command at a time: the commands of the other clients wait for the end of the current one, also while it waits for the user to enter a secret (`@secret:`).
+  So the time that a client can ask to wait for a request (timeouts and retries of option `http`) has a maximum, see [Security Level](#security-level).
   Key `secrets` of option `log` is available at level `low` only: a client cannot write the secrets in clear in the logs of the server.
 
 To use another level, set option `security` when starting the server, for example:

@@ -21,7 +21,7 @@ module Aspera
     # `preserve` leaves these settings as they were.
     #
     # Not restored, on purpose:
-    # - values that each `Runner` sets again: `Log` `status_line`, `Rest::Parameters` `progress_bar`, `session_cb`, `egress_cb` and `spinner_cb`, extended values `@preset:` and `@vault:`
+    # - values that each `Runner` sets again: `Log` `status_line`, `Rest::Parameters` `progress_bar`, `session_cb`, `egress_cb`, `retry_delay_cb` and `spinner_cb`, extended values `@preset:` and `@vault:`
     # - what must stay: secret values declared (`Secret::Hider`), extended values disabled by the server, security level (locked), temporary files created (`TempFileManager`)
     # - what only level `low` sets (`sdk.folder`, `sdk.locations`, `plugin.folder`, `pid_file`...): a client can already run any code at this level
     #

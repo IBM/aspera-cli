@@ -279,7 +279,7 @@ module Aspera
               Log.log.error { "Token renewal failed: #{e_renew.message}" }
             end
           end
-          if retry_error?(e, operation) && (error_tries -= 1).positive?
+          if retry_error?(e, operation) && retry_delay_allowed?(e.response) && (error_tries -= 1).positive?
             retry_sleep(e.response)
             retry
           end
@@ -360,6 +360,15 @@ module Aspera
           (settings.retry_on_rate_limit && RATE_LIMIT_CODES.include?(response.code.to_s)) ||
           # possibility to retry anything if it fails
           settings.retry_on_error
+      end
+
+      # @param response [Net::HTTPResponse] Response of the request to retry
+      # @return [Boolean] `false` if the application does not wait for the delay asked by the server (header `Retry-After`)
+      def retry_delay_allowed?(response)
+        delay = Rest.retry_after(response)
+        return true if delay.nil? || Parameters.instance.retry_delay_cb.nil? || Parameters.instance.retry_delay_cb.call(delay)
+        Log.log.warn { "HTTP #{response.code}: not retried, the server asks to wait #{delay.ceil}s (Retry-After)" }
+        false
       end
 
       # Wait before retry: as told by the server (header `Retry-After`), else according to Parameters

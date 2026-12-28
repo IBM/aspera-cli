@@ -1343,6 +1343,7 @@ How it is enforced, in one place for each kind of feature:
 | --- | --- | --- |
 | Option | `security: :low` of `option` / `Parser#declare` (`Option#security`, `Option::Value#security`) | `Option::Value#assign_value`: command line, presets and interactive input; not default, code and environment of the process |
 | Sub-option of an option with a schema | `x-security: low` on the property in the schema (e.g. `ui.command`, `out.file`) | `Option::Value#check_sub_options_security`, also for `--out.file=...` (dot notation) |
+| Maximum of a number or duration (levels `medium` and `high`) | `x-security-max: <NUMBER>` (seconds for a duration) on the property in the schema (e.g. `http.retry_max`): what makes a command wait, as `mcp server` executes one at a time | `Option::Value#check_sub_options_security` and `Security#check_maximum`. Delay asked by a server (`Retry-After`): `Security#retry_delay_allowed?`, called by `Rest::Client` with callback `Rest::Parameters#retry_delay_cb` |
 | Command | `security: :low` of `command` (`Command#security`) | `Plugins::Base#dispatch_from_registry`; refused commands are not listed by `config commands` |
 | Plugin folder | `security:` of `Factory#add_lookup_folder` | `Factory#add_plugins_from_lookup_folders` and `Factory#plugin_class`: a file written after start is not loaded |
 | Extended value | `Security::EXTENDED_VALUE_LEVELS` | `Security#check_extended_value` |

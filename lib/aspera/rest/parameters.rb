@@ -40,6 +40,8 @@ module Aspera
       #   with `url:` or `host:`, and the parts of the request before serialization: `auth:`, `path:`, `headers:`, `query:`, `body:`,
       #   e.g. to check where secrets go: the request is not sent if it raises an exception
       attr_accessor :egress_cb
+      # @return [Proc, nil] Called with the delay in seconds asked by a server (header `Retry-After`) before a request is retried: not retried if it returns `false`
+      attr_accessor :retry_delay_cb
       # @return [Object, nil] Progress bar, receives `event` calls during download
       attr_accessor :progress_bar
       # @return [Proc] Called with `(title = nil, action: :spin)` to display progress of long operations (default: no display)
@@ -75,6 +77,7 @@ module Aspera
         @retry_sleep = 4
         @session_cb = nil
         @egress_cb = nil
+        @retry_delay_cb = nil
         @progress_bar = nil
         @spinner_cb = ->(_title = nil, action: :spin) {}
       end

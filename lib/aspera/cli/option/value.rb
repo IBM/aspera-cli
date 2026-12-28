@@ -15,6 +15,7 @@ require_relative '../deprecation'
 require_relative '../../secret/hider'
 require_relative '../../schema/registry'
 require_relative '../../schema/validator'
+require_relative '../../units/duration'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../hash_ext'
@@ -259,7 +260,7 @@ module Aspera
           validate_schema(value, partial: false)
         end
 
-        # Check that the option, and the sub-options present in a `Hash` value (`x-security` in schema), are available at current security level.
+        # Check that the option, and the sub-options present in a `Hash` value (`x-security` and `x-security-max` in schema), are available at current security level.
         # Used for a value that is not assigned yet, e.g. to store in a preset.
         # @param value [Object] Value of the option
         # @raise [BadArgument] If refused at current level
@@ -306,7 +307,8 @@ module Aspera
         # A key not declared in the schema has the `x-security` of `additionalProperties` (a schema) at the top level of the option, e.g. a setter of `Net::HTTP` in `http`.
         # A plain value is the one of the shorthand key (e.g. `--temp=/tmp` is `temp.folder`): it has the level of this key.
         # @param value [Object] Value of the option
-        # @raise [BadArgument] If a sub-option with `x-security` in the schema is present and refused at current level
+        # A key with `x-security-max` has a maximum value at other levels than `low`.
+        # @raise [BadArgument] If a sub-option with `x-security` in the schema is present and refused at current level, or is above its maximum
         def check_sub_options_security(value)
           value = {@shorthand => value} if @shorthand && value.is_a?(String)
           return unless @schema && value.is_a?(Hash)
@@ -314,11 +316,14 @@ module Aspera
           declared = Set.new
           reader.each_property do |property, _name, full_name, _required|
             declared.add(full_name.split('.').first)
-            level = property['x-security']
-            next if level.nil?
+            level, maximum = %w[x-security x-security-max].map { |keyword| property[keyword] }
+            next if level.nil? && maximum.nil?
             # Value of the sub-option, if given (a `nil` value clears it)
             given = full_name.split('.').reduce(value) { |node, key| node.is_a?(Hash) ? node.find { |k, _| k.to_s.eql?(key) }&.last : nil }
-            Security.instance.check_level(level.to_sym, "option #{@option}.#{full_name}") unless given.nil?
+            next if given.nil?
+            what = "option #{@option}.#{full_name}"
+            Security.instance.check_level(level.to_sym, what) unless level.nil?
+            Security.instance.check_maximum(maximum, what) { number(given, what) } unless maximum.nil?
           end
           additional = reader.current['additionalProperties']
           return unless additional.is_a?(Hash) && additional.key?('x-security')
@@ -326,6 +331,17 @@ module Aspera
             next if given.nil? || declared.include?(key.to_s)
             Security.instance.check_level(additional['x-security'].to_sym, "option #{@option}.#{key}")
           end
+        end
+
+        # @param value [Object] Value of a sub-option: a number, or a text (number, or duration, e.g. `1m 30s`)
+        # @param what  [String] For the error message
+        # @return [Numeric] The number, in seconds for a duration
+        # @raise [BadArgument] if it is not a number
+        def number(value, what)
+          return value if value.is_a?(Numeric)
+          Units::Duration.new(value.to_s).to_unit('ms') / 1000.0
+        rescue ParameterError => e
+          raise BadArgument, "#{what}: #{e.message}"
         end
 
         # @param reader [Schema::Reader] schema of an object

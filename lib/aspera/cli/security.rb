@@ -45,7 +45,9 @@ module Aspera
       # Min length of a secret looked for in any text of a request: a shorter one may be a common word (e.g. in a path),
       # it is found only as the whole value of a key whose name denotes a secret
       SECRET_IN_TEXT_LENGTH = 12
-      private_constant :IDENTIFIERS, :SECRET_IN_TEXT_LENGTH
+      # At levels `medium` and `high`, maximum delay, in seconds, asked by a server (`Retry-After`) for which a request is retried, see #retry_delay_allowed?
+      RETRY_DELAY_MAX = 60
+      private_constant :IDENTIFIERS, :SECRET_IN_TEXT_LENGTH, :RETRY_DELAY_MAX
       private_constant :DEFAULT_SENT_TO, :EXTENDED_VALUE_LEVELS, :SECRET_PROCESSING_LEVELS, :OPERATOR_SOURCES
 
       def initialize
@@ -121,6 +123,22 @@ module Aspera
         return if allowed?(max_level)
         raise BadArgument, "#{what}: disabled by security level #{level}: use level #{max_level} (#{where_to_set})"
       end
+
+      # The commands of the clients are executed one at a time (`mcp server`): the options that make a command wait have a maximum (`x-security-max` in the schema),
+      # so that a client cannot keep the others waiting for ever. The one who starts the process can give more (configuration, environment).
+      # @param maximum [Numeric] Maximum value at levels `medium` and `high`
+      # @param what    [String]  Feature, e.g. `option http.retry_max`
+      # @yieldreturn [Numeric] Value given by a client, evaluated only if the level has a maximum
+      # @raise [BadArgument] If the value is refused at current level
+      def check_maximum(maximum, what)
+        return if level.eql?(:low) || yield <= maximum
+        raise BadArgument, "#{what}: maximum #{maximum} at security level #{level}: set it in the configuration, or use level low (#{where_to_set})"
+      end
+
+      # Same as #check_maximum, for a delay chosen by a server, itself maybe chosen by a client
+      # @param delay [Numeric] Delay, in seconds, that a server asks before the request is sent again
+      # @return [Boolean] `false` if the request shall not be retried at current level
+      def retry_delay_allowed?(delay) = level.eql?(:low) || delay <= RETRY_DELAY_MAX
 
       # A value stored to be used later (e.g. in a preset) is evaluated when used, maybe at another level (e.g. `low` on the command line).
       # So it must not use an extended value that is refused at current level, e.g. `@val:@ruby:...`.

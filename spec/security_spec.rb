@@ -186,6 +186,36 @@ module Aspera
           expect { ui.assign_value({'mode' => 'terminal'}, source: :preset) }.not_to(raise_error)
         end
 
+        # `mcp server` executes one command at a time: a client could keep the others waiting for ever
+        it 'refuses a value above `x-security-max` in the schema when a client gives it, not when the operator does, nor at level low' do
+          new_option = -> { Option::Value.new(option: :http, allowed: Hash, schema: Schema::Registry::HTTP_OPTIONS) }
+          accepted = {'retry_max' => 3, 'retry_sleep' => '1m', 'open_timeout' => 60, 'read_timeout' => '5m', 'write_timeout' => 300.0}
+          refused = {'retry_max' => 1_000_000_000, 'retry_sleep' => '1000d', 'open_timeout' => 61, 'read_timeout' => '5m 1s', 'write_timeout' => 300.5}
+          client = %i[cmdline preset]
+          operator = %i[default env]
+          %i[high medium].each do |level|
+            security.reset
+            security.options = {'level' => level.to_s}
+            expect { new_option.call.assign_value(accepted, source: :cmdline) }.not_to(raise_error)
+            refused.each do |key, value|
+              client.each do |source|
+                expect { new_option.call.assign_value({key => value}, source: source) }.to(raise_error(BadArgument, /option http.#{key}: maximum \d+ at security level #{level}/))
+              end
+            end
+            expect { new_option.call.assign_value({'retry_sleep' => 'soon'}, source: :cmdline) }.to(raise_error(BadArgument, /retry_sleep: Invalid duration: soon/))
+            operator.each { |source| expect { new_option.call.assign_value(refused, source: source) }.not_to(raise_error) }
+            expect { new_option.call.assign_value(refused, source: :preset, configured: true) }.not_to(raise_error)
+          end
+          security.reset
+          expect { new_option.call.assign_value(refused, source: :cmdline) }.not_to(raise_error)
+        end
+
+        it 'does not wait for a long delay asked by a server, but at level low' do
+          expect(security.retry_delay_allowed?(1_000_000)).to(be(true))
+          security.lock('in MCP server mode', default: :high)
+          expect([60, 61].map { |delay| security.retry_delay_allowed?(delay) }).to(eq([true, false]))
+        end
+
         it 'does not restrict values set by the program or by the environment of the process' do
           security.lock('in MCP server mode', default: :high)
           %i[default code env].each { |source| expect { Option::Value.new(option: :home, security: :low).assign_value('/x', source: source) }.not_to(raise_error) }

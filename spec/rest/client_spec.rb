@@ -180,7 +180,7 @@ RSpec.describe(Aspera::Rest) do
       @servers = []
       @threads = []
       @params = Aspera::Rest::Parameters.instance
-      @saved = %i[retry_max retry_sleep retry_on_error retry_on_timeout retry_on_rate_limit session_cb].to_h { |k| [k, @params.send(k)] }
+      @saved = %i[retry_max retry_sleep retry_on_error retry_on_timeout retry_on_rate_limit retry_delay_cb session_cb].to_h { |k| [k, @params.send(k)] }
       @params.retry_sleep = 0
       # Fail fast instead of hanging on default 60s timeouts
       @params.session_cb = ->(http) { http.open_timeout = http.read_timeout = http.write_timeout = 5 }
@@ -500,6 +500,18 @@ RSpec.describe(Aspera::Rest) do
         expect { rest.read('echo') }.to(raise_error(Aspera::Rest::CallError) { |e| expect(e.response.code).to(eq('429')) })
         expect(@requests).to(eq(1))
         expect(rest).not_to(have_received(:sleep))
+      end
+
+      it 'does not retry if the application refuses the delay of Retry-After' do
+        delays = []
+        @params.retry_delay_cb = ->(delay) { delays.push(delay) && delay < 10 }
+        rest = api(limited_once('7'))
+        rest.read('echo')
+        expect(rest).to(have_received(:sleep).with(7))
+        rest = api(limited_once('1000000'))
+        expect { rest.read('echo') }.to(raise_error(Aspera::Rest::CallError, /429/))
+        expect(rest).not_to(have_received(:sleep))
+        expect(delays).to(eq([7, 1_000_000]))
       end
 
       it 'does not retry more than retry_max' do

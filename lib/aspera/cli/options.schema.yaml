@@ -521,6 +521,8 @@ components:
             Maximum time in seconds to wait for data to be read from the server. (Net::HTTP)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
           default: 60
+          # One call of a client keeps the others waiting (`mcp server`): longer values are for the configuration
+          x-security-max: 300
         write_timeout:
           oneOf:
             - type: string
@@ -530,6 +532,7 @@ components:
             Maximum time in seconds to wait for data to be written to the server. (Net::HTTP)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
           default: 60
+          x-security-max: 300
         open_timeout:
           oneOf:
             - type: string
@@ -539,6 +542,7 @@ components:
             Maximum time in seconds to wait for a connection to be established. (Net::HTTP)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
           default: 60
+          x-security-max: 60
         keep_alive_timeout:
           oneOf:
             - type: string
@@ -640,6 +644,7 @@ components:
           type: integer
           description: Maximum number of retry attempts. (Rest)
           default: 1
+          x-security-max: 3
         retry_sleep:
           oneOf:
             - type: string
@@ -649,6 +654,7 @@ components:
             Delay in seconds between retry attempts, unless the server gives one (`Retry-After`). (Rest)
             A duration, e.g. `30s`, `12h`, `1d`, `1h 30m`, a plain number is seconds.
           default: 4
+          x-security-max: 60
         token_cache_max_age:
           oneOf:
             - type: string
