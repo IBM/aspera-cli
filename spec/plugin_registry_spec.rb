@@ -6,7 +6,8 @@
 # Validates that the Command::Registry of each plugin is internally consistent:
 # every leaf command has either an explicit action or a matching action_* method,
 # and every action accepts any keyword (the dispatch context), see `Command::Registry#validate!`.
-# Also checks that the test command displayed by the wizard of each plugin exists.
+# Also checks that the test command displayed by the wizard of each plugin exists,
+# and that each declared argument has a description (shown by `--help` and in the manual).
 # Plugins: single files of the gem and commands of the bundles of the gem.
 # This spec does NOT require spec_helper (no live server config needed).
 
@@ -28,6 +29,26 @@ module Aspera
       plugins.each do |plugin|
         it "#{plugin.plugin_name}: passes validate! with plugin_class" do
           expect { plugin.command_registry.validate!(plugin_class: plugin) }.not_to(raise_error)
+        end
+      end
+
+      # Classes of the gem: other specs may define plugins of their own
+      lib_folder = "#{File.expand_path('../lib', __dir__)}/"
+      gem_plugins = plugins.select { |plugin| plugin.name && Object.const_source_location(plugin.name).first.start_with?(lib_folder) }
+
+      gem_plugins.each do |plugin|
+        it "#{plugin.plugin_name}: each argument has a description" do
+          registry = plugin.command_registry
+          missing = []
+          walk = lambda do |path|
+            registry.own_children_of(path).each do |id, command|
+              arguments = Array(command.arguments) + Array(command.mount&.arguments)
+              arguments.each { |argument| missing.push("#{[*path, id].join(' ')}: #{argument.name}") if argument.description.to_s.strip.empty? }
+              walk.call([*path, id])
+            end
+          end
+          walk.call([])
+          expect(missing).to(be_empty)
         end
       end
 

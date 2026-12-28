@@ -206,7 +206,7 @@ All plugins declare their command tree using a class-level DSL defined in `Base`
 | Parameter | Type | Meaning |
 | --- | --- | --- |
 | `name` | `Symbol` | Key in `ctx`, also used in help and error messages |
-| `description` | `String` | User-facing description |
+| `description` | `String` | Mandatory in the gem (checked by `spec/plugin_registry_spec.rb`): what to give (format, default, special values), in a few words without final period, shown by `-h` of the command. `identifier_description` and `body_description` (`Command::Entities`) give the common wording |
 | `type` | `Class \| Array<Class> \| :identifier \| nil` | Validated type, default `String` (not set when `allowed:` is given); `:identifier` resolves via `options.instance_identifier` (supports percent-selector); explicit `nil` accepts any value (e.g. `config echo`) |
 | `mandatory` | `Boolean` | Default `true`; optional arguments must come after all mandatory ones |
 | `multiple` | `Boolean \| String` | `true`: consume all remaining; `String`: consume until the named marker |

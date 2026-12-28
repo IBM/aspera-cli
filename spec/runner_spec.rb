@@ -322,10 +322,10 @@ module Aspera
         describe '#run_with_result: help of a leaf command' do
           def help(*argv) = Runner.new(argv + ['-h']).run_with_result.data
 
-          it 'shows typed arguments' do
+          it 'shows the arguments with their description' do
             text = help('config', 'preset', 'get')
             expect(text).to(include('COMMAND: config preset get <name> <param_name>'))
-            expect(text).to(match(/ARGUMENTS:\n +name +identifier\n +param_name +String/))
+            expect(text).to(match(/ARGUMENTS:\n +name +Preset name.*\n +param_name +Option name/))
           end
 
           it 'shows the schema of a Hash argument' do
