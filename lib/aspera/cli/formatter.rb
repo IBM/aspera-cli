@@ -20,7 +20,6 @@ require_relative '../markdown'
 require_relative '../dot_container'
 require_relative '../rainbow'
 require_relative '../hash_ext'
-require 'tty-spinner'
 require 'base64'
 require 'uri'
 require 'json'
@@ -152,6 +151,8 @@ module Aspera
 
         # Initialize the real TTY object if it's currently just the :starting symbol
         if @spinner == :starting
+          # Loaded on use, only on a terminal
+          require 'tty-spinner'
           @spinner = TTY::Spinner.new('[:spinner] :title', format: :classic)
           @spinner.update(title: '')
           @spinner.start

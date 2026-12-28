@@ -7,7 +7,6 @@ require_relative 'assert'
 require_relative 'environment'
 require_relative 'rainbow'
 require 'io/console'
-require 'unicode/display_width'
 
 using Rainbow
 
@@ -66,7 +65,11 @@ module Aspera
       def to_s = color.nil? ? text : text.color(color)
 
       # @return [String] Characters that erase the mark, by its width on the terminal
-      def erase = "\b \b" * Unicode::DisplayWidth.of(text)
+      def erase
+        # Loaded on use: slow
+        require 'unicode/display_width'
+        "\b \b" * Unicode::DisplayWidth.of(text)
+      end
     end
     private_constant :ERASE_CHARS, :CHECK_MARKS, :Mark
 

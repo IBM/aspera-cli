@@ -3,9 +3,6 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-require 'terminal-table'
-require 'unicode/display_width'
-
 module Aspera
   module Cli
     # Build a terminal table that fits in a given width, by wrapping cells.
@@ -34,6 +31,9 @@ module Aspera
         # @param width    [Integer, nil]          Maximum width of the table, or `nil` for natural width (not a `style` parameter)
         # @return [Terminal::Table]
         def table(headings:, rows:, style:, width:)
+          # Loaded on use: not needed for other formats (e.g. `json`), nor by the MCP server
+          require 'terminal-table'
+          require 'unicode/display_width'
           headings, rows = fit(headings, rows, width - overhead(headings.length, style)) unless width.nil?
           Terminal::Table.new(headings: headings, rows: rows, style: style)
         end

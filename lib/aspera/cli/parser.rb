@@ -20,7 +20,6 @@ require_relative '../log'
 require_relative '../assert'
 require_relative '../dot_container'
 require_relative '../rainbow'
-require 'terminal-table'
 begin
   require 'did_you_mean'
 rescue LoadError
@@ -692,7 +691,9 @@ module Aspera
           rows << [flag, opt.description]
           help_keys(sym).each { |key| rows << ["      #{key[:name]}#{CommandLine::Option::VALUE_SEP}#{key[:value]}", key[:description]] }
         end
-        table = Terminal::Table.new(rows: rows, style: {border: HELP_BORDER, padding_left: 0, padding_right: 2})
+        # Loaded on use: slow
+        require 'terminal-table'
+        table = Terminal::Table.new(rows: rows, style: {border: help_border, padding_left: 0, padding_right: 2})
         banner.nil? ? table.to_s : "#{banner}\n#{table}"
       end
 
@@ -730,15 +731,17 @@ module Aspera
         'array'   => %w[LIST Array]
       }.freeze
 
-      # AsciiBorder with all visible characters removed - used by help_text
-      HELP_BORDER = Terminal::Table::AsciiBorder.new.tap do |b|
-        b.top = false
-        b.bottom = false
-        b.left = false
-        b.right = false
-        b.remove_verticals
-        b.remove_horizontals
-      end.freeze
+      # @return [Terminal::Table::AsciiBorder] Border with all visible characters removed, for `help_text`
+      def help_border
+        Terminal::Table::AsciiBorder.new.tap do |b|
+          b.top = false
+          b.bottom = false
+          b.left = false
+          b.right = false
+          b.remove_verticals
+          b.remove_horizontals
+        end
+      end
 
       # Parse if options were declared or presets added since last parse
       def ensure_parsed
@@ -949,7 +952,7 @@ module Aspera
       # Percent selector: select by this field for this value
       REGEX_LOOKUP_ID_BY_FIELD = /^%([^:]+):(.*)$/
 
-      private_constant :REGEX_LOOKUP_ID_BY_FIELD, :HELP_BORDER
+      private_constant :REGEX_LOOKUP_ID_BY_FIELD
     end
   end
 end

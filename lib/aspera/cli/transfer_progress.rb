@@ -8,7 +8,6 @@ require_relative '../assert'
 require_relative '../units/decimal'
 require_relative '../units/duration'
 require 'monitor'
-require 'ruby-progressbar'
 
 module Aspera
   module Cli
@@ -220,6 +219,8 @@ module Aspera
       # Update the progress bar with current state
       def display
         if @progress_bar.nil?
+          # Loaded on use: only for transfers, on a terminal
+          require 'ruby-progressbar'
           @progress_bar = ProgressBar.create(output: @output, format: '%a %B', total: nil, autofinish: false, throttle_rate: 0) # cspell:disable-line
           @format = '%a %B'
         end
