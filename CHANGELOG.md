@@ -88,6 +88,7 @@ Highlights:
 
 ### Issues Fixed
 
+* Agent `transferd`: a transfer in several sessions, when a session fails before the end of the others: the error gives the reason (it was empty).
 * Agents `connect` and `desktop`: a transfer in status `willretry` (the application starts a failed session again) or `paused` goes on: the command ended with `unknown status`, while the application continued the transfer.
 * `ascli`:
   * JRuby: local HTTPS servers (e.g. browser login with an `https` redirect URI, `mcp server`): a connection was sometimes closed without response after 30 seconds (TLS 1.3).

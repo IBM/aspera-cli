@@ -99,13 +99,13 @@ module Aspera
         end
 
         # The gateway acknowledges each message that it handled. When it fails, it sends an error, then closes the connection.
-        # @raise [Transfer::Error] the error sent by the gateway, or if messages are not acknowledged and the connection is closed
+        # @raise [Aspera::Transfer::Error] the error sent by the gateway, or if messages are not acknowledged and the connection is closed
         def check_acknowledged
           raise @shared_info[:read_exception] unless @shared_info[:read_exception].nil?
           count = @shared_info[:count]
           sent = count[:sent_general] + count[:sent_v2_delimiter]
           received = count[:received_general] + count[:received_v2_delimiter]
-          raise Transfer::Error, "HTTP Gateway closed the connection: #{received} messages acknowledged of #{sent}" if received < sent
+          raise Aspera::Transfer::Error, "HTTP Gateway closed the connection: #{received} messages acknowledged of #{sent}" if received < sent
         end
 
         # Check header ourself and give precise error message, as websocket will only throw error without details
@@ -141,7 +141,7 @@ module Aspera
               else
                 "unknown message from gateway: [#{message}]"
               end
-            raise Transfer::Error, error_message.to_s
+            raise Aspera::Transfer::Error, error_message.to_s
           end
         end
 

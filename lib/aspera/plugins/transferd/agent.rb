@@ -243,10 +243,17 @@ module Aspera
             case response.status
             when :RUNNING           then [:running, nil]
             when :COMPLETED         then [:completed, nil]
-            when :FAILED, :CANCELED then [response.status.eql?(:FAILED) ? :failed : :cancelled, JSON.parse(response.message)['Description']]
+            when :FAILED, :CANCELED then [response.status.eql?(:FAILED) ? :failed : :cancelled, end_reason(response)]
             else                         [:waiting, response.status.to_s.downcase]
             end
           Aspera::Agent::Status.new(state, transferred: response.transferInfo&.bytesTransferred, expected: response.sessionInfo&.preTransferBytes, message: message)
+        end
+
+        # The message is the one of the last event: without description if this event is not an error, e.g. the end of the last session when another one failed
+        # @param response [Transferd::Api::TransferResponse] Last message of a transfer that failed or was cancelled
+        # @return [String] Reason, else the status
+        def end_reason(response)
+          [JSON.parse(response.message)['Description'], response.transferInfo&.errorDescription, "transfer #{response.status.to_s.downcase}"].map { |text| text.to_s.strip }.find { |text| !text.empty? }
         end
 
         # Create the client of the daemon of `@daemon_endpoint`, and get its information: the actual connection

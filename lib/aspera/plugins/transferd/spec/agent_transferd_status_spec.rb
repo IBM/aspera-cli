@@ -254,6 +254,12 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
       expect(result.exception).to(be_a(Aspera::Transfer::Error).and(have_attributes(message: 'No such file')))
     end
 
+    it 'gives the reason of the transfer when the last event has none, else the status' do
+      expect(result_for(status: :FAILED, message: '{"Type":"DONE"}', transferInfo: {errorCode: '19', errorDescription: " \n refused on one"}).exception.message).to(eq('refused on one'))
+      expect(result_for(status: :FAILED, message: '{}').exception.message).to(eq('transfer failed'))
+      expect(result_for(status: :CANCELED, message: '{}').exception.message).to(eq('transfer canceled'))
+    end
+
     it 'gives an error result when the daemon ends the stream before the end of the transfer' do
       expect(result_for(status: :RUNNING, transferInfo: {bytesTransferred: 1}).exception.message).to(include('stopped sending'))
     end
