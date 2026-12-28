@@ -1205,6 +1205,8 @@ The format is: `file:///<%=ph :path%>` (canonical form) or `file:<%=ph :path%>` 
 | Canonical | `file:///mydir/archive.zip` | `file:////home/user/archive.zip` |
 | Short     | `file:mydir/archive.zip`    | `file:/home/user/archive.zip`    |
 
+To get the complete SDK (API definition, stub code, sample configuration, executables), see [Download the complete SDK](#download-the-complete-sdk).
+
 Supported platforms are listed in the [Release Notes](https://developer.ibm.com/apis/catalog/aspera--aspera-transfer-sdk/Release+notes) and archives can be downloaded from [Downloads](https://developer.ibm.com/apis/catalog/aspera--aspera-transfer-sdk/downloads/downloads.json).
 
 #### Installing `ascp` through another component
@@ -3227,7 +3229,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config open` | Starts the editor on the configuration file |
 | Command `config test throw` | Raises an exception chosen by the client: some stop the server |
 | Command `config tokens flush` | Deletes the cache of tokens of the operator (files) |
-| Commands `transferd install`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables and run them, write the files of a system service |
+| Commands `transferd install`, `transferd download`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables, run them (not `download`), write the files of a system service |
 | Command `node asperabrowser` | Starts the browser, and gives the credentials of the node to the web application of option `asperabrowserurl` |
 | URL scheme `local:` of plugin `server` | Runs `ascmd` on the local host, on local files |
 | Options `vault` and `vault_password` | Secret stores of `@vault:`: a file store is created and written at the path given, other stores connect to the server given |

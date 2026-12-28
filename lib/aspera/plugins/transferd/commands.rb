@@ -33,6 +33,9 @@ module Aspera
         # Downloads executables, then runs them
         command :install, description: 'Install the transfer daemon', security: :low,
           arguments: [{name: :version, description: 'Version to install, or LATEST (default: the one of ascli)', mandatory: false, default: nil}]
+        # Writes executables in a folder given by the client
+        command :download, description: 'Download the complete SDK, with its folders, for a developer (option to_folder)', security: :low,
+          arguments: [{name: :version, description: 'Version to download, or LATEST (default: the one of ascli)', mandatory: false, default: nil}]
         command :list, description: 'List available SDK locations'
         command :service, description: 'Manage the transfer daemon as a system service'
         commands_under :service do
@@ -146,8 +149,7 @@ module Aspera
         # @param version [String, nil] version to install; nil means use the default SDK version
         # @return [Cli::Result::Status] installation result message
         def action_install(version: nil, **)
-          asked_version = version.nil? ? Cli::Info::SDK_VERSION : version
-          asked_version = nil if asked_version.eql?(Cli::SpecialValues::LATEST)
+          asked_version = sdk_version(version)
           installation = Ascp::Installation.instance
           url = sdk_url_option
           if url.nil?
@@ -159,6 +161,25 @@ module Aspera
           end
           name, ver, folder = installation.install_sdk(url: url, version: asked_version)
           return Cli::Result::Status.new("Installed #{name} version #{ver} in #{folder}")
+        end
+
+        # Download the complete SDK (API definition, stub code, sample configuration, executables), with the folders of the archive, without its main folder.
+        # The SDK used by `ascli` (option `sdk.folder`) is not changed, and nothing downloaded is executed.
+        # The folder must be new or empty: neither files of the user, nor another version of the SDK are mixed with it.
+        # @param version [String, nil] Same as `action_install`
+        # @return [Cli::Result::Status]
+        # @raise [Cli::BadArgument] if the destination is a file, or a folder that is not empty
+        def action_download(version: nil, **)
+          folder = Cli::Security.instance.writable_path(transfer.destination_folder(:receive))
+          Aspera.assert(!File.exist?(folder) || (File.directory?(folder) && Dir.empty?(folder)), type: Cli::BadArgument) do
+            "Not an empty folder: #{File.expand_path(folder)}: give a new or empty folder with #{Cli::Parser.option_name_to_line(:to_folder)}"
+          end
+          installation = Ascp::Installation.instance
+          url = sdk_url_option || installation.sdk_url_for_platform(version: sdk_version(version))
+          # Path in the archive, without its main folder (`nil`, not extracted: file out of this folder)
+          installation.download_sdk(folder: folder, url: url, backup: false) { |entry_name| entry_name.split('/', 2)[1] }
+          Aspera.assert(!Dir.empty?(folder), type: Cli::Error) { "Not an SDK archive (no main folder): #{url}" }
+          Cli::Result::Status.new("Downloaded #{url.split('/').last} to #{File.expand_path(folder)}")
         end
 
         # Stop a daemon started by a transfer with parameter `stop` set to `false`, and delete its files (see `Product.left_running_folder`).
@@ -181,6 +202,13 @@ module Aspera
         end
 
         private
+
+        # @param version [String, nil] Argument of the command
+        # @return [String, nil] Version of the SDK: by default the one tested with this version of the tool, `nil` for the latest (`LATEST`)
+        def sdk_version(version)
+          return Cli::Info::SDK_VERSION if version.nil?
+          version.eql?(Cli::SpecialValues::LATEST) ? nil : version
+        end
 
         # @return [#info, #transfer_status, #transfer_cancel] The client of the daemon
         # @raise [Cli::Error] if the optional gem `grpc` is missing

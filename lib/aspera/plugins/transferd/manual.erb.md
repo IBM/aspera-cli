@@ -3,6 +3,23 @@
 Plugin `transferd` installs the IBM Aspera Transfer Daemon (`transferd`, which includes `ascp`) and runs it as a system service.
 See [Installing `ascp` through `transferd`](#installing-ascp-through-transferd) and [Transfer Daemon as a system service](#transfer-daemon-as-a-system-service).
 
+### Download the complete SDK
+
+Command `install` extracts only the files that <%=tool%> needs to execute transfers, in a single folder.
+To develop an application with the Transfer Daemon, command `download` extracts the complete SDK with its folders: `api` (`transferd.proto` and stub code), `etc` (sample configuration), `bin`, `lib` and `sbin` (executables):
+
+```bash
+<%=cmd%> transferd download --to-folder=<%=ph :path%>
+```
+
+- The folder of option `to_folder` (default: the current folder) must be new or empty, else the command gives an error.
+- The version is an optional argument, as for `install`: a version of `transferd list`, or `LATEST`.
+  By default, it is the version tested with this release of <%=tool%>.
+- Option `sdk.url` gives the archive to use, as for `install`, e.g. a local file.
+- The SDK used by <%=tool%> (option `sdk.folder`) is not changed.
+
+### Client commands
+
 The plugin also has client commands for a running daemon (for example one installed with `transferd service install`):
 
 | Command                         | Action                                                              |

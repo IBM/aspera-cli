@@ -3,7 +3,7 @@ title: IBM Aspera Transfer Daemon
 depends:
   - xfer
 # No `gems`: the gem `grpc` is needed only by the agent and the client commands (`api.rb`, loaded on use),
-# the other commands (`install`, `list`, `service`) work without it
+# the other commands (`install`, `download`, `list`, `service`) work without it
 commands: true
 schemas:
   - key: transferd

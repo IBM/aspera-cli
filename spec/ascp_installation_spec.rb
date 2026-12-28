@@ -40,6 +40,52 @@ RSpec.describe(Aspera::Ascp::Installation) do
     end
   end
 
+  describe 'extraction with the folders of the archive' do
+    # `[name, mode]`
+    let(:entries) { [['sdk/api/README.md', 0o644], ['sdk/api/java/README.md', 0o644], ['sdk/sbin/transferd', 0o755]] }
+
+    # @param path [String] Path of archive to create: the content of each file is its name
+    def write_entries(path)
+      if path.end_with?('.zip')
+        Zip::File.open(path, create: true) do |zip|
+          entries.each { |name, mode| zip.get_output_stream(name, permissions: mode) { |io| io.write(name) } }
+        end
+      else
+        File.open(path, 'wb') do |file|
+          Zlib::GzipWriter.wrap(file) do |gz|
+            Gem::Package::TarWriter.new(gz) { |tar| entries.each { |name, mode| tar.add_file_simple(name, mode, name.bytesize) { |io| io.write(name) } } }
+          end
+        end
+      end
+    end
+
+    %w[tar.gz zip].each do |extension|
+      it "keeps files with the same name in different folders, and the execution right (#{extension})" do
+        Dir.mktmpdir do |dir|
+          archive = File.join(dir, "sdk.#{extension}")
+          write_entries(archive)
+          folder = File.join(dir, 'install')
+          described_class.instance.download_sdk(folder: folder, url: Aspera::UriReader.file_url(archive), backup: false) { |name| name }
+          entries.each do |name, mode|
+            path = File.join(folder, name)
+            expect(File.read(path)).to(eq(name))
+            expect(File.stat(path).mode.anybits?(0o100)).to(eq(mode.eql?(0o755))) unless Gem.win_platform?
+          end
+        end
+      end
+    end
+
+    it 'keeps the first of files extracted to the same path' do
+      Dir.mktmpdir do |dir|
+        archive = File.join(dir, 'sdk.tar.gz')
+        write_entries(archive)
+        folder = File.join(dir, 'install')
+        described_class.instance.download_sdk(folder: folder, url: Aspera::UriReader.file_url(archive), backup: false) { '/' }
+        expect(File.read(File.join(folder, 'README.md'))).to(eq('sdk/api/README.md'))
+      end
+    end
+  end
+
   describe 'archive with links' do
     # Security advisory GHSA-mjf3-ccfm-5rwp # cspell:disable-line
     # @param path    [String] Path of archive to create
@@ -70,6 +116,17 @@ RSpec.describe(Aspera::Ascp::Installation) do
         described_class.instance.download_sdk(folder: folder, url: Aspera::UriReader.file_url(archive), backup: false) { '/' }
         expect(File.read(victim)).to(eq('SAFE'))
         expect(File.symlink?(File.join(folder, 'ascp'))).to(be(false))
+      end
+    end
+
+    it 'does not write through a link to a folder outside of the install folder, when folders are kept' do
+      Dir.mktmpdir do |dir|
+        outside = File.join(dir, 'outside')
+        Dir.mkdir(outside)
+        archive = File.join(dir, 'sdk.tar.gz')
+        write_tar_gz_entries(archive, [[:link, 'pkg/bin', outside], [:file, 'pkg/bin/ascp', 'PWNED']])
+        described_class.instance.download_sdk(folder: File.join(dir, 'install'), url: Aspera::UriReader.file_url(archive), backup: false) { |name| name }
+        expect(Dir.children(outside)).to(be_empty)
       end
     end
 

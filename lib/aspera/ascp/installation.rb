@@ -278,13 +278,14 @@ module Aspera
       # @yieldparam entry_name [String] File path in archive
       # @yieldparam entry_stream [IO, nil] Data stream, nil for a symlink
       # @yieldparam link_target [String, nil] Link target if symlink, nil otherwise
+      # @yieldparam executable [Boolean] `true` for a file with the execution right
       # @raise [Error] If an entry is refused (absolute path, `..`, device...), or if a limit is reached
       def extract_archive_files(url, archive_io)
         Aspera.assert(block_given?, 'missing block')
         Archive.each_entry(archive_io, format: Archive.format(url), links: true, hidden: true) do |entry|
           case entry.kind
-          when :file then yield(entry.name, entry.io, nil)
-          when :symlink then yield(entry.name, nil, entry.link)
+          when :file then yield(entry.name, entry.io, nil, entry.executable)
+          when :symlink then yield(entry.name, nil, entry.link, false)
           when :hardlink then Log.log.warn { "Skipping hard link: #{entry.name} -> #{entry.link}" }
           else Aspera.error_unexpected_value(entry.kind)
           end
@@ -307,7 +308,7 @@ module Aspera
           # TODO: cleanup old archives ?
         end
         FileUtils.mkdir_p(folder)
-        # Security: Track extracted file paths to detect basename collisions
+        # Security: Track extracted file paths to detect collisions (e.g. files of several folders extracted to the same folder)
         extracted_files = {}
         # Security: Get canonical path of installation directory for boundary checks
         install_boundary = File.realpath(folder)
@@ -318,7 +319,7 @@ module Aspera
           Rest::Client.new(base_url: url, redirect_max: 3).call(operation: 'GET', save_to: archive_io)
         end
         archive_io.rewind
-        extract_archive_files(url, archive_io) do |entry_name, entry_stream, link_target|
+        extract_archive_files(url, archive_io) do |entry_name, entry_stream, link_target, executable|
           dest_folder = if block_given?
             yield(entry_name)
           else
@@ -333,20 +334,20 @@ module Aspera
             dest_file = dest_folder
             dest_folder = File.dirname(dest_file)
           end
-          # Security: Detect basename collisions that could overwrite symlinks
-          file_basename = File.basename(dest_file)
-          if extracted_files.key?(file_basename)
-            Log.log.warn { "Rejecting file with duplicate basename: #{entry_name} (basename: #{file_basename}, previous: #{extracted_files[file_basename]})" }
+          # Security: Detect collisions that could overwrite symlinks
+          file_path = File.expand_path(dest_file)
+          if extracted_files.key?(file_path)
+            Log.log.warn { "Rejecting file with duplicate destination: #{entry_name} (destination: #{file_path}, previous: #{extracted_files[file_path]})" }
             next
           end
-          extracted_files[file_basename] = entry_name
+          extracted_files[file_path] = entry_name
           FileUtils.mkdir_p(dest_folder)
+          # Security: Check if destination already exists, including a dangling symlink (`exist?` follows links)
+          if File.symlink?(dest_file) || File.exist?(dest_file)
+            Log.log.warn { "Rejecting write to existing file or link: #{dest_file}" }
+            next
+          end
           if link_target.nil?
-            # Security: Check if destination already exists, including a dangling symlink (`exist?` follows links)
-            if File.symlink?(dest_file) || File.exist?(dest_file)
-              Log.log.warn { "Rejecting write to existing file or link: #{dest_file}" }
-              next
-            end
             # Security: Verify the resolved path stays within installation boundary
             begin
               # Create parent directory if needed for realpath check
@@ -364,7 +365,7 @@ module Aspera
                 next
               end
             end
-            File.open(dest_file, 'wb') { |output_stream| IO.copy_stream(entry_stream, output_stream) }
+            File.open(dest_file, 'wb', executable ? 0o755 : 0o644) { |output_stream| IO.copy_stream(entry_stream, output_stream) }
           else
             # Security: Validate symlink target stays within installation boundary
             # Resolve the symlink target relative to its location

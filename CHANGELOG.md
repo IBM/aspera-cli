@@ -83,6 +83,7 @@ Highlights:
 * `shares`:
   * New patch of Shares `docs/shares/zz_oauth2_token_lifetimes.rb`: the session of `--auth=web` lasts as long as a command is executed at least once every 15 days (24 hours without it). See the manual.
 * `transferd`:
+  * New command `download [<VERSION>]`: downloads the complete Transfer SDK, with its folders (`transferd.proto`, stub code, sample configuration, executables), to the folder of option `to_folder`, new or empty, e.g. to develop an application. `install` still extracts only the files needed by `ascli`.
   * New command `stop`: stops a daemon that a transfer left running (parameter `stop` set to `false` of agent `transferd`), and deletes its files. The files of such a daemon are now in folder `transferd/<ADDRESS>-<PORT>` of the configuration folder (they were in the temporary folder). See the manual, section "Agent: Transfer Daemon".
   * `install` and `service install` install the Transfer SDK 1.1.10 by default (`ascp` 4.4.8), also in the container image and the portable packages.
   * `install`: the entries of the archive are checked (no absolute path, no `..`, no device).

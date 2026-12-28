@@ -19,7 +19,8 @@ module Aspera
     # @!attribute link [String, nil]   Target of a link, as written in the archive (not checked: the caller checks it), else `nil`
     # @!attribute size [Integer]       Size of a file, `0` for other kinds
     # @!attribute io   [IO, nil]       Content of a file, read before the next entry, else `nil`
-    Entry = Data.define(:name, :kind, :link, :size, :io)
+    # @!attribute executable [Boolean] `true` for a file that its owner can execute
+    Entry = Data.define(:name, :kind, :link, :size, :io, :executable)
 
     # Formats, by extension of the name of the archive
     FORMATS = {'.tar.gz' => :tgz, '.tgz' => :tgz, '.zip' => :zip}.freeze
@@ -61,8 +62,8 @@ module Aspera
       def each_entry(io, format:, links:, hidden:, max_size: MAX_SIZE, max_entries: MAX_ENTRIES, select: nil)
         Aspera.assert(block_given?, 'missing block')
         limits = {size: 0, entries: 0, max_size: max_size, max_entries: max_entries}
-        check = lambda do |name, kind, link, size, entry_io|
-          entry = checked_entry(name, kind, link, size, entry_io, links: links, hidden: hidden, limits: limits, select: select)
+        check = lambda do |name, kind, link, size, entry_io, executable|
+          entry = checked_entry(name, kind, link, size, entry_io, executable, links: links, hidden: hidden, limits: limits, select: select)
           yield(entry) unless entry.nil? || entry.kind.eql?(:directory)
         end
         case format
@@ -101,7 +102,7 @@ module Aspera
 
       # @return [Entry, nil] The entry, checked, `nil` if not selected
       # @raise [Error] If the entry is refused, or if a limit is reached
-      def checked_entry(name, kind, link, size, io, links:, hidden:, limits:, select:)
+      def checked_entry(name, kind, link, size, io, executable, links:, hidden:, limits:, select:)
         raise Error, "entry #{name.inspect}: invalid name" if name.empty? || name.match?(%r{\A/|[\\:\0]})
         segments = name.split('/').reject { |segment| segment.empty? || segment.eql?('.') }
         raise Error, "entry #{name}: parent folder (..)" if segments.include?('..')
@@ -120,11 +121,11 @@ module Aspera
         end
         raise Error, "entry #{name}: hidden name" if !hidden && segments.any? { |segment| segment.start_with?('.') }
         raise Error, "entry #{name}: #{kind} refused" unless %i[file directory].include?(kind) || (links && %i[symlink hardlink].include?(kind))
-        Entry.new(name: name, kind: kind, link: link, size: size, io: kind.eql?(:file) ? io : nil)
+        Entry.new(name: name, kind: kind, link: link, size: size, io: kind.eql?(:file) ? io : nil, executable: kind.eql?(:file) && executable)
       end
 
       # @param io [IO] Archive `.tar.gz`
-      # @yieldparam name [String], kind [Symbol], link [String, nil], size [Integer], io [IO]
+      # @yieldparam name [String], kind [Symbol], link [String, nil], size [Integer], io [IO], executable [Boolean]
       def each_tar_entry(io)
         require 'zlib'
         require 'rubygems/package'
@@ -145,7 +146,7 @@ module Aspera
               name = next_name.fetch('path', entry.full_name)
               link = next_name.fetch('linkpath', entry.header.linkname)
               next_name = {}
-              yield(name, TAR_KINDS.fetch(typeflag, :"type #{typeflag}"), link.to_s.empty? ? nil : link, entry.header.size, entry)
+              yield(name, TAR_KINDS.fetch(typeflag, :"type #{typeflag}"), link.to_s.empty? ? nil : link, entry.header.size, entry, executable_mode?(entry.header.mode))
             end
           end
         ensure
@@ -154,6 +155,10 @@ module Aspera
       rescue Zlib::Error, Gem::Package::TarInvalidError => e
         raise Error, "invalid archive: #{e.message}"
       end
+
+      # @param mode [Integer, nil] Unix permissions of a file, `nil`: not given (e.g. zip archive created on Windows)
+      # @return [Boolean] `true` if the owner can execute the file
+      def executable_mode?(mode) = !mode.nil? && mode.anybits?(0o100)
 
       # @param data [String] Content of a pax extended header: records `<LENGTH> <KEY>=<VALUE>\n`
       # @return [Hash{String => String}] Values, by key
@@ -174,7 +179,7 @@ module Aspera
       end
 
       # @param io [IO] Archive `.zip`
-      # @yieldparam name [String], kind [Symbol], link [String, nil], size [Integer], io [IO]
+      # @yieldparam name [String], kind [Symbol], link [String, nil], size [Integer], io [IO], executable [Boolean]
       def each_zip_entry(io)
         require 'zip'
         Zip::File.open_buffer(io) do |zip_file|
@@ -185,9 +190,9 @@ module Aspera
             else :"type #{entry.ftype}"
             end
             if kind.eql?(:file)
-              entry.get_input_stream { |stream| yield(entry.name, kind, nil, entry.size, stream) }
+              entry.get_input_stream { |stream| yield(entry.name, kind, nil, entry.size, stream, executable_mode?(entry.unix_perms)) }
             else
-              yield(entry.name, kind, kind.eql?(:symlink) ? entry.get_input_stream(&:read) : nil, 0, nil)
+              yield(entry.name, kind, kind.eql?(:symlink) ? entry.get_input_stream(&:read) : nil, 0, nil, false)
             end
           end
         end

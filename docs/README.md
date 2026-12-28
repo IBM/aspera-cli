@@ -1273,6 +1273,8 @@ The format is: `file:///<PATH>` (canonical form) or `file:<PATH>` (short form), 
 | Canonical | `file:///mydir/archive.zip` | `file:////home/user/archive.zip` |
 | Short     | `file:mydir/archive.zip`    | `file:/home/user/archive.zip`    |
 
+To get the complete SDK (API definition, stub code, sample configuration, executables), see [Download the complete SDK](#download-the-complete-sdk).
+
 Supported platforms are listed in the [Release Notes](https://developer.ibm.com/apis/catalog/aspera--aspera-transfer-sdk/Release+notes) and archives can be downloaded from [Downloads](https://developer.ibm.com/apis/catalog/aspera--aspera-transfer-sdk/downloads/downloads.json).
 
 #### Installing `ascp` through another component
@@ -3312,7 +3314,7 @@ Features that execute code (own, or downloaded), load code, write a file chosen 
 | Command `config open` | Starts the editor on the configuration file |
 | Command `config test throw` | Raises an exception chosen by the client: some stop the server |
 | Command `config tokens flush` | Deletes the cache of tokens of the operator (files) |
-| Commands `transferd install`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables and run them, write the files of a system service |
+| Commands `transferd install`, `transferd download`, `transferd service install`, `configure`, `uninstall`, `use` (and deprecated `config ascp install`) | Download executables, run them (not `download`), write the files of a system service |
 | Command `node asperabrowser` | Starts the browser, and gives the credentials of the node to the web application of option `asperabrowserurl` |
 | URL scheme `local:` of plugin `server` | Runs `ascmd` on the local host, on local files |
 | Options `vault` and `vault_password` | Secret stores of `@vault:`: a file store is created and written at the path given, other stores connect to the server given |
@@ -13058,6 +13060,23 @@ info
 Plugin `transferd` installs the IBM Aspera Transfer Daemon (`transferd`, which includes `ascp`) and runs it as a system service.
 See [Installing `ascp` through `transferd`](#installing-ascp-through-transferd) and [Transfer Daemon as a system service](#transfer-daemon-as-a-system-service).
 
+### Download the complete SDK
+
+Command `install` extracts only the files that `ascli` needs to execute transfers, in a single folder.
+To develop an application with the Transfer Daemon, command `download` extracts the complete SDK with its folders: `api` (`transferd.proto` and stub code), `etc` (sample configuration), `bin`, `lib` and `sbin` (executables):
+
+```bash
+ascli transferd download --to-folder=<PATH>
+```
+
+- The folder of option `to_folder` (default: the current folder) must be new or empty, else the command gives an error.
+- The version is an optional argument, as for `install`: a version of `transferd list`, or `LATEST`.
+  By default, it is the version tested with this release of `ascli`.
+- Option `sdk.url` gives the archive to use, as for `install`, e.g. a local file.
+- The SDK used by `ascli` (option `sdk.folder`) is not changed.
+
+### Client commands
+
 The plugin also has client commands for a running daemon (for example one installed with `transferd service install`):
 
 | Command                         | Action                                                              |
@@ -13096,6 +13115,7 @@ ascli transferd stop --url=127.0.0.1:55002
 > Add `ascli transferd` in front of the following commands:
 
 ```shell
+download --to-folder=sdk_complete
 install
 install --sdk.folder=sdk_test_dir
 install 1.1.3

@@ -613,6 +613,24 @@ conf_ascp_install_in_other_folder:
     - transferd
     - install
     - --sdk.folder=$(TMP / 'sdk_test_dir')
+conf_transferd_download:
+  $comment: Complete SDK, with its folders
+  pre: (TMP / 'sdk_complete').rmtree
+  args:
+    - transferd
+    - download
+    - --to-folder=$(TMP / 'sdk_complete')
+conf_transferd_download_not_empty:
+  tags:
+    - must_fail
+    - no_doc
+  depends_on:
+    - conf_transferd_download
+  expect: "Not an empty folder"
+  args:
+    - transferd
+    - download
+    - --to-folder=$(TMP / 'sdk_complete')
 conf_ascp_installd:
   args:
     - transferd

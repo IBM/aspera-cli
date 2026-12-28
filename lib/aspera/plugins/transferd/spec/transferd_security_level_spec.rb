@@ -35,7 +35,7 @@ module Aspera
       end
 
       describe 'security attribute' do
-        [[:install], %i[service install], %i[service configure], %i[service uninstall], %i[service use]].each do |path|
+        [[:install], [:download], %i[service install], %i[service configure], %i[service uninstall], %i[service use]].each do |path|
           it "of #{path.join(' ')} is low" do
             expect(registry[path].security).to(eq(:low))
           end
@@ -58,6 +58,10 @@ module Aspera
       describe 'command line at level high' do
         it 'refuses install' do
           expect { run('high', 'transferd', 'install') }.to(raise_error(BadArgument, /command (transferd )?install: disabled by security level high/))
+        end
+
+        it 'refuses download' do
+          expect { run('high', 'transferd', 'download') }.to(raise_error(BadArgument, /command (transferd )?download: disabled by security level high/))
         end
 
         %w[install configure uninstall].each do |command|
