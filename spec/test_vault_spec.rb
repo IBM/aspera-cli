@@ -47,7 +47,7 @@ RSpec.describe(TestVault) do
   it 'copies each secret once, encrypted, and gives the options to read it' do
     expect(copy).to(eq(['My Console.v4', 'my_key']))
     expect(described_class::FILE.binread).not_to(include(value))
-    options = described_class.environment(%w[console health], %i[console])
+    options = described_class.environment('ascli', %w[console health], %i[console])
     store = JSON.parse(options['ASCLI_VAULT'].delete_prefix('@json:'))['stores'].values.first
     read = Aspera::Secret::Store::EncryptedHash.new(file: store['file'], password: options['ASCLI_VAULT_PASSWORD'])
     expect(read.get(label: 'My Console.v4')).to(eq({label: 'My Console.v4', username: 'My Console.v4', password: value}))
@@ -56,15 +56,17 @@ RSpec.describe(TestVault) do
   it 'leaves the vault of the tests that set their own' do
     copy
     none = {'ASCLI_VAULT' => nil, 'ASCLI_VAULT_PASSWORD' => nil}
-    expect(described_class.environment(['--vault.type=system'], [])).to(eq(none))
-    expect(described_class.environment([], %i[tmp_conf])).to(eq(none))
+    expect(described_class.environment('ascli', ['--vault.type=system'], [])).to(eq(none))
+    expect(described_class.environment('ascli', [], %i[tmp_conf])).to(eq(none))
+    # Test `unit`: the specs
+    expect(described_class.environment(nil, [], [])).to(eq(none))
   end
 
   it 'changes nothing without copy, or without its password' do
-    expect(described_class.environment([], [])).to(eq({}))
+    expect(described_class.environment('ascli', [], [])).to(eq({}))
     copy
     ENV.delete('TEST_VAULT_PASSWORD')
-    expect(described_class.environment([], [])).to(eq({}))
+    expect(described_class.environment('ascli', [], [])).to(eq({}))
     expect { copy }.to(raise_error(/TEST_VAULT_PASSWORD/))
   end
 

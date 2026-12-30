@@ -406,7 +406,7 @@ bundle exec rake test:vault_delete
 - `test:vault_create` copies the secrets that the configuration references with `@vault:<label>.<field>` to `tmp/test_vault.bin`.
   References to other stores (`@vault://<store>/...`) are refused.
 - Tests use the copy when the file exists and `TEST_VAULT_PASSWORD` is set.
-  Tests with tag `vault` or `tmp_conf`, or an option `--vault`, use their own vault.
+  Tests with tag `vault` or `tmp_conf`, or an option `--vault`, use their own vault, as do the specs (test `unit`).
 - `rake clobber` also deletes the copy: create it after.
 
 Without a person to authorize the access, use a [1Password service account](https://www.1password.dev/service-accounts/get-started/) with read access to a vault dedicated to tests: when `OP_SERVICE_ACCOUNT_TOKEN` is set, `op` uses it instead of the desktop app.

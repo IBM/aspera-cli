@@ -604,7 +604,7 @@ namespace TEST_CASE_NS do
       # The options of the auto browser are selected by each test, see `select_browser`
       ENV['ASCLI_UI'] = browser_ui_option
       # Copy of the secrets, if there is one: also used by the code of `pre` and `post`, and by the auto browser
-      TestVault.environment(info[:args], info[:tags]).each { |variable, value| ENV[variable] = value }
+      TestVault.environment(info[:command], info[:args], info[:tags]).each { |variable, value| ENV[variable] = value }
       exec_binding = binding
       t = TestEnv::Context.new(name, info[:instance_prefix], info.fetch(:siblings, []))
       (info[:vars] || {}).each { |k, v| exec_binding.local_variable_set(k.to_sym, v) }

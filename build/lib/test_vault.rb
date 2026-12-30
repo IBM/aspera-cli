@@ -82,12 +82,14 @@ module TestVault
     end
 
     # Options that replace the vault of the test configuration, as environment variables
-    # @param args [Array<String>] Arguments of the test
-    # @param tags [Array<Symbol>] Tags of the test
+    # @param command [String, nil] Command of the test: only `ascli` gets the options, e.g. not the specs (test `unit`), which set their own vault
+    # @param args    [Array<String>] Arguments of the test
+    # @param tags    [Array<Symbol>] Tags of the test
     # @return [Hash{String => String, nil}] Variable to value, `nil` for a variable to remove. Empty if there is no copy.
-    def environment(args, tags)
+    def environment(command, args, tags)
       return {} unless available?
-      return OPTION_VARS.to_h { |name| [name, nil] } if tags.intersect?(OWN_VAULT_TAGS) || args.any? { |arg| arg.to_s.start_with?('--vault') }
+      own_vault = !command.eql?(Aspera::Cli::Info::CMD_NAME) || tags.intersect?(OWN_VAULT_TAGS) || args.any? { |arg| arg.to_s.start_with?('--vault') }
+      return OPTION_VARS.to_h { |name| [name, nil] } if own_vault
       config = {default: STORE, stores: {STORE => {type: 'file', file: FILE.to_s}}}
       OPTION_VARS.zip(["@json:#{JSON.generate(config)}", password]).to_h
     end
