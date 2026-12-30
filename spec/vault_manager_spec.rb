@@ -66,6 +66,14 @@ module Aspera
           expect { manager.store(mandatory: true) }.to(raise_error(BadArgument, /no default store/))
         end
 
+        it 'ignores the settings of other tools (x-...), and refuses other unknown keys' do
+          vault = {'default' => 'ops', 'stores' => {'ops' => {'type' => 'file', 'file' => 'ops.bin'}}}
+          values.merge!(vault: vault.merge('x-orchestrator' => {'policy' => {'ops' => {'writable' => true}}}), vault_password: vault_password)
+          expect(manager.store).to(be_a(Secret::Store::EncryptedHash))
+          values[:vault] = vault.merge('orchestrator' => {})
+          expect { described_class.new(options, main_folder).store }.to(raise_error(Secret::Error, /unsupported keys: orchestrator/))
+        end
+
         it 'refuses a default that is not a store' do
           values[:vault] = {'default' => 'none', 'stores' => {}}
           expect { manager.store }.to(raise_error(BadArgument, 'option vault: default: no store none'))
@@ -126,6 +134,17 @@ module Aspera
           value = {'default' => 'ops', 'stores' => {'ops' => {'type' => 'file'}}}
           expect(described_class.convert_option(value)).to(eq(value))
           expect(described_class.convert_option({})).to(eq({}))
+        end
+
+        it 'keeps the settings of other tools (x-...), which are not parameters of a store' do
+          expect(Log.log).not_to(receive(:warn))
+          value = {'stores' => {'ops' => {'type' => 'system'}}, 'x-orchestrator' => {'policy' => {}}}
+          expect(described_class.convert_option(value)).to(eq(value))
+        end
+
+        it 'keeps the settings of other tools (x-...) when it converts the parameters of one store' do
+          expect(described_class.convert_option({'type' => 'system', 'x-tool' => 1}))
+            .to(eq({'default' => 'system', 'stores' => {'system' => {'type' => 'system'}}, 'x-tool' => 1}))
         end
 
         it 'completes the store that exists: a secret is not written to another place' do

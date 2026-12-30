@@ -71,6 +71,7 @@ Highlights:
   * `proxy_check` also shows the proxy of `http.proxy.url`.
   * `vault`: new type `credential_manager` (Windows Credential Manager): the counterpart of `system` (macOS) and `secret_service` (Linux).
   * `vault`: new types of stores, read only: `aws` (AWS Secrets Manager, optional gem `aws-sdk-secretsmanager`), `azure` (Azure Key Vault), `cyberark` (Central Credential Provider, and Conjur or Secrets Manager), and `keepass` (database `.kdbx`, with `keepassxc-cli` of KeePassXC).
+  * Option `vault`: keys that start with `x-` are ignored, so that another tool can keep its settings in the same file (e.g. `x-orchestrator`, for the Orchestrator plugin `SecretReference`).
   * `vault`: new type `command`: reads a secret with the command line tool of another vault (e.g. `gcloud`, `bw`, `pass`, `doppler`), executed without shell. Read only, and available only at level `low` of option `security`.
   * `vault` type `vault` (HashiCorp): also supports OpenBao (tested with 2.7.4).
 * `cos`:

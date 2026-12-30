@@ -31,11 +31,13 @@ module Aspera
       STORES_KEY = 'stores'
       # Keys of option `vault`, others are parameters of a store (deprecated form)
       OPTION_KEYS = [DEFAULT_KEY, 'cache_ttl', STORES_KEY].freeze
+      # Beginning of the keys of option `vault` that hold the settings of other tools that read the same file (e.g. `x-orchestrator`): ignored
+      EXTENSION_PREFIX = 'x-'
       # Types of stores that execute a program given in their parameters: level `low` only, also when read from the configuration, as extended value `@ruby:`
       EXECUTE_TYPES = %w[command].freeze
       # Parameter of type `keeper` that is a secret
       KEEPER_SECRET_KEY = 'config'
-      private_constant :KEEPER_SECRET_KEY, :DEFAULT_FILE, :DEFAULT_KEY, :STORES_KEY, :OPTION_KEYS, :EXECUTE_TYPES
+      private_constant :KEEPER_SECRET_KEY, :DEFAULT_FILE, :DEFAULT_KEY, :STORES_KEY, :OPTION_KEYS, :EXTENSION_PREFIX, :EXECUTE_TYPES
 
       class << self
         # Value of option `vault` when set (`convert` of option): converts the parameters of one store (deprecated), out of `stores`.
@@ -46,7 +48,7 @@ module Aspera
         # @return [Hash] Value with `stores`
         def convert_option(value)
           value = value.transform_keys(&:to_s)
-          params = value.except(*OPTION_KEYS)
+          params = without_extensions(value.except(*OPTION_KEYS))
           declare_secrets(value)
           return value if params.empty?
           stores = value[STORES_KEY] || {}
@@ -57,7 +59,13 @@ module Aspera
           Log.log.warn do
             "option vault: parameters of one store are #{Deprecation.new(last: '4.28.0', message: "set a store in #{STORES_KEY}, and its name in #{DEFAULT_KEY}: {\"#{DEFAULT_KEY}\":\"#{name}\",\"#{STORES_KEY}\":{\"#{name}\":{...}}}")}"
           end
-          value.slice(*OPTION_KEYS).merge(DEFAULT_KEY => name, STORES_KEY => stores.merge(name => store.merge(params)))
+          value.except(*params.keys).merge(DEFAULT_KEY => name, STORES_KEY => stores.merge(name => store.merge(params)))
+        end
+
+        # @param value [Hash] Value of option `vault`, String keys
+        # @return [Hash] Copy without the settings of other tools
+        def without_extensions(value)
+          value.reject { |key, _| key.start_with?(EXTENSION_PREFIX) }
         end
 
         # The configuration of a device of type `keeper` has its private key, but its name `config` does not tell that it is a secret
@@ -147,7 +155,7 @@ module Aspera
         config = @options.get_option(:vault, mandatory: false)
         return if config.nil? || (config.is_a?(Hash) && config.empty?)
         Aspera.assert_type(config, Hash, type: BadArgument) { 'option vault' }
-        config = config.transform_keys(&:to_s)
+        config = self.class.without_extensions(config.transform_keys(&:to_s))
         stores = config[STORES_KEY]
         Aspera.assert_type(stores, Hash, type: BadArgument) { "option vault: #{STORES_KEY}" }
         stores = stores.to_h { |name, params| [name.to_s, store_parameters(params)] }

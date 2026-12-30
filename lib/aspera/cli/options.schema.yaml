@@ -1217,8 +1217,13 @@ components:
     VaultStores:
       type: object
       title: Secret stores
-      description: Named secret stores, and the default store.
+      description: >-
+        Named secret stores, and the default store.
+        Keys that start with `x-` are ignored: settings of other tools that read the same file.
       additionalProperties: false
+      # Any value: the tool that owns the key checks it. Other keys are refused, so that a mistyped key is reported
+      patternProperties:
+        '^x-': {}
       required:
         - stores
       properties:

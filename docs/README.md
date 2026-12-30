@@ -4162,6 +4162,23 @@ For example, to use as default store an encrypted file `vault.bin` in the config
 ascli config preset set GLOBAL vault @json:'{"default":"local","stores":{"local":{"type":"file","file":"vault.bin"}}}'
 ```
 
+The stores can also be in a YAML file, given with `--vault=@yaml:@file:<VAULT_CONFIG_FILE>`.
+Another tool can read the same file, and keep its own settings in it, in a key that starts with `x-`: `ascli` ignores such keys.
+For example, the Orchestrator plugin `SecretReference` uses `x-orchestrator`:
+
+```yaml
+default: ops
+stores:
+  ops:
+    type: file
+    file: /opt/aspera/var/config/orchestrator/vaults/ops_vault.bin
+    password: '@file:/etc/orchestrator/creds/ops_vault.pass'
+x-orchestrator:
+  policy:
+    ops:
+      writable: true
+```
+
 Parameters of a store, with `type` (see sections below):
 
 | Field | Type | Description |
