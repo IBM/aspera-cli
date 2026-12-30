@@ -6,366 +6,175 @@ Released: [Place date of release here]
 
 Highlights:
 
-* Markets of plugins: plugins released apart from the gem, found, installed and updated with `config plugins`, from a Git repository, a folder or an archive. They are written against a versioned plugin API.
-* `preview server`: plays a whole video in a browser, transcoded while it is watched, also from a remote HSTS.
-* `cos`: commands on the objects of a bucket (`ls`, `cat`, `rename`, `delete`...). `faspex5`: retention and purge of application events.
-* Email with OAuth (option `smtp`), e.g. for Microsoft 365 and Google Workspace.
-* Help: `-h` describes each key of structured options, hides deprecated options, and a mistyped command, option value or option is reported before anything is executed, with the closest valid values for commands and values.
-* New options `http` (with the proxy), `tls`, `lock`, `plugin`, `sdk`, `notify`, `ssh` of `server` and `skip` of `preview`, and new keys of options `ui` and `log`, group former options, which are deprecated and still accepted.
-* Web login sessions last: a cached token is kept as long as it can be refreshed (it was deleted after 30 minutes).
-* `mcp server` and security levels `medium` and `high` hardened further: secrets of the configuration, local files and local programs. A server can no longer choose the direction of a transfer, nor the local files sent.
-* `preview`: the files of the storage are converted with restrictions (format found in the content, security policy of ImageMagick, formats of `ffmpeg`): an uploaded file could read local files into its preview.
-* Transfer spec: new parameters (e.g. `filters`), and the parameters supported by each agent are checked against the agents.
+* **Markets of plugins**: find, install and update plugins released apart from the gem, with `config plugins`.
+* **`preview server`**: play a whole video in a browser, transcoded while it is watched, also from a remote HSTS.
+* **`cos`**: commands on the objects of a bucket (`ls`, `cat`, `rename`, `delete`...).
+* **`faspex5`**: wait for an event of a package, retention and purge of application events.
+* **Secrets**: `vault` reads AWS Secrets Manager, Azure Key Vault, CyberArk, KeePass and Windows Credential Manager.
+* **Email with OAuth**, e.g. for Microsoft 365 and Google Workspace.
+* **Web login lasts**: `--auth=web` no longer asks to log in again after 30 minutes.
+* **Easier command line**: faster start, more complete help, and a mistyped command or option is reported before anything is executed.
+* **Security**: many fixes for `mcp server` and security levels `medium` and `high`, for `preview` on files sent by other users, and for transfers with a server that is not trusted. Upgrading is recommended.
 
-**This version has breaking changes**: read the **Breaking Changes** section below before upgrading. In particular: more commands are refused at security level `high` (the default of `mcp server`), at level `medium` the local files sent by an upload must be in `allowed_paths`, `preview` converts SVG, PostScript and EPS only in a sandbox (Linux: `bwrap` to install, macOS), and no longer converts some formats (e.g. fonts), a plugin folder that other users can write is not used, environment variable `http_proxy` is no longer set for the processes started by `ascli`, and `-N` also skips the global default preset.
+**This version has breaking changes**: read the **Breaking Changes** section below before upgrading. In particular: an item of `aoc` or `faspex5` is selected by its whole name only, `preview` needs other tools for some formats, a plugin folder that other users can write is not used, and more commands are refused at security levels `medium` and `high` (`high` is the default of `mcp server`, the command line is not concerned: its default is `low`).
 
 ### New Features
 
 * `ascli`:
-  * Faster start: about one third less CPU time (e.g. `--version`: 0.32 s, was 0.49 s; `aoc -h`: 0.49 s, was 0.75 s). Libraries that a command does not use are not loaded (e.g. SSH, web server, CSV). A plugin, or an expression `@ruby:`, must `require` the libraries that it uses.
-  * An unknown value of a command or of an option suggests the closest valid values (e.g. `unknown value for command: confg, did you mean: config?`), in addition to the list of valid values. Same for an unknown word in the command path of `config commands`.
-  * `-h` and `config options <PLUGIN>`: one line for each key of an option of type `Hash`, with its type and description, e.g. `--out.query=VALUE  JMESPath expression (or Ruby lambda) applied to the result`. For `ts`, use `--ts=help`.
-  * `-h` and `config options <PLUGIN>`: the description of options `url`, `username` and `password` fits each plugin (e.g. `https://<ORG>.ibmaspera.com` for `aoc`).
-  * `-h` does not list deprecated options (e.g. `--display`, `--table-style`): they are still accepted, with their deprecation warning. `config options <PLUGIN>` still lists them, with their replacement.
-  * `-h` of a command describes each of its positional arguments (e.g. `Access key identifier`, `Fields of the new user`, the percent selectors accepted): it showed only their type.
-  * New option `http` (`--http=help` shows its schema), e.g. `--http.read_timeout=10`: it replaces `http_options`. Its key `proxy` defines the proxy of REST calls and HTTP Gateway: `url` replaces option `http_proxy`, `pac` replaces `fpac`, `username` and `password` replace `proxy_credentials`. The deprecated options are still accepted, also in presets. See the manual, section "Proxy for REST and HTTP Gateway".
-  * Option `http`: new key `retry_on_rate_limit` (default `true`): a request answered with HTTP 429 (too many requests) is retried, up to `retry_max` times. A retry after HTTP 429 or 503 waits the delay given by the server in header `Retry-After`, else `retry_sleep`.
-  * Option `http`: `retry_on_timeout` also accepts a list of HTTP methods, e.g. `--http.retry_on_timeout=@list:,GET,POST`: a request without response in `read_timeout` is retried if its method is in the list. `true` (default) is `GET`: a `GET` without response is now retried.
-  * New option `lock` (`--lock=help` shows its schema): `--lock.port` replaces `lock_port` (deprecated, still accepted), and `--lock.file` locks a file, which works across containers that share a volume. See the manual, section "Option: `lock`".
-  * New option `plugin` (`--plugin=help` shows its schema): its key `folder` replaces option `plugin_folder` (deprecated, still accepted), and its key `market` declares the markets of plugins.
-  * New option `tls` (`--tls=help` shows its schema): validation of the certificates of servers, for REST calls, HTTP Gateway and `ascp` WSS. Its keys `insecure`, `ignore`, `warn` and `trusted_certs` replace options `insecure`, `ignore_certificate`, `warn_insecure` and `cert_stores` (deprecated, still accepted, also in presets). See the manual, section "HTTP socket parameters".
-  * New option `sdk` (`--sdk=help` shows its schema): its keys `url`, `locations` and `folder` replace options `sdk_url`, `locations_url` and `sdk_folder` (deprecated, still accepted). A plain value is the folder, e.g. `--sdk=/opt/aspera/sdk`: the portable packages set environment variable `ASCLI_SDK` (`ASCLI_SDK_FOLDER` is still accepted).
-  * New option `notify` (`--notify=help` shows its schema): its keys `to` and `template` replace options `notify_to` and `notify_template` (deprecated, still accepted).
-  * Option `ui`: new keys `interactive` and `ask_optional`, which replace options `interactive` and `ask_options` (deprecated, still accepted), e.g. `--ui.interactive=yes`.
-  * Option `log`: options `logger`, `log_format` and `log_secrets` are deprecated (still accepted): use `log.type`, `log.format` and `log.secrets`. Option `log_level` stays, as a shorthand of `log.level`.
-  * Keys `tls.ignore`, `tls.trusted_certs`, `plugin.folder`, `skip.folders` and `skip.types` are lists: a list given on the command line replaces the one of a preset. With the deprecated option in both places (e.g. `ignore_certificate` in a preset, and `--ignore-certificate`), the values are added, as before. When you replace a deprecated option, on the command line or in a preset, give all the values, e.g. `--plugin.folder=@list:,<FOLDER1>,<FOLDER2>`.
-  * Option `config_file`: `--config-file=@none:` runs without configuration file: no preset is read, and a command that changes the configuration fails.
-  * Option `smtp`: new keys `auth`, the login method (`login` by default, `plain`, `cram_md5`, `xoauth2`), and `oauth`, the parameters of the OAuth token used instead of `password` with `xoauth2`, e.g. for Microsoft 365, which turns off the login with a password for SMTP by default at the end of December 2026, or for Google Workspace with a service account. See the manual, section "SMTP for email notifications".
-  * Gem `mime-types` is no longer a dependency.
-  * Linux single executable, Linux and Windows portable packages, container image: Ruby 4.1.0 instead of 4.0.10. The gem is also tested with Ruby 4.1.
-  * Use of the gem as a library, in the process of an application (e.g. with Rails):
-    * The gem can be installed with `marcel` 1.x and `net-ssh` 7.3 (plugin `preview` requires `marcel` 2.1).
-    * Classes `Hash` and `String` of Ruby are not modified: methods such as `deep_merge` replaced those of ActiveSupport.
-    * `Rest::Client.new(session:)`, and the APIs of `aoc`, `faspex5` and `node`: TLS, proxy and timeouts of one client, not shared with the others.
-    * OAuth tokens are kept in memory by default. A new token was requested for each HTTP request.
-    * `Log.instance.logger=`: secrets are hidden in the lines sent to the logger of the application, whose level and format are not modified.
-    * `Rest::Client.new(max_retry_delay:)`: longest delay asked by a server (header `Retry-After`) that this client waits before it sends a request again.
-    * `Rest::Client#call`: with a query in the URL as authentication (`type: :url`), the query can be a list. A file of a `multipart/form-data` body can be given as a stream: it is not loaded in memory, and it is sent again from the same position when the request is repeated.
-    * `OAuth::TokenError`, a `Rest::CallError`: no token was given by the OAuth server, to distinguish it from an error of the API. `Rest::NetworkError`: list of the errors of the network, and `maybe_sent?`, which tells if the server may have received the request.
-    * A file of the OAuth client (e.g. `aspera/oauth/client/generic`) can be loaded alone.
-    * `Faspex5::Packages`: functions on packages without the command line, used by the commands of `faspex5`.
-    * Class `Logger` of Ruby is not modified: the other loggers of the process lost the program name and the block of `info('Program') { 'message' }`, and gave the severity to their formatter as a `Symbol`.
-* Transfer spec:
-  * New parameter `filters`: include and exclude rules applied in the order of the list (`ascp` options `-N` and `-E`). `transferd` and `connect` apply the rules by kind: an order that they cannot respect is refused.
-  * New parameters `read_block_size` and `write_block_size` (`-g`, `-G`), `use_ipv6` (`-6`), `wss_cert_auth_path` (agent `direct`: certificate authority for Web Socket, security level `low`) and `http_fallback_proxy` (`-x` and its credentials, agents `direct` and `transferd`).
-  * `preserve_acls` and `preserve_remote_acls` accept `native_clone` (Windows).
-  * Agent `direct`: `compression`, `read_threads` and `write_threads` are given to `ascp4` (with `use_ascp4`), else they are ignored with a warning.
-  * Option `transfer`: new keys for parameters that a single agent reads: `ascp_args` and `report_skipped_files` (`transferd`), `remote_hosts` (`connect`), `zip_required` and `download_name` (`httpgw`).
+  * Faster start: about one third less CPU time.
+  * A mistyped command or value is reported with the closest valid ones, e.g. `unknown value for command: confg, did you mean: config?`.
+  * Help (`-h`): describes the arguments of commands and each key of structured options, and does not list deprecated options.
+  * Options are grouped by topic. The former options are still accepted, also in presets, with a deprecation warning that gives the new name. `--<OPTION>=help` shows the keys of an option.
+
+    | New option | Replaces |
+    |------------|----------|
+    | `http` | `http_options`, and with key `proxy`: `http_proxy`, `fpac`, `proxy_credentials` |
+    | `tls` | `insecure`, `ignore_certificate`, `warn_insecure`, `cert_stores` |
+    | `sdk` | `sdk_folder`, `sdk_url`, `locations_url` |
+    | `plugin` | `plugin_folder` |
+    | `lock` | `lock_port` |
+    | `notify` | `notify_to`, `notify_template` |
+    | `ui.interactive`, `ui.ask_optional` | `interactive`, `ask_options` |
+    | `log.type`, `log.format`, `log.secrets` | `logger`, `log_format`, `log_secrets` |
+    | `ssh` (`server`) | `ssh_options` |
+    | `skip` (`preview`) | `skip_folders`, `skip_format`, `skip_types` |
+
+  * Option `http`: a request refused with HTTP 429 (too many requests) is sent again after the delay given by the server (key `retry_on_rate_limit`). `retry_on_timeout` accepts a list of HTTP methods.
+  * Option `lock`: key `file` locks a file, e.g. for containers that share a volume.
+  * Option `smtp`: login with OAuth (keys `auth` and `oauth`), e.g. for Microsoft 365, which turns off the login with a password by default at the end of December 2026. See the manual, section "SMTP for email notifications".
+  * `--config-file=@none:` runs without configuration file.
+  * Packages and container image: Ruby 4.1.0.
+  * Use of the gem as a library: it can be installed with Rails, does not modify the classes of Ruby, and accepts TLS, proxy and timeouts for each client.
 * `config`:
-  * Markets of plugins: plugins released apart from the gem, from a Git repository of github.com or of GitHub Enterprise Server, a folder, or an archive. No market is declared by default. See the manual, section "Plugin markets".
-    * Find: `plugins market list|browse|search|show`, `plugins family list`. A command whose first word is a plugin of a declared market tells how to install it, and the AI client of `mcp server` can search the markets.
-    * Install: `plugins install|uninstall|outdated|update|verify`, `plugins family install`. The newest version compatible with this version of `ascli` is installed.
-    * Reproduce: `plugins export|import` (lock file), `plugins market pack` (archive for a host without network, with the gems of the plugins).
-    * Publish: `plugins market index` generates the index of a market.
-  * Plugin API 1.2 for plugins outside of the gem, see `docs/PLUGIN_API.md`. Manifest of a plugin bundle: new fields `version`, `engine` (versions of the plugin API supported), `description`, `families`, `keywords` and `replaces`; an entry of `depends` may name another market or require a version. The specs of a bundle (folder `spec/`) use the test kit of the gem (`require 'aspera/cli/test_kit'`): commands run without network nor configuration file.
-  * `plugins create <NAME> [<FOLDER>]` creates a plugin bundle: a folder with a manifest, the commands and a spec. It created a single file, and replaced an existing one; plugins in a single file still work.
-  * `plugins list`: new columns `version`, `source` (`builtin`, `market` or `local`) and `market`; column `path` is no longer shown by default (`--out.fields=DEF,path`). It also lists the plugins replaced by a plugin of the same name, and the bundles without commands. `plugins show` gives the new fields of the manifest.
-  * Gems of plugins (field `gems` of a manifest) are also loaded from folder `gems/<RUBY_ABI>` of the configuration folder, also with the portable packages and the container. The error for a missing gem gives the command that installs it there.
-  * `agents jobs delete <JOB_ID>`: removes the entry of an asynchronous transfer job, whatever its status, e.g. a job that never ends because its agent is gone. The transfer is not cancelled.
-  * `proxy_check` also shows the proxy of `http.proxy.url`.
-  * `vault`: new type `credential_manager` (Windows Credential Manager): the counterpart of `system` (macOS) and `secret_service` (Linux).
-  * `vault`: new types of stores, read only: `aws` (AWS Secrets Manager, optional gem `aws-sdk-secretsmanager`), `azure` (Azure Key Vault), `cyberark` (Central Credential Provider, and Conjur or Secrets Manager), and `keepass` (database `.kdbx`, with `keepassxc-cli` of KeePassXC).
-  * Option `vault`: keys that start with `x-` are ignored, so that another tool can keep its settings in the same file (e.g. `x-orchestrator`, for the Orchestrator plugin `SecretReference`).
-  * `vault`: new type `command`: reads a secret with the command line tool of another vault (e.g. `gcloud`, `bw`, `pass`, `doppler`), executed without shell. Read only, and available only at level `low` of option `security`.
-  * `vault` type `vault` (HashiCorp): also supports OpenBao (tested with 2.7.4).
+  * `plugins`: markets of plugins, from a Git repository, a folder or an archive (also for a host without network). No market is declared by default. See the manual, section "Plugin markets".
+    * `market list|browse|search|show` finds plugins.
+    * `install`, `uninstall`, `outdated`, `update` and `verify` manage them, `export` and `import` reproduce an installation.
+    * `create` creates a plugin bundle, with its tests. The API for plugins has a version, see `docs/PLUGIN_API.md`.
+  * `vault`: new types `aws`, `azure`, `cyberark`, `keepass`, `credential_manager` (Windows), and `command`, which reads a secret with the command line tool of another vault (e.g. `gcloud`, `bw`, `pass`). Type `vault` also supports OpenBao.
+  * `agents jobs delete <JOB_ID>`: removes the entry of an asynchronous transfer job.
 * `cos`:
-  * New commands on the objects of a bucket: `bucket list`, `ls` (alias `browse`), `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete`, with the names and arguments of the commands of a node. New option `recursive`, for `delete` and `rename` of a prefix that is not empty. See the manual, section "Operations, objects" of `cos`.
+  * New commands on objects: `bucket list`, `ls`, `show`, `cat`, `mkfile`, `mkdir`, `rename` and `delete`.
 * `faspex5`:
-  * New commands `admin events purge policies list|show|modify` (retention policies of application events) and `admin events purge once` (deletes once the events of given types older than a number of days): Faspex 5.0.10 and later. See the manual, section "Faspex 5: Cleanup application events".
-  * New command `packages wait <ID> [uploaded|completed|downloaded|downloaded_by_all]`: waits until the package is uploaded, available to its recipients (default), or downloaded by anyone or by each recipient. See the manual, section "Faspex 5: Wait for an event of a package".
+  * `packages wait <ID> [uploaded|completed|downloaded|downloaded_by_all]`: waits for an event of a package.
+  * `admin events purge`: retention policies and purge of application events (Faspex 5.0.10 and later).
 * `node`, `aoc`:
-  * Option `dynamic_key` (SSH key of the client, instead of the key shared by all Aspera clients) applies to all transfers with a token: also Gen4 (`access_keys do`, `aoc`) and `sync`. New value `auto`: a key is generated for each execution.
+  * Option `dynamic_key` (SSH key of the client) applies to all transfers with a token, also `sync`. New value `auto`: a key is generated for each execution.
 * `preview`:
-  * New command `server`: a web server that plays a whole video in a browser, transcoded by `ffmpeg` while it is watched, also for formats that browsers do not support (e.g. MXF, ProRes). Videos are read in a local folder, or on HSTS with `ascp`, which downloads only the parts needed. The application also gets the technical details of the video (codec, bit rate, frame rate, color, time code, audio tracks). It also converts images (e.g. TIFF, PSD, EXR, camera RAW) to WebP with ImageMagick (not on Windows). A web application uses it with a web API, described in an OpenAPI file. It requires security level `low`.
-  * New option `skip` (`--skip=help` shows its schema): its keys `folders`, `formats` and `types` replace options `skip_folders`, `skip_format` and `skip_types` (deprecated, still accepted). `formats` accepts a list, e.g. `--skip.formats=@list:,png,mp4`.
-* `server`:
-  * New option `ssh` (`--ssh=help` shows its schema), e.g. `--ssh.timeout=10`: it replaces `ssh_options` (deprecated, still accepted, also in presets). The credentials and the address of the server are given by their options: keys `password`, `passphrase`, `keys`, `key_data`, `port`, `host_name`, `user` and `remote_user` are refused in `ssh`.
+  * `server`: a web server that plays videos in a browser, also in formats that browsers do not support (e.g. MXF, ProRes), and shows images (e.g. TIFF, PSD, EXR, camera RAW). Files are read in a local folder, or on HSTS: only the parts needed are downloaded. A web application can use its web API.
+  * Option `tool_timeout`: maximum duration of a conversion.
 * `shares`:
-  * New patch of Shares `docs/shares/zz_oauth2_token_lifetimes.rb`: the session of `--auth=web` lasts as long as a command is executed at least once every 15 days (24 hours without it). See the manual.
+  * The patch `docs/shares/zz_oauth2_token_lifetimes.rb` for Shares keeps the session of `--auth=web` if it is used at least once every 15 days (24 hours without it).
 * `transferd`:
-  * New command `download [<VERSION>]`: downloads the complete Transfer SDK, with its folders (`transferd.proto`, stub code, sample configuration, executables), to the folder of option `to_folder`, new or empty, e.g. to develop an application. `install` still extracts only the files needed by `ascli`.
-  * New command `stop`: stops a daemon that a transfer left running (parameter `stop` set to `false` of agent `transferd`), and deletes its files. The files of such a daemon are now in folder `transferd/<ADDRESS>-<PORT>` of the configuration folder (they were in the temporary folder). See the manual, section "Agent: Transfer Daemon".
-  * `install` and `service install` install the Transfer SDK 1.1.10 by default (`ascp` 4.4.8), also in the container image and the portable packages.
-  * `install`: the entries of the archive are checked (no absolute path, no `..`, no device).
+  * `download`: downloads the complete Transfer SDK, e.g. to develop an application.
+  * `stop`: stops a daemon that a transfer left running.
+  * Transfer SDK 1.1.10 by default (`ascp` 4.4.8).
+* Transfer spec:
+  * New parameters `filters` (ordered include and exclude rules), `read_block_size`, `write_block_size`, `use_ipv6`, `wss_cert_auth_path` and `http_fallback_proxy`.
+  * The agents that support each parameter are corrected in the manual and in `config ascp spec`. A parameter that an agent reads under another name is now converted for this agent (it was ignored).
 
 ### Issues Fixed
 
-* Agent `transferd`: a transfer in several sessions, when a session fails before the end of the others: the error gives the reason (it was empty).
-* Agents `connect` and `desktop`: a transfer in status `willretry` (the application starts a failed session again) or `paused` goes on: the command ended with `unknown status`, while the application continued the transfer.
 * `ascli`:
-  * JRuby: local HTTPS servers (e.g. browser login with an `https` redirect URI, `mcp server`): a connection was sometimes closed without response after 30 seconds (TLS 1.3).
-  * Windows: a local file given as an absolute path with a drive letter (e.g. `D:/folder/file.yml`) was refused with `scheme for [...]: unexpected value: "d"`: option `plugin_specs` of `orchestrator`, a local image shown with `--format=image`, and `@uri:`.
-  * Download of a file whose name in header `Content-Disposition` is not UTF-8 (e.g. `filename="signé.pdf"` in ISO-8859-1, sent by Box): it failed with `Illegal byte sequence`. The name of `filename*` (RFC 8187) is now used first, a `filename` that is not UTF-8 is taken as ISO-8859-1, and a `;` inside a quoted name no longer cuts it.
-  * An unknown option on the command line, e.g. mistyped (`server upload <FILE> --to-foldr=/x`), or of a plugin that the command does not use, is refused before the command is executed (exit code 2; for a command of `config`, an option of another plugin is still reported after): the command was executed without it, then the error was reported (here, the file was transferred to the default folder).
-  * HTTPS connections (REST calls, HTTP Gateway): the default options of OpenSSL are kept, e.g. `NO_COMPRESSION` (no TLS compression) and `ENABLE_MIDDLEBOX_COMPAT`. They were all cleared, at all security levels; the minimum version of TLS and the validation of certificates were not affected.
-  * A value given with a dot-path (e.g. `--smtp.password=0123`) is converted to the type of the key in the schema of the option: the value of a `String` key is kept as typed. A text that looks like a number, `yes` or `no` was converted, then refused (`value at /password is not a string`), or, with option `transfer` without `agent`, the converted value was used, and displayed in clear.
-  * A value given with a dot-path or `@:`, whose type is not known: the digits of a secret are kept (e.g. `password=0123` was converted to the number `123`), also with `config preset set`. A number too large (e.g. `1E999`) is kept as text (it failed: `Infinity not allowed in JSON`).
-  * A secret given as a number (e.g. in JSON) is hidden in results: only a text was hidden.
-  * Option `http` (and `http_options`), key `ssl_options`: names are added to, or removed from, the default options, as the manual says (they were applied to an empty list), and an integer is accepted (it was refused).
-  * Key `ssl_options` of option `http`: the names with lower case letters are accepted, e.g. `NO_TLSv1_1` (they were reported as unknown).
-  * `--temp.clean` and `--temp.folder` on the command line, with the deprecated `clean_temp` and `temp_folder` in a preset loaded with `-P`: the value of the preset was used.
-  * Option `poll`: the locks of option `lock` are held, and temporary files are kept, until polling ends. They were released and deleted before the first run: another instance could run at the same time.
-  * Option `cache_tokens=no`: a command creates one token, kept in memory until it ends. It created a token for each HTTP request (with `--auth=web`: one login per request).
-  * OAuth token cache: a token that can be refreshed is kept until its refresh token expires, else for `token_cache_max_age`, now 30 days by default. It was deleted 30 minutes after it was obtained: e.g. with `--auth=web` (`shares`, `faspex5`, `aoc`), the browser login was asked again. `token_cache_max_age` in the default preset of a plugin is taken into account (it was ignored).
-  * OAuth token cache: a refresh token is kept when the server does not give a new one, or after a temporary error (e.g. HTTP 503, server not reachable). It was lost: with `--auth=web`, the browser login was asked again.
-  * OAuth token cache: when several commands run at the same time, only one renews the token, and the others use it. They could use the same refresh token, that some servers accept only once.
-  * OAuth token cache: two different tokens could have the same cache file, e.g. users `john.doe` and `john_doe`, two ports or paths of the same host, two organizations with `aoc --auth=boot`, or two API keys with `ats`. The name of the file is now a digest, and `config tokens list` displays what each token is for (`cached_for`). Tokens cached by a previous version are not used: with `--auth=web`, log in once again (`config tokens flush` deletes them).
-  * OAuth token with a generic grant (e.g. `client_credentials`, `grant_method` `generic` in key `oauth` of option `smtp`): `client_secret` of `params` is sent in the body of the request with `client_id`, for a server that does not accept HTTP Basic. It was removed from the request, without a message.
-  * OAuth: an absolute URL of `path_token` with a slash at its end (e.g. `https://<HOST>/token/`) was used without it, and some servers refuse it.
-  * OAuth: `client_secret` of `params` is sent with a JWT (`grant_method` `jwt`, e.g. in key `oauth` of option `smtp`), for a server that requires it. It was removed from the request, without a message. No change for `aoc`.
-  * OAuth: a client with HTTP Basic does not send its secret in the body in addition, e.g. to refresh a token (RFC 6749 §2.3).
-  * REST calls: an error of a server or a proxy whose content is not JSON, although announced so (e.g. an HTML page with HTTP 502), is reported with its HTTP code and its content, and the request is sent again if the server is not available (HTTP 503). The message was the one of the JSON parser, e.g. `unexpected character: '<html>'`.
-  * REST calls: a request redirected to another server has only the headers that describe it (e.g. `Accept`, `Range`): a credential in another header than `Authorization` and `Cookie` (e.g. `X-Api-Key`) was sent to that server.
-  * Errors of REST APIs: the message is given once, with the code of error of the product, then the method, URL (without query) and HTTP status. It was repeated (e.g. `invalid_grant`, `error_description: bad key`, `bad key`). When the format of an error is not known, an excerpt of the response is given.
-  * REST calls: a request without answer in `read_timeout` was sent twice for each try, also with `--http.retry_max=0`, and also a `PUT` or `DELETE`. It is sent again only as option `http` says (`retry_on_timeout`, `retry_max`). A connection closed by the server before its answer is still opened again once, for a request that can be repeated.
-  * REST calls and downloads (e.g. agent `httpgw`): an answer cut before the length announced by the server is an error, and a file keeps its partial name. It was saved as a complete file, with exit code 0.
-  * `--format=table` and `csv`: a field with value `null` is displayed as `<null>`, as the manual says (it was not displayed).
-  * `--out.fields`: a field is displayed once, at the position where it is named (e.g. `b,DEF` displayed `b` twice; `DEF,b` moves `b` to the end).
-  * `--out.fields` with formats other than `table` and `csv` (`json`, `yaml`...): it applies also to a single object (it was ignored), and `DEF` is all the fields (e.g. `DEF,-a` gave `[null]`).
-  * `--out.fields` and `--out.select` on the results of some commands (e.g. `config plugins list`, `config plugins show`): `--out.select.plugin=aoc` selected nothing, and `--out.fields=source --format=json` gave `{}`.
-  * `@preset:` and `@vault:` on the command line in a display option (e.g. `--out.fields=@preset:<NAME>.<KEY>`): refused with an error. The value was kept as text, e.g. the result was empty, without an error.
-  * Option `out` in a preset or in the environment: its keys have the priority of their source, as other options. A key of `out` in a preset (e.g. `format`) replaced an individual option (e.g. `--format`) with a higher priority: of a preset over the default preset of the plugin, of the environment, or of the command line with option `preset` (`-P`). On the command line, the last value is used (`--out.format=json --format=yaml --out.format=json` displayed YAML).
-  * Options of type `Hash` (e.g. `http_options`, `ts`, `transfer_info`): a key of the preset loaded with `-P` has priority over the same key of the default preset, also when the option is also on the command line or in the environment. In this case, the value of the default preset was used (e.g. `-P<PRESET> --http-options.read_timeout=5`: `retry_max` of the default preset).
-  * Options `fpac` and `proxy_credentials` in a preset loaded with `-P` are used: they were ignored, without message.
-  * `--out=help`: the default of `level` is `info` with format `table`, else `data` (was shown as `data`).
-  * Help (`-h`, or `help` as argument) of `node access_keys modify`, `shares admin smtp_server modify` and `faspex5 admin file_processing modify`: it failed with `assertion failed: schema`. `aoc admin email_template list --query=help` failed with `stack level too deep`.
-  * `@ruby:` with a syntax error: refused with a message, it ended with a Ruby stack trace.
-  * An empty configuration file (or with only comments, e.g. `--config-file=/dev/null`) is an empty configuration: it was renamed and the command failed.
-  * A configuration file that is a symbolic link: the file it points to is saved. The link was replaced with a regular file, also by a command that only reads, after a change of version.
-  * The configuration file, and the ones of the token cache, are replaced at once by a complete file, and kept if the disk is full. A command started while another one was saving the configuration found no file, and could save a new one without the presets.
-  * `config preset delete config`: section `config` is kept in the configuration file, with the version. Without it, the next command renamed the file and failed, and the presets were lost for the following ones.
-  * The default preset of a plugin, or the global one, does not exist: the commands proposed by the error message work (option `-N`), they failed with the same error.
-  * Option `lock_port` (now `lock.port`): when another instance holds the lock, the command is not executed and only a warning is displayed, as the manual says (it also reported `unprocessed values`, with exit code 2).
-  * Option `pid_file`, with option `lock`: an instance that does not execute the command, because another one holds the lock, replaced the PID file of the running one, then deleted it: the running one ended with `No such file or directory` and exit code 1, although its command succeeded.
-  * Email (`config email_test`, `notify_to`): a login refused by the SMTP server is reported as `Authentication` (exit code 3), with all the lines of the reply of the server. It was reported as a bug of `ascli`.
-  * Option `notify_to` (now `notify.to`): the email sent after a transfer shows the transfer spec without its secrets (e.g. `remote_password`, `token`): they were in clear in the message.
-  * Shell completion: an option that takes a value is completed with `=` and no space (e.g. `--format=`): it was followed by a space.
-  * Web servers started by `ascli` (e.g. `mcp server` over HTTP, the post-processing of `faspex5`, the node emulator) with HTTPS: a request refused with an error (e.g. 404 for an unknown path) could get `Connection reset by peer` instead of the error: the body of the request is now read before the connection is closed.
-  * Keys `max` and `pmax` of option `query`: they work in the same way for all lists read by pages: `0` lists nothing, without request, and a value that is not a number is refused. The spinner shows the number of items read, and the total when the server gives it.
-* Logs: secrets that were in clear at level `debug` or `trace2`, with the content of HTTP responses, are hidden:
-  * A secret of a response received in several parts (`trace2`).
-  * A token in a URL of a response (body or header `Location`), e.g. a signed download link.
-  * An XML element whose name denotes a secret, e.g. the secret of the access key of the transfer service of a COS bucket (`cos node`).
-  * The details of an error displayed at the end of a command, and the output of the tools of vaults (e.g. `security`, `op`, `secret-tool`).
+  * An unknown option (e.g. mistyped `--to-foldr`) is refused before the command is executed. The command was executed without it, then the error was reported: a script with such an option now does nothing, and ends with exit code 2.
+  * Web login: a cached token is kept as long as it can be refreshed, also after a temporary error of the server, or when several commands run at the same time.
+  * Option `cache_tokens=no`: one token for the whole command, instead of one for each request.
+  * Presets: the priority between a preset given with `-P`, the default preset, the environment and the command line is respected for the keys of structured options (e.g. `out`, `http`). `fpac` and `proxy_credentials` are used when given with `-P`.
+  * A value given with a dot-path keeps its text when a text is expected, e.g. `--smtp.password=0123`.
+  * The configuration file is not lost when several commands save it at the same time, or when the disk is full. A symbolic link to it is kept, and an empty file is accepted.
+  * Download: a file received incompletely is an error, it was saved as a complete file. A file name that is not UTF-8 is accepted.
+  * REST calls: a request without answer is sent again only as option `http` says. It was sent twice, also a `PUT` or `DELETE`.
+  * REST calls: the message of an error is displayed once, and an answer that is not JSON (e.g. the HTML page of a proxy) is reported with its HTTP code.
+  * `--out.fields` applies to a single object with all formats, and displays each field once.
+  * Options `poll` and `lock`: the lock is held until polling ends. An instance that finds the lock taken no longer deletes the PID file of the other one.
+  * Email: a login refused by the server is reported as an authentication error.
+  * Windows: an absolute path with a drive letter was refused by some options, e.g. an image displayed with `--format=image`.
 * Transfers:
-  * Several transfers in one command (e.g. `packages receive ALL`): the first transfer changed the value of option `ts` used by the next ones, e.g. a value to remove (`null`) or `tags`. Each transfer now uses the value given by the user.
-  * The direction of a transfer is the one of the command, and the files sent are the ones of the user, at all security levels. With a transfer spec given by a server (`node upload` and `download`, `faspex5 packages send` and `receive`), a server could answer a download with direction `send` and local paths of its choice: the transfer agent sent these local files to the server. A different direction, from the server or option `ts`, is refused.
-  * Transfer spec given by a server (e.g. Node API, Faspex 5, Aspera on Cloud): a key that is not a parameter (e.g. `extra_opts`, read by `transferd`) and `ssh_args` are ignored with a warning: they were given to the agent. `node emulator` refuses such a request (HTTP 400). Also ignored, the parameters that act on the local host: for an upload, those that remove or move the local files (`remove_after_transfer`, `move_after_transfer`, `delete_source`...) and `source_root` (folder of the local files); for a download, `delete_before_transfer` (removes local files of the destination folder); for both, the proxies (`proxy`, `fasp_proxy`, `http_fallback_proxy`), which received the proxy password of the local environment. Option `ts` still sets them.
-  * Agent `node`: `ascli` waited forever when the status of the transfer could not be read any more (e.g. token expired, transfer deleted, node stopped): it ends with the error after 30 seconds if the node refuses the request, 10 minutes if it does not answer.
-  * Agent `transferd`: when the daemon refused a transfer, the error message had the whole transfer spec, with its token or password. It now has only the reason.
-  * Agent `transferd`: a transfer was reported as successful if the daemon stopped sending its status before the end: it is now an error.
-  * Agents `node` and `transferd`: a failed transfer no longer stops a command that executes several transfers (e.g. `faspex5 packages receive ALL`, `aoc packages receive ALL`): the next ones are executed, and the command ends with the error, as with the other agents. The email of option `notify.to` is also sent for a failure, and `server health transfer` reports it as critical.
-  * `faspex5 packages receive ALL` and `aoc packages receive ALL`: each failure is displayed with the id of its package (only the first error was displayed, without the package).
-  * Agent `direct`, file of management commands `send_<PID>`: it is ignored, with a warning, if another user may have written it (owner, permissions). A program that uses the library without `config_dir` no longer reads it in the current folder. With several sessions, a session could fail when two of them read the file at the same time.
-  * A failed transfer (agent `direct`) shows its cause once, e.g. `Transfer: Server aborted session: No such file or directory`: it was preceded by another error and a warning.
-  * Agent `transferd`: the configuration file and the logs of a daemon started by `ascli` are deleted when the daemon is stopped, unless `--temp.clean=no` (they accumulated in the temporary folder), also if it had already ended (error `No such process`). With `stop`, `no daemon present, starting daemon...` is an information (was a warning).
-* Transfer spec:
-  * The agents given for each parameter (manual, `config ascp spec`, `config ascp schema <AGENT>`) are corrected: e.g. `desktop` and `httpgw` support most parameters of `transferd`, `node` supports `ssh_private_key`, and `connect` ignores `exclude_newer_than`.
-  * A parameter that an agent reads under another name is renamed for this agent (the manual says `sent as`), it was ignored: `connect`: `overwrite`, `resume_policy`, `content_protection_password`, `skip_duplicate_check`; `node`: `sshfp`, `preserve_extended_attrs`, `preserve_remote_acls`, `preserve_remote_extended_attrs`; `transferd`: `sshfp`; `transferd`, `desktop` and `httpgw`: `remove_empty_source_directory`. The values of `resume_policy` are converted for `httpgw` and `connect`. `remove_empty_source_dir` is deprecated: use `remove_empty_source_directory`, which works with all these agents.
-  * `http_fallback` accepts `true`, `false` and `force` only; `force` is sent as `true` to the agents other than `direct` (`transferd` refused it, the Node API ignored it).
-  * Agent `direct`: if both `http_fallback_port` and `https_fallback_port` are given, the one that fits `cipher` is used, as the Node API does (the last one was used).
-  * `ssh_args` of option `ts` is given to `ascp` (agent `direct`), it was ignored with a warning.
-  * `content_protection` is given for agents `connect`, `direct` and `node` only: the others encrypt and decrypt when `content_protection_password` is set.
-  * `connect`: `exclude_newer_than` and `exclude_older_than` are no longer converted: Connect ignores them, and a negative value was refused.
-  * `lock_target_rate`, `lock_min_rate` and `target_rate_percentage` have a description. `target_rate_percentage` is an integer, `compression` is a method name (was an integer).
-* `config agents jobs status|list`, transfer of agent `node` without its password in option `transfer`: the message tells it (it was an internal error: `undefined method 'start_with?' for nil`).
-* `sync` commands without parameters of `async`: the second one of the same process (e.g. `mcp server`) failed: `Parameter local.path shall not be in sync_info`.
-* Security levels `medium` and `high` (`mcp server`):
-  * A secret of the configuration could be sent to a host chosen by the client. These are now sent only to a URL of the configuration:
-    * every option whose name denotes a secret, e.g. `apikey` of `orchestrator` and `cos`, `api_key` of `transferd` (only `password`, `client_secret`, `private_key` and `passphrase` were checked);
-    * the secrets of options of type `Hash`: `smtp` (key `server`), `ssh_options` (now `ssh`) of `server`, `service_credentials` of `cos`;
-    * the secrets of the transfer spec of a command (e.g. the token of Aspera on Cloud or Faspex 5), given to the transfer agent at the `url` of option `transfer`;
-    * option `secret` (secret of an access key), checked against the URL that receives it, not option `url`: the URL of the access key, e.g. a node of Aspera on Cloud (`aoc admin node do`, Basic authentication), whose URL a client can change (`aoc admin node modify`);
-    * the token of the transfers of a node of Aspera on Cloud with Basic authentication (access key and secret): it was sent, unchecked, to the transfer endpoint of the node (`transfer_url`), and, by `files transfer push|pull`, to the other node, both given by Aspera on Cloud;
-    * the secrets of a command argument of type `Hash` (or a list), e.g. a preset given whole as the body of a request (`node access_keys create @preset:<NAME>` with another `url`): they are checked against its key `url` and option `url`, as for an option.
-  * A secret of the configuration was sent to a host chosen by the client when it was given as an identifier or another text argument, as a user name, or under a key whose name does not denote a secret (e.g. `name=@preset:<NAME>.password`). Each request (REST, OAuth token) is now checked just before it is sent, whatever the way the secret was given.
-  * The same check is made for the other connections: commands over SSH (`server`), email (`smtp`), proxy of option `http`, HTTP Gateway, `transferd` daemon, and transfers (any parameter of the transfer spec).
-  * The credentials of a transfer could be sent through a proxy chosen by the client in option `ts` (`proxy`, `fasp_proxy`, `http_fallback_proxy`), or to the `remote_hosts` of agent `connect`: refused, unless the proxy or host is in the configuration.
-  * `sync` commands at level `medium`: the credentials of the server could be sent to a remote host or proxy chosen by the client, in the parameters of `async` or in option `ts`: refused, unless it is in the configuration.
-  * `sync` commands at level `medium`: the parameters of `async` (`sync_info`) that act on the local host are checked: the local folder must be in `allowed_paths` when pushed and in `writable_paths` when written, the database of the session (`local_db_dir`, by default in the local folder) and the other folders written (`local_keep_dir`, `log.local_dir`, `manifest_path`, `alt_logdir`) in `writable_paths`, the files read (`private_key_paths`, `local_mount_signature`, the file of a filter `include_from` or `exclude_from`) in `allowed_paths`. `ascp_dir`, `transport.raw_options`, `watchd`, `local_apply_docroot`, `local_db_store_dir` and a key that is not a known parameter are available at level `low` only. `symbolic_links`: `follow` is refused for a folder that is pushed, `copy` for a folder that is written (default `skip` then), in both formats of `sync_info`: the `args` format has the new parameter `symbolic_links` (option `--symbolic-links` of `async`).
-  * `config preset show`, `get`, `overview` and `lookup`, and `config vault show` and `list`: at levels `medium` and `high`, the names of the values are shown, and only the values that tell the service and the account (`url`, `username` and comments of a preset, sections `default` and `config`; `label`, `id`, `url`, `username` and `description` of an entry of the vault): the other texts and numbers are hidden, as a secret can be stored under any name. Key `secrets` of option `out` (and option `show_secrets`) is available at level `low` only.
-  * `node telemetry` was available at every level: it runs until stopped (default `interval`) and sends the local host name and the key that it is given to a URL chosen by the client. It is now available at level `low` only.
-  * `preview scan`, `events`, `trevents` and `check` at level `medium`: the local storage and the folder of previews are checked with `allowed_paths` and `writable_paths`.
-  * Transfers at level `medium`: the local files sent by an upload (arguments, option `sources`, `paths` of option `ts`) were not checked with `allowed_paths`: any local file could be sent. They must now be in `allowed_paths`, real path checked (except `faux://` sources, and agents that read the files of a remote host: `node`, remote `transferd`).
-  * Transfers at level `medium`, with an agent on the local host: the `destination` of a pair of `paths` of a download must be in `writable_paths` (`..`, an absolute path and links are resolved), and `symlink_policy` `copy` and `copy+force` are refused for a download (links of the server created on the local host). The links found in a folder to send must lead inside `allowed_paths`, unless `symlink_policy` is `skip` or `copy`. The sources removed or moved once sent (`remove_after_transfer`, `move_after_transfer`, `delete_source`, `remove_empty_directories`, `remove_empty_source_directory`, `remove_skipped`), the folder where they are moved and the folders removed when empty must be in `writable_paths`.
-  * Agent `direct`: parameter `trusted_certs` of option `transfer` (trusted certificates for WSS) is available at level `low` only, as key `trusted_certs` of option `tls`. A key file of the configuration (`ssh_private_key_path` in option `ts` of a preset) is not used with a `remote_host` of the client that is not in the configuration.
-  * `preview test` and `show` at level `medium`: the preview (option `base`, or `preview.<FORMAT>` in the current folder) was written outside of `writable_paths`, and option `reencode_ffmpeg` (any `ffmpeg` option, e.g. another input `-i` or another output) read and wrote any local file. The preview is now written in `writable_paths` only, and `reencode_ffmpeg` is available at level `low` only. Options `video_scale` and `thumb_vid_scale` (in quotes of a filter of `ffmpeg`) and `video_codec` accept only the characters of their syntax: a quote could add filters, e.g. one that reads a file.
-  * Agent `transferd`: the daemon is local or remote by the addresses of the host of `url`, not by its text: `localhost.`, `127.0.0.2`, `0`, `[::1]`, `[::ffff:127.0.0.1]`, the name or an address of the local host were taken as remote, allowed at level `high`, and a local daemon was started there. A host that does not resolve is local. A daemon is started only on an address of the local host (with the `url` of a remote host, a daemon that does not answer is an error), and a remote daemon given by name is connected to at the address checked. Same rule for `transferd info` and `transferd transfers show|cancel`.
-  * Option `ts`: a key that is not a parameter of the transfer spec was given as is to the agent, e.g. `extra_opts` (any `ascp` option, e.g. `--ssh-arg`) or the transfer spec v2 of `transferd` (`session_initiation`): a local program could be started, as with `ssh_args`. Such a key, and parameters `use_system_ssh` (the system `ssh` uses the keys, agent and `~/.ssh/config` of the operator), `ssh_private_key_path` (a local key file, a name is looked up in `~/.ssh`), are now available at level `low` only, and ignored in the transfer spec of a server.
-  * Agent `direct`: the sources and the destination are given to `ascp` after `--` (end of options): with `file_list: false`, a source that starts with `-` (e.g. `--ssh-arg=...`) was taken as an option of `ascp`, also from the `paths` of a server. With `use_ascp4`, a source on the command line or a `destination_root` that starts with `-` is refused. In a file list (`--file-list`, `--file-pair-list`), a source or destination with a line break is refused (it added a path, or shifted the pairs).
-  * `transferd service status` and `versions` (local programs and folders) are refused at level `high`. Parameter `name` of the service must be a unit name: a name starting with `-` was given to `systemctl` as an option (e.g. `-H<HOST>`); `systemctl` gets `--` before the name.
-  * `transferd service status` at level `medium`: the folder of the unit file (`service.unit_dir`), when it is not the default one, is read with the rules of `@file:` (in `allowed_paths`). Option `ca_file` of `transferd`, and parameter `ca_file` of agent `transferd` (option `transfer`): the certificate authority of the daemon is available at level `low` only, as key `trusted_certs` of option `tls`, unless it is read from the configuration.
-  * Security levels `medium` and `high`: a plain value of an option has the level of the key it stands for: `--temp=<FOLDER>` (folder of temporary files) was accepted, while `--temp.folder` is available at level `low` only. Option `lock`, key `port` (and deprecated `lock_port`): a local port chosen by the client was opened at any level; it is now available at level `low` only, as key `file`, unless set in the configuration or the environment.
-  * Cache of tokens: the name of a cache file (also shown by `config tokens list`, and in debug logs) had the API key (`cos`, `ats`: IBM Cloud API key) or the token of a public link (`aoc`) as is. It now has a digest of it. A new token is requested once; the former files are deleted once their token has expired, or now with `config tokens flush`.
-  * `config download <URL> <FILE>`: the file given is the file written. The name given by the server (header `Content-Disposition`) replaced it, in the same folder, where it could replace another file. Without `<FILE>`, the name given by the server is still used, in the destination folder (option `to_folder`).
-  * Web login (`--auth=web`) and web servers started by `ascli` with `localhost` (default): if another program, possibly of another user of the computer, already used the port on one of the addresses `127.0.0.1` and `::1`, `ascli` listened on the other one without error, and the browser could send the result of the login (e.g. the tokens of Shares) to that program. `ascli` now listens on both addresses, or stops with an error.
-  * Web servers started by `ascli` (`mcp server` with transport `http`, `node emulator`, `faspex5 postprocessing`, gateways, `preview server`, web login): the body of a request is at most 8 MiB (HTTP 413). It was read in memory whatever its size, for some paths before authentication.
-  * `orchestrator plugins spec toc|show`: a local file in option `plugin_specs` (path or `file:` URL) is read with the rules of `@file:` (refused at level `high`, in `allowed_paths` at level `medium`): any file was read.
-  * `config ascp info` (runs `ascp`) and `config ascp logs find` (local folders) are refused at level `high`.
-  * Format `image` (`--format=image`, result of type image): a local file (path or `file:` URL) is read with the rules of `@file:`; the browser is refused at level `high`, and opens only an `http(s)` URL at level `medium`. ImageMagick decodes only PNG, JPEG, GIF and WebP images (other formats may read files or run programs).
-  * Schemas of options: `pattern` with the semantics of JSON Schema: `^` and `$` are the start and the end of the value (with the Ruby semantics, they matched at any line: a value with a line break passed a pattern).
-  * Option `http_options` (now `http`): a key not in its schema is available at level `low` only: it could disable the check of the host name of the certificate, or choose a proxy. `download_partial_suffix` with a folder separator is refused.
-  * Option `log_secrets` (now `log.secrets`) is available at level `low` only: a client could write the secrets in clear in the logs of the server.
-  * A client could make a command wait without end, and so the commands of the other clients of `mcp server`: with the retries and timeouts of option `http_options` (now `http`), which have a maximum, or with a server that asks to wait (header `Retry-After`): not retried above 60 seconds.
-  * `orchestrator workflows export` with dependencies, and the metadata file of `aoc packages receive`: the folder must be in `writable_paths`.
-* `mcp`:
-  * `mcp server`: the agent of each asynchronous transfer (`direct`, `httpgw`) was kept in memory until the end of the server. It is released when the transfer ended, or its job is deleted.
-  * `server`: an error of a command that is not a `StandardError` of Ruby (e.g. an optional gem that is not installed) stopped the server (transport `stdio`), or gave an empty reply (`http`). The client gets the error.
-  * `server`: what a command prints (e.g. `--version`, `config completion`, the number of items of `node browse`) was written in the stream of the protocol (transport `stdio`), or lost for the client (`http`). It is in the result of the command. The output of a program that a command starts (e.g. `async`) goes to the standard error.
-  * `server`: the file of option `out.file` of a command is closed when the command ends: it stayed open, and its end could be missing until later.
-  * `server`: with `--ui.interactive=yes`, a command read the next message of the client as the answer of the user (transport `stdio`). It has no standard input.
-  * `server`: the value of a secret given in a command (e.g. `--password=transfer`) was hidden in the results of all the next commands, also of other clients, until the end of the server (e.g. a field `transfer_id` was shown as `***_id`). It is hidden in the result of this command, and in the logs.
-  * `server`: arguments and short options that the command did not use were ignored. The result is an error, with the result of the command, which was executed without them.
-  * `server`: `--out.fields` applies to the result of a command (list or single object), as on the command line with format `json` (it was ignored).
-  * `server`: the options of a command (e.g. `--log.level`, `--ui.mode`, `--parser`, `--node-api`) changed the settings of the next commands, also of other clients: they are set back when the command ends. The server runs one command at a time.
-  * `server`: a long text (e.g. 200 KB) with many names of secrets (e.g. `token`, `access_key=`) in a command or its result kept all the clients waiting for minutes, or failed with `stack level too deep`, while the secrets to hide were searched. Same for the lines of the logs, of any command.
-* `config`:
-  * `ascp install` (also `transferd install`) on Windows, with gem `rubyzip` 3.10.2 or later: the archive of the SDK was refused (`invalid archive: Zip consistency problem: entries do not match the central directory`).
-  * `ascp install` (also `transferd install`) with `--http.retry_on_error=yes` (formerly `--http-options.retry_on_error=yes`): when the download of the SDK archive was retried after an error, the new attempt was appended to the bytes already received, and the archive was corrupt.
-  * `ascp logs` (also `server logs`): log files with the line endings of Windows (CR LF) are read as the others: the role and the user of a session were wrong (e.g. `server` instead of `client`).
-  * `tokens list`: the information decoded from the token is shown, e.g. `exp` and `sub` of a JWT (it was not).
-  * `tokens show <ID>`: an identifier with a path (e.g. `../<FILE>`) read a `.txt` file outside of the cache folder: it is refused.
-  * `preset secure`, and the automatic move of secrets to the vault by `preset set` and `preset ask`: all secret options are moved, e.g. `token`, `api_key`, `private_key`, `passphrase` (only the ones ending with `password` or `secret` were moved, the others stayed in clear). A reference, e.g. `@file:<FILE>` or `@env:<NAME>`, is not moved: it was no longer evaluated once in the vault.
-  * `preset set <NAME> <PARAM> <VALUE>`: the value of some secret parameters (e.g. `node_password`) was in clear in the logs, at level `info`, also the former value (level `warn`). It is hidden.
-  * `preset get`: a value stored as a list (e.g. `ssh_keys`) or a Boolean is shown (it failed: `expecting type Hash`).
-  * `preset get <NAME> <OPTION>.<KEY>` (e.g. `ui.command`): a key given with a dot path, which `preset set` stores in the value of the option, is found (it failed: `no such option`).
-  * `vault` type `1password` with `source` `api`: the values of the secrets read were in logs at level `debug`. Change the secrets if such logs were shared.
-  * `vault field <LABEL>` and `vault overview`, with a store of type `vault` (HashiCorp): failed with `path shall be <mount>/<path>`.
-  * `preset secure`: failed silently when no vault is configured, and did not tell which secrets stayed in clear in the preset (e.g. in an option of type `Hash`). It is now an error, and a warning gives their names.
-  * `preset set` and `preset ask`: when the secret could not be moved to the vault (e.g. wrong password), it stayed in clear in the preset. The preset is not modified.
-  * Option `vault`, deprecated form with one parameter at a time (e.g. `--vault.type=file --vault.file=<FILE>`): the secrets could go to another vault than the one given.
-  * `vault` type `system` (macOS): a secret with an empty text (e.g. `username`) was created in the default keychain with wrong attributes. An existing label is refused, also with another `username`, and `url`, which was lost, is refused.
-  * `vault` type `file`: changes by several threads, or a change of password during another change, could lose secrets. A vault file that is a symbolic link stays a link.
-  * `vault` type `secret_service`: a secret with several lines could be listed as another one.
-  * `vault` type `keeper`: a standard field that has a label is also found by its type (e.g. `password`).
-  * `vault delete`, with a store of type `1password`: a missing item is an error. With `source` `api`: the requests of several threads were mixed, and `token` accepts `@file:<PATH>`.
-  * `vault` type `vault` (HashiCorp):
-    * `allowed_prefixes` could be bypassed with a path that contains encoded characters.
-    * A redirect to another server is refused: the token was sent to it.
-    * The token of the user (`VAULT_TOKEN`, `~/.vault-token`) is no longer sent before the login with `approle`.
-    * Proxy and timeouts of option `http` are used.
-    * `vault list` and `vault overview`: a secret that the token cannot read is skipped, with a warning.
-  * `sync translate`: the value of an integer option (e.g. `--pending-max=10000`) is an `Integer` in the result (it was a `String`, which `async` refuses), and a value that is not an integer is refused. `--support-resume` sets `resume.enabled` (resume was lost). `--support-resume`, `--local-move-cache-timeout` and `--remote-move-cache-timeout` take a value only with `=`, as `async` does: without it, the default of `async` is used (the next argument was taken as the value).
-* `sync`:
-  * An error of `async` before the start of the session is displayed: it was hidden by an error of `ascli` (`NoMethodError`).
-  * The schema of the `conf` format (`config sync spec`) is checked against `async`: defaults of `resume.min_size` and `resume.max_age` are integers, defaults of `remote_preserve_acls` and `remote_preserve_xattrs` are `none`, options translated: `--token`, `--db-cache-size`, `--stat-cache-size`, `--remote-stat-cache-size`, `--check-sshfp`, `--file-manifest-path`, `--ascp-dir`, `--monitor-buffer-size`, `--notifications-sharing-retry-max`, `--ignore-remote-host-sync-name`, `--exclude-dirs-older-than` (a time gives `absolute`, a duration `relative_seconds`), value ranges documented. Issue of `async`: `exclude_dirs_older_than.relative_seconds` is passed on as a time since epoch, not as a duration: prefer `absolute`.
+  * `faspex5` and `aoc` `packages receive ALL`: with all agents, a failed transfer does not stop the next ones, and each failure is displayed with its package.
+  * Several transfers in one command: each one uses the value of option `ts` given by the user.
+  * Agent `node`: a transfer whose status cannot be read any more ends with an error, `ascli` waited forever.
+  * Agent `transferd`: a transfer is no longer reported as successful when the daemon stops before the end. The error of a session is given, and the files of the daemon are deleted.
+  * Agent `httpgw`: an upload refused or interrupted by the gateway was reported as successful. Empty files are sent, and the names of the files of a folder no longer have the full local path.
+  * Agents `connect` and `desktop`: a transfer that is paused, or tried again, is followed until its end.
 * `aoc`:
-  * `automation workflows list` and `automation instances list`: only the first page was listed (20 items by default). All items are now listed, unless `--query` has `max` or `pmax`. Same for `user file_upload_notifications list` and `admin workspace dropbox list`.
-  * `--secret=PRESET` without a preset for the URL and access key of the node: the text `PRESET` was sent as the secret. Now no secret is used (bearer token of the user, or an error when the command needs the secret).
-  * `--secret=PRESET`: the `password` of the preset was used as stored, so a reference (e.g. `@vault:`) was sent instead of the secret. It is now read as `@preset:<NAME>.password`.
-  * `packages send` with a `metadata` that is neither a `Hash` nor an `Array`: the error gives the reason (it was a bug of `ascli`: `undefined local variable`).
-  * `packages receive` with the metadata file of a package (key `inf` of option `package_folder`): the identifier of a package returned by the server must be a plain file name, else the file could be written outside of the destination folder.
-* `ats`:
-  * `api_key` without option `instance`, on an IBM Cloud account without ATS instance: it says so, a request without instance was sent.
+  * `automation workflows list`, `automation instances list`, `user file_upload_notifications list` and `admin workspace dropbox list`: all items are listed, instead of the first page.
+  * `--secret=PRESET`: a reference in the preset (e.g. `@vault:`) is evaluated.
+* `config`:
+  * `ascp install` and `transferd install` on Windows: the archive of the SDK was refused with recent versions of gem `rubyzip`.
+  * `preset secure`, `preset set` and `preset ask`: all secrets are moved to the vault (e.g. `token`, `private_key`), and a failure is reported. Some stayed in clear without message.
+  * `preset get`: shows lists, Booleans, and a key given with a dot-path.
+  * `vault`: several fixes for types `file`, `system`, `secret_service`, `1password`, `keeper` and `vault` (HashiCorp).
 * `console`:
-  * `transfer current list`: a date without time of day in `from` or `to` of option `query` (e.g. `2026-11-30`) is midnight UTC (it was midnight in local time).
+  * `transfer current list`: a date without time in `from` or `to` is midnight UTC, it was local time.
 * `faspex5`:
-  * `packages send`: field `recipient_types` applies to all lists of recipients. It applied only to the first one: e.g. with `recipients` and `private_recipients`, the second list was looked up in contacts of all types.
-  * `shared_folders list`, `invitations list`, `admin nodes shared_folders list` and `user list`, and `list` of `members` and `saml_groups` of `admin shared_inboxes` and `admin workgroups`: all items are listed, with the total, and `max` and `pmax` of option `query` apply. Only the first page of the server was listed.
-  * `shared_folders browse`: a shared folder after the first page of the server (20 items) was not found.
-  * Browse with `recursive` and `paging` set to `false`: each folder is listed from its first item (the first items of the second folder and next ones were missing).
-  * `packages receive` and `packages browse`: a package with several recipients was refused (`403 Forbidden`) to a user who is not the first recipient, unless admin.
-  * `packages send` with option `shared_folder`:
-    * The password of encryption at rest (`--ts.content_protection_password`) was ignored: the files were stored in clear, also in a package declared as encrypted (`ear_enabled`). It is now sent to Faspex, and encryption without password is refused before the package is created.
-    * The command waited forever when the transfer was stopped or timed out. A transfer that fails is now an error (exit code 5): only the status was displayed.
-    * An unknown shared folder, or a missing list of files, is refused before the package is created: an empty package was left on the server.
-    * A file or folder not found in the shared folder is refused before the package is created. Faspex can accept it: the package was then sent, and shown as completed, without the file.
-  * `packages delete` with a list of package IDs, as documented, was refused (`must be String`): use option `bulk`, e.g. `packages delete @lines:@stdin: --bulk=yes`.
-  * `packages status` with a list of status: ends with an error if the upload ends with another status (it waited forever).
-  * A short interruption of the server no longer stops a command that waits for a package or a job.
-* `faspex5`, `aoc`:
-  * `gateway`: errors have the format of Faspex 4, so that Faspex 4 clients display them.
-* `httpgw`:
-  * Upload: an error sent by the HTTP Gateway just before it closes the connection (e.g. transfer spec refused, `ascp` failed) was ignored, the transfer was reported as successful, or failed with only `Broken pipe`. An upload that the gateway did not acknowledge completely is also an error. The exit code is the one of a transfer error (5).
-  * Upload: an empty file is created at the destination (it was ignored). The files of a folder are named from this folder, e.g. `<FOLDER>/<FILE>`: the full local path was sent, and created at the destination. Two files with the same name are refused: the gateway ended after the first one.
-  * Download of a file of type JSON that is not a single JSON document (e.g. JSON lines): it failed with `JSON::ParserError`.
-  * A URL that is not of an HTTP Gateway (e.g. a web page answers) is reported as such: it failed with `undefined method 'any?' for nil`.
-* `httpgw` (agent):
-  * The name of the package used as name of the zip file must be a plain file name.
+  * `packages receive` and `packages browse`: a user who is not the first recipient of a package was refused.
+  * `packages send` with `shared_folder`:
+    * **The password of encryption at rest (`--ts.content_protection_password`) was ignored, and files were stored in clear.** It is now used. Packages already sent this way are in clear: delete them, or send them again.
+    * A missing file, or an unknown shared folder, is refused before the package is created. A transfer that fails is an error, the command waited forever or ended without error.
+  * `packages send`: `recipient_types` applies to all lists of recipients.
+  * `packages delete` with a list of identifiers was refused.
+  * Lists of shared folders, invitations, users, members and groups: all items are listed, instead of the first page. Same for a recursive browse without paging.
+  * A short interruption of the server no longer stops a command that waits.
+* `mcp server`:
+  * The options and secrets of a command no longer affect the next ones.
+  * The client gets what a command prints, and its errors: some stopped the server.
+  * `--out.fields` applies to results, and an argument that is not used is an error.
 * `node`:
-  * `access_keys do <ACCESS_KEY> sync` with the secret of the access key (and `ats`, `aoc admin node do` with a secret): the folder was ignored, and **the root of the storage was synchronized** (`push`, `pull` and `bidi`). It uses the path of the folder now, with a token limited to it. Not changed with a bearer token.
-  * `sync bidi` (**gen3**): refused by the server (`async failed`): the token was requested for the local path instead of the remote folder.
-  * `access_keys do <ID> permission list`: when a page of the list cannot be read, the command fails with the error (the permissions already read were displayed with a warning and exit code 0).
-  * `browse` (Gen3) with `recursive`: all items of a folder with several pages are listed (the items of the previous folders were counted, and the end of the list was missing).
-  * Option `dynamic_key`: `upload` and `download` failed with `failed to authenticate`, because the public key was sent in a field that the node ignores. If the node does not register the key (feature disabled, or HSTS before 4.4.6), an error tells it. Now described in the manual.
+  * **`access_keys do <ACCESS_KEY> sync` with the secret of the access key synchronized the root of the storage instead of the given folder** (also `ats` and `aoc admin node do` with a secret). Check the destination of previous executions. Access with a bearer token is not concerned.
+  * `sync bidi` was refused by the server.
+  * `browse` with `recursive`: all items of large folders are listed.
+  * Option `dynamic_key`: `upload` and `download` failed to authenticate.
 * `orchestrator`:
-  * An error of the API is reported also with HTTP code 200 (default of Orchestrator), it was shown as a result. The reason why a work order is not started or failed is given (`status_details`, was empty).
+  * An error that Orchestrator returns with HTTP code 200 is reported as an error, with its reason.
 * `preview`:
-  * `scan`, `events`, `trevents` with access to the files by the Node API (`file_access` `remote`): no preview was generated, without error, because the type of a file was read before its download. It is found with the name and the MIME type, then checked with the content.
-  * A missing font (option `thumb_text_font`, for the previews of texts) is reported when the command starts, as a missing tool: all previews were skipped, without error. The font is not needed with `--skip.types=@list:,plaintext`.
-  * `--skip.types`: the previews of these types were still generated (only the check of their tools was skipped).
-  * A tool (e.g. `soffice`, `ffmpeg`) that never ends on a file blocked `scan`, `events` and `trevents`: it is now stopped after 600 seconds, with the processes that it started, and the file gets the error image. New option `tool_timeout` changes this maximum time (in seconds).
-  * A text file with long lines (more than 32768 characters in the first page, e.g. minified JSON, or 60 lines of 600 characters) had no preview (`TextGlyphLimitExceeded`).
-  * Generation of previews (`scan`, `events`, `trevents`, `test`, `show`), at every security level: the files of the storage were given to the tools without restriction, so a user who can upload a file to the storage read local files of the host of `ascli` in the previews. The text of a text file was given to ImageMagick on the command line: a file containing `@<PATH>` read that local file into its preview, and `%` escapes were interpreted. Images were read in the format that ImageMagick found in the content (a SVG, also named `.png`, drew a local file and started Inkscape), with their name expanded (a name with `%d` read another file of its folder), and videos in the format that `ffmpeg` found (a list of files `ffconcat` named `.mp4` read another file of its folder). Now the text is read from a file, rendered as it is (its first line was also cut at the top); the format of an image is found in its content and given to ImageMagick, which reads the file through a link with a fixed name and runs with a security policy of the plugin (only the formats of the conversion, no external program, no network); PDF is converted with `pdftoppm` (poppler) when it is found; `ffmpeg` and `ffprobe` read only the local file, in a format of video or audio container. SVG, PostScript and EPS are converted in a sandbox.
-  * `scan`, `events`, `trevents` (remote Node API access): a downloaded file whose name has only letters, digits and `_` (no extension) was deleted after its first preview, so its second preview (e.g. the video preview of a video) was the error image. The temporary folder of a generation had that name.
-  * `scan`, `events`, `trevents` (remote Node API access): the name and the identifier of a file returned by the Node API must be a plain file name: a name with `../` made the cleanup delete a file outside of the temporary folder, and an identifier with `../` designated a preview folder outside of it.
-  * `scan`, `events`, `trevents` on Windows: option `root_url` accepts a local folder with a drive (e.g. `file:///D:/storage`): it was refused (`not local storage`).
-  * `scan` of the storage root (default path) deletes the previews of the files that no longer exist (they were kept).
-  * `scan`, `events`, `trevents` with local access to the files: no preview was generated, without error, when the root of the storage was, or was in, a symbolic link (e.g. a mount), or was `/`.
-  * `scan`, `events`, `trevents` with access by the Node API and asynchronous transfers (`--transfer.asynchronous=true`, the default of `mcp server`): the files were converted before the end of their download. The command waits for its transfers.
-  * `scan`, `events`, `trevents`: the result tells how many previews were generated, or replaced with the error image, and how many files failed, e.g. `scan finished (previews generated: 12, files failed: 1)`. The log of an error has the path of the file.
-  * `events`, `trevents`: only a file or folder that no longer exists is skipped, any other error of the Node API is raised (it was silently taken as a deleted file).
+  * `scan`, `events` and `trevents`: no preview was generated, without error, with access to the files by the Node API, with a storage in a symbolic link, or without a font. The result now gives the number of previews generated and of failures.
+  * `--skip.types` skips the generation of these previews.
+  * A tool that never ends no longer blocks the command.
+  * Text files with long lines have a preview. `scan` of the whole storage deletes the previews of deleted files.
 * `server`:
-  * `logs`: the argument `-` is refused with an error (the command never ended).
-  * Transfer with an `https` URL and a token (Web Socket Session): the user of the transfer is option `username`, else `xfer`: it failed with `Missing mandatory parameter: remote_user`.
-  * The detection of an SSH server (also `config detect`) has a timeout of 5 seconds, and closes its connection: a host that does not answer blocked it.
-  * An empty or unreadable default public key file (e.g. `~/.ssh/id_ed25519-cert.pub`) is logged as a warning (was an error at each command, even when the authentication succeeded).
-  * Windows SSH servers: messages with non-ASCII characters no longer cause encoding errors, and an invalid file name or path is reported as not found.
-* `shares`:
-  * `admin user|group all transfer_settings <ID> delete` shows `deleted`: it showed an identifier `null`.
-* `transferd`:
-  * `install`: the hard links of the archive are skipped (they were written as empty files).
+  * Transfer with an `https` URL and a token works without user name.
+  * The detection of an SSH server ends after 5 seconds if the host does not answer.
+* `sync`:
+  * An error of `async` before the start of the session is displayed.
+* Security:
+  * `mcp server` and levels `medium` and `high`: a client could get secrets of the configuration sent to a host of its choice, read or write local files outside of the allowed folders, or start local programs. All requests, transfers and local paths are now checked.
+  * Transfers, at all levels: a server could change the direction of a transfer, and so receive local files, or give parameters that act on the local host. The direction is the one of the command, and such parameters are ignored.
+  * `preview`: a file sent to the storage by a user could show local files of the host in its preview. Files are now converted with restrictions.
+  * Web login and local web servers: `ascli` listens on all addresses of `localhost`, or stops with an error. Another user of the computer could receive the result of the login.
+  * REST calls: credentials are not sent to another server after a redirect.
+  * Secrets: hidden in more cases in logs, in error messages, and in the email of a transfer (option `notify`). **If you shared logs of level `debug` made with a vault of type `1password` with `source` `api`, change the secrets that were read.**
 
 ### Breaking Changes
 
+* `aoc`, `faspex5`: an item given by name (`%name:`, recipients, workspace, shared inbox...) is selected by its whole name, without regard to case. A part of the name was enough, so another item could be deleted, or a package sent to another person. For users and contacts, give the email or the name. Check the names in your scripts: the error lists the names that contain the text.
+  * `aoc`: `%<FIELD>:<VALUE>` compares the given field (e.g. `%email:`), it was ignored for most resources.
 * `ascli`:
-  * Security level `high` (default of `mcp server`): these commands are refused. Use level `medium` for `preview scan`, `events`, `trevents`, `check`, `test`, `show`, `config documentation`, `config ascp info`, `config ascp logs find`, `transferd service status` and `versions`, the display of an image in a browser (`http(s)` URL only), and for agent `transferd` and commands `transferd info` and `transfers show|cancel` with a `url` whose host is local (by its addresses) or does not resolve. Option `reencode_ffmpeg` of `preview` is available at level `low` only.
-  * Option `ts` at security levels `medium` and `high`: a key that is not a parameter of the transfer spec (`--ts=help`), and parameters `use_system_ssh` and `ssh_private_key_path`, are refused: use level `low`. For a key file, give the key in `ssh_private_key` (e.g. `@file:` of a file in `security.allowed_paths`). These parameters are also ignored in the transfer spec of a server.
-  * Agent `transferd` with the `url` of a remote host no longer starts a local daemon when nothing answers there (error). Parameter `name` of `transferd service` accepts only unit names.
-  * Security levels `medium` and `high`: option `ca_file` of `transferd` and parameter `ca_file` of agent `transferd` are refused on the command line: set them in a preset of the configuration. Level `medium`: `transferd service status` with a `service.unit_dir` other than the default needs that folder in `security.allowed_paths`.
-  * Security levels `medium` and `high`: `--lock.port` (also `--lock=<PORT>` and `--lock-port`) and `--temp=<FOLDER>` are refused on the command line (also in `extra_args` of `mcp server`): set them in the configuration or the environment (`ASCLI_LOCK`, `ASCLI_TEMP`).
-  * Security level `medium`: the local files sent by an upload must be in `security.allowed_paths` (option `security`), as for `@file:`. Add the folders of the files to send to `allowed_paths`, or use level `low`.
-  * Security level `medium`, `sync` commands: the local folder must be in `security.allowed_paths` (pushed) or `security.writable_paths` (written), and the database of the session in `writable_paths`: to push a folder that is not writable, set `local_db_dir` in `sync_info`. Parameters `ascp_dir`, `transport.raw_options`, `watchd`, `local_apply_docroot`, `local_db_store_dir`, and keys that are not known parameters of `async`, need level `low`.
-  * Security level `medium`: an upload that removes or moves its sources (`remove_after_transfer`, `move_after_transfer`, `delete_source`...) needs them in `security.writable_paths`; a folder with a link that leads outside of `security.allowed_paths` is sent only with `symlink_policy` `skip` or `copy`; a download refuses `symlink_policy` `copy`; parameter `trusted_certs` of agent `direct` needs level `low` (or a preset of the configuration).
-  * Security levels `medium` and `high`: `config preset show`, `get`, `overview` and `lookup` show only the values of `url`, `username` and comments (`config vault show` and `list`: `label`, `id`, `url`, `username`, `description`), and `--out.secrets=yes` is refused: use level `low` to read the other values of the configuration.
-  * Security levels `medium` and `high`: a value of option `secret` read from the configuration (e.g. in the preset of Aspera on Cloud) is refused for a node whose URL is not in the configuration. Set `secret` to `PRESET`, with a preset for the node (`url`, access key as `username`, secret as `password`).
-    The transfers of such a node go to its transfer endpoint (`transfer_url`) only if it is the host of the node or a value of the configuration (e.g. `ts.remote_host` in the preset of the node), and `files transfer push|pull` to a node whose URL is in the configuration.
-  * Agent `direct`: `ascp_args` contains only options (sources and destination follow `--`).
-  * Security levels `medium` and `high`: a plugin outside of the gem that sends a secret of the configuration to a URL fixed in its code, and not the default of an option, must declare it with `Security#service_url` (see `docs/PLUGIN_API.md`), else the request is refused.
-  * Security levels `medium` and `high`: these commands are refused, use level `low`: `config open`, `config test throw`, `config tokens flush`, `config ascp install`, `node asperabrowser`, `node telemetry`, `transferd install`, `transferd service install`, `configure`, `uninstall` and `use`, and URL scheme `local:` of `server`.
-  * Security levels `medium` and `high`, option `http` given by a client: `retry_max` is at most 3, `retry_sleep` and `open_timeout` 60 seconds, `read_timeout` and `write_timeout` 5 minutes. Set larger values in the configuration of the server.
-  * Security levels `medium` and `high`, plugin `server`: keys of option `ssh` (and `ssh_options`) not in its schema (e.g. `proxy`, `config`, `verify_host_key`) and `use_agent` are refused. The paths of option `ssh_keys` are checked against `security.allowed_paths` (refused at level `high`), unless they are read from the configuration. With a `url` that is not in the configuration, a key path of the configuration is refused, and the default keys (`~/.ssh/id_*`), `~/.ssh/config`, the agent of the operator and the keys of `ssh_options` (e.g. `keys`, `key_data`) are not used.
-  * Proxy of REST calls (option `http_proxy`, now `http.proxy.url`): environment variable `http_proxy` is no longer set, so the processes started by `ascli` do not receive it. With a PAC script (`fpac`, now `http.proxy.pac`), `DIRECT` is a direct connection (it was the proxy of environment variable `http_proxy`, if any), and the script receives the URL with its scheme (`https`: it was `http` for any URL). A proxy URL without scheme, e.g. `proxy.example.com:3128`, is refused: it was ignored, and the connection was direct.
-  * Option `-N` (`--no-default`) skips also the global default preset, as the manual describes it. To skip only the one of the plugin: `-N -P@preset:default.config`.
-  * Plugin folders (option `plugin.folder`, not on Windows): a folder or a plugin that the group or others can write, or that is owned by another user than the current one or `root`, is not used: another user could make `ascli` run code as the current user. The message gives the command to fix it, e.g. `chmod -R go-w <FOLDER>`.
-  * Plugins of a plugin folder: an option that `ascli` or a mounted plugin also declares must have the same definition (the description can differ), else the plugin cannot be loaded. The definition declared first was used, without message.
-  * Expressions `@ruby:` and plugins outside of the gem: a library that they use must be loaded with `require` (e.g. `@ruby:'require "csv"; ...'`). Libraries such as `csv`, `erb`, `webrick` or `net/ssh` were loaded by every command, they are now loaded only when `ascli` uses them.
-  * Option `log.format`, custom formatter with `@ruby:`: the severity is a `String` (e.g. `'DEBUG'`), as in the documentation of Ruby, and `'ANY'` for level `unknown`. It was a `Symbol`: a comparison such as `s == :DEBUG` must be changed.
-  * `--out.fields` with one field, on a single object, with format `json`, `yaml`...: the result is the value of the field (e.g. `"4.4.6"`), as for a list. It was the whole object: a script that reads the field in the object (e.g. `--fields=version --format=json | jq -r .version`) must select no field, or several.
-  * Option `ts`: a value of `compression` that is not a method name (e.g. `1`), or of `target_rate_percentage` that is not an integer (e.g. `"50"`), is refused, also in a preset. They were accepted.
-  * Plugins outside of the gem: the methods that the gem added to classes `Hash` (`deep_merge`, `deep_do`, `symbolize_keys`, `stringify_keys`) and `String` (`snake_to_capital`, `capital_to_snake`) are now refinements: add `using Aspera::HashExt` or `using Aspera::StringExt` in the files that use them. Method `start` of the transfer service (`transfer.start`) requires parameter `direction` (`send` or `receive`).
-  * Plugins outside of the gem: an option that a plugin declares only during a command (`options.declare` in an action) is refused as unknown before the command. Declare it in the class (`option`).
-* `config`:
-  * `plugins show`: `source` is `builtin` for a plugin of the gem (was `gem`), and `local` or `market` for a plugin of a plugin folder (was the folder, which `path` gives).
-* `preview`:
-  * Images: only the formats found in the content are converted: JPEG, PNG, GIF, BMP, WebP, HEIC, AVIF, JPEG 2000, TIFF, QOI, PSD, XCF, DPX, Cineon, EXR, Radiance HDR, DICOM, FITS, TGA, ICO, CUR, PCX, SGI, Sun Raster, DDS, PBM, PGM, PPM, PAM, PFM, and camera RAW (with an ImageMagick built with LibRaw). Other images get the error image. Fonts and other formats that ImageMagick converted with external programs are no longer previewed. A PDF must start with `%PDF-`.
-  * SVG, PostScript and EPS are converted only in a sandbox, by `rsvg-convert` (librsvg) and `gs` (Ghostscript), without network nor access to other local files. Linux: install `bwrap` (package `bubblewrap`). macOS: `sandbox-exec`, part of the system. Without a sandbox that works (e.g. on Windows), or without these programs, they get the error image. There is no option to convert them without sandbox. The PNG preview of a small SVG has the size of option `thumb_img_size` (it had the size of the SVG).
-  * PDF and office documents: install poppler (`pdftoppm`, package `poppler-utils`). Without it, ImageMagick and Ghostscript convert PDF, as before, and a warning is logged.
-  * When ImageMagick does not apply the security policy of the plugin (e.g. on Windows, or when a policy of the system allows all formats), images, text and PDF (without `pdftoppm`) get the error image.
-* `aoc`, `faspex5`: an item given by name must be given by its whole name, without regard to case. A part of the name was enough when a single item contained it: a command could delete, modify or use another item, and a package could be sent to another person. The error now gives the names that contain the text.
-  * `aoc`: `%name:<VALUE>`, option `workspace`, `dropbox_name` in option `query`, `recipients` and `bcc_recipients` of a package, and `with` of a shared folder. For users and contacts, the value is the email or the name. An email that is only a part of the one of a contact is now a new external contact.
-  * `aoc`: `%<FIELD>:<VALUE>` compares the given field (e.g. `%email:`, `%host:`): it was ignored for most resources. A membership has no name: `%name:` does not select it, use its identifier, or another field (e.g. `%member_id:`).
-  * `faspex5`: recipients of a package given as text: name or email of a contact.
+  * Web login (`--auth=web`): log in once by hand after the upgrade, before scheduled scripts run, as cached tokens of previous versions are not used. Other methods get a new token automatically.
+  * Proxy given by option (`http_proxy`, now `http.proxy.url`): it is no longer copied to environment variable `http_proxy` for the processes started by `ascli`. If they need it, export the variable: `ascli` also uses it. A URL without scheme (e.g. `proxy.example.com:3128`) is refused, it was ignored.
+  * `--out.fields` with one field, on a single object, with format `json` or `yaml`: the result is the value of the field, as for a list. In scripts such as `--fields=version --format=json | jq -r .version`, use `jq -r .` instead.
+  * Formats `table` and `csv`: a `null` value is displayed as `<null>`, it was empty.
+  * Option `-N` also skips the global default preset. To skip only the one of the plugin: `-N -P@preset:default.config`.
+  * Option `ts`: `compression` is a method name and `target_rate_percentage` an integer, other values are refused.
+  * Agent `transferd` with the `url` of a remote host no longer starts a local daemon when that host does not answer.
+  * Agent `direct`: `ascp_args` contains only options, not files.
+* `preview`: formats are found in the content of the files, and converted with restrictions. When a file cannot be converted, it gets the error image. After the upgrade, run `ascli preview check`: it tells if a tool is missing (except the ones for SVG and PostScript).
+  * PDF and office documents: poppler (`pdftoppm`) is recommended. Without it, ImageMagick and Ghostscript are used, with a warning.
+  * SVG, PostScript and EPS: only in a sandbox, not on Windows. Install `rsvg-convert` and `gs`, and on Linux `bwrap`.
+  * Images: only usual formats, and camera RAW. Fonts are no longer converted.
+  * Windows: images and text usually get the error image, as ImageMagick does not apply the security policy of the plugin.
+* Plugins of a plugin folder, and expressions `@ruby:`:
+  * A folder that the group or others can write, or that belongs to another user (except `root`), is not used (not on Windows). The message gives the command to fix it.
+  * Libraries that they use (e.g. `csv`, `erb`) must be loaded with `require`. A custom `log.format` receives the severity as text (e.g. `'DEBUG'`).
+  * An option must be declared in the class, not during a command, and with the same definition as the option of the same name of `ascli`.
+  * Methods added to `Hash` and `String` (e.g. `deep_merge`, `symbolize_keys`): add `using Aspera::HashExt` or `using Aspera::StringExt`.
+  * `transfer.start` requires parameter `direction` (`send` or `receive`).
+  * Security levels `medium` and `high`: a secret sent to a URL fixed in the code of a plugin must be declared with `Security#service_url`, see `docs/PLUGIN_API.md`.
+* Security levels `medium` and `high` only (`high` is the default of `mcp server`). Nothing changes at level `low`, the default of the command line. See the manual, section "Security Level":
+  * `high`: these commands are refused, use level `medium`: generation of previews (`preview scan`, `events`, `trevents`, `check`, `test`, `show`), `config documentation`, `config ascp info`, `config ascp logs find`, `transferd service status` and `versions`.
+  * `medium` and `high`: these commands are refused, use level `low`: `config open`, `config tokens flush`, `config ascp install`, `node asperabrowser`, `node telemetry`, and the commands of `transferd` that install or configure.
+  * `medium`: the local files of transfers and `sync` must be in `security.allowed_paths` (read), and `security.writable_paths` (written, moved or removed).
+  * `medium` and `high`: the values of presets are hidden, except `url` and `username`. `--out.secrets=yes` is refused.
+  * `medium` and `high`: options that open a port, choose a folder of temporary files, a certificate authority, a key file or a proxy, and unknown keys of `ts`, are refused: set them in the configuration, or use level `low`. The retries and timeouts of option `http` are limited.
+  * `medium` and `high`: a value of option `secret` is used only for a node whose URL is in the configuration: set it to `PRESET`, with a preset for the node.
 
 ## 4.30.0
 
