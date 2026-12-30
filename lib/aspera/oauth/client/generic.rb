@@ -23,7 +23,7 @@ module Aspera
       )
         Aspera.assert_type(cache_ids, Array) { 'cache ids' }
         basic_client_id = base_params.dig(:auth, :username) if base_params.dig(:auth, :type).eql?(:basic) && base_params.dig(:params, :client_id).nil?
-        super(**base_params, cache_ids: [grant_type&.split(':')&.last, Base.id_digest(apikey), response_type, *cache_ids, Base.client_id_digest(basic_client_id)], credential: apikey)
+        super(**base_params, cache_ids: [grant_type&.split(':')&.last, Base.id_digest(apikey), response_type, receiver_client_ids, basic_client_id, *cache_ids], credential: apikey)
         @create_params = {
           grant_type: grant_type
         }

@@ -54,6 +54,12 @@ RSpec.describe(Aspera::OAuth::Base) do
     value && JSON.parse(value)
   end
 
+  # @param code [String] HTTP code
+  # @return [Aspera::Rest::CallError] Error with an answer of the server
+  def call_error(message, code)
+    Aspera::Rest::CallError.new(messages: [message], response: instance_double(Net::HTTPResponse, code: code))
+  end
+
   # Answers of the OAuth server, by grant type: Hash, or Exception to raise
   # Grant type of each token creation call is recorded in `@grants`
   # @param answers [Hash{String => Object}]
@@ -194,16 +200,49 @@ RSpec.describe(Aspera::OAuth::Base) do
       Aspera::OAuth::Generic.new(grant_type: 'client_credentials', base_url: 'https://example.com/oauth2', params: params).instance_variable_get(:@token_cache_id)
     end
 
-    it 'has a token for each API client of the same server and user, with a digest of fixed size of the client' do
-      expect(cache_id(client_id: 'client_a')).not_to(eq(cache_id(client_id: 'client_b')))
-      expect(cache_id(client_id: 'client_a')).to(eq(cache_id(client_id: 'client_a')))
-      digest = OpenSSL::Digest::SHA256.hexdigest('client_a')[0, 8]
-      expect(cache_id(client_id: 'client_a', scope: 'user:all')).to(eq("token_example_com_generic_client_credentials_#{digest}_user_all"))
-      expect(cache_id(client_id: SecureRandom.uuid).length).to(eq(cache_id(client_id: 'a').length))
+    # @return [String] Identifier of the token in cache, with other parameters of the creator
+    def id_for(base_url: 'https://example.com/oauth2', **options)
+      Aspera::OAuth::Generic.new(grant_type: 'client_credentials', base_url: base_url, **options).instance_variable_get(:@token_cache_id)
     end
 
-    it 'keeps the identifier when there is no API client' do
-      expect(cache_id(scope: 'user:all')).to(eq('token_example_com_generic_client_credentials_user_all'))
+    it 'has a token for each API client of the same server and user, with an identifier of fixed size' do
+      expect(cache_id(client_id: 'client_a')).not_to(eq(cache_id(client_id: 'client_b')))
+      expect(cache_id(client_id: 'client_a')).to(eq(cache_id(client_id: 'client_a')))
+      expect([cache_id, cache_id(client_id: SecureRandom.uuid, scope: 'https://www.example.com/auth/some.scope ' * 20)]).to(all(match(/\Atoken_[0-9a-f]{32}\z/)))
+    end
+
+    {
+      'port of the server'                   => [{base_url: 'https://example.com:8443/auth'}, {base_url: 'https://example.com:9443/auth'}],
+      'path of the server (e.g. AoC org)'    => [{base_url: 'https://example.com/oauth2/org1'}, {base_url: 'https://example.com/oauth2/org2'}],
+      'punctuation of the user'              => [{cache_ids: ['john.doe']}, {cache_ids: ['john_doe']}],
+      'case of the scope (e.g. access key)'  => [{params: {scope: 'node.AbC:user:all'}}, {params: {scope: 'node.aBc:user:all'}}],
+      'position of a value'                  => [{cache_ids: ['a', nil]}, {cache_ids: [nil, 'a']}],
+      'separation of values'                 => [{cache_ids: %w[a b]}, {cache_ids: ['a_b']}],
+      'receiver of a delegated token'        => [{receiver_client_ids: 'a'}, {receiver_client_ids: 'b'}],
+      'API key'                              => [{apikey: 'a'}, {apikey: 'b'}]
+    }.each do |difference, (first, second)|
+      it "has a token for each: #{difference}" do
+        expect(id_for(**first)).not_to(eq(id_for(**second)))
+      end
+    end
+
+    it 'has the same token for the same URL written in another way' do
+      expect(id_for(base_url: 'https://Example.com:443/oauth2/')).to(eq(id_for(base_url: 'https://example.com/oauth2')))
+    end
+
+    it 'saves with the token what it was obtained for, without the secrets' do
+      apikey = SecureRandom.alphanumeric(16)
+      creator = Aspera::OAuth::Generic.new(
+        grant_type: 'client_credentials', base_url: 'https://example.com/oauth2', apikey: apikey, cache_ids: ['user1'], params: {client_id: 'app', client_secret: refresh_token, scope: 'all'}
+      )
+      allow(creator.api).to(receive(:create).and_return(instance_double(Net::HTTPResponse, body: JSON.generate({'access_token' => new_token}))))
+      creator.token
+      saved = store.data.values.first
+      expect(JSON.parse(saved)['cached_for']).to(eq(
+        'url' => 'https://example.com/oauth2', 'grant' => 'generic', 'ids' => ['client_credentials', described_class.id_digest(apikey), 'user1'], 'client_id' => 'app', 'scope' => 'all'
+      ))
+      expect(saved).not_to(include(apikey))
+      expect(saved).not_to(include(refresh_token))
     end
   end
 
@@ -328,12 +367,99 @@ RSpec.describe(Aspera::OAuth::Base) do
       expect(@grants).to(eq(['client_credentials']))
     end
 
-    it 'raises the error of generation, after a single attempt, and discards the cached token' do
+    it 'raises the error of generation, after a single attempt, and discards the cached token whose refresh token is refused' do
       cache('access_token' => valid_token, 'refresh_token' => refresh_token)
-      server('refresh_token' => Aspera::Rest::CallError.new('refresh'), 'client_credentials' => Aspera::Rest::CallError.new('generate'))
+      server('refresh_token' => call_error('refresh', '400'), 'client_credentials' => call_error('generate', '400'))
       expect { oauth.renew_token }.to(raise_error(Aspera::Rest::CallError, 'generate'))
       expect(@grants).to(eq(%w[refresh_token client_credentials]))
       expect(cached).to(be_nil)
+    end
+
+    it 'keeps the refresh token if the server does not give a new one (RFC 6749 section 6), with its expiration' do
+      expiration = (Time.now + 7200).utc.iso8601
+      cache('access_token' => valid_token, 'refresh_token' => refresh_token, 'refresh_expires_at' => expiration)
+      server('refresh_token' => {'access_token' => new_token})
+      2.times { oauth.renew_token }
+      expect(@grants).to(eq(%w[refresh_token refresh_token]))
+      expect(cached).to(include('access_token' => new_token, 'refresh_token' => refresh_token, 'refresh_expires_at' => expiration))
+    end
+
+    it 'replaces the refresh token by the new one, without the expiration of the former one' do
+      cache('access_token' => valid_token, 'refresh_token' => refresh_token, 'refresh_expires_at' => (Time.now + 7200).utc.iso8601)
+      server('refresh_token' => {'access_token' => new_token, 'refresh_token' => 'other'})
+      oauth.renew_token
+      expect(cached).to(include('refresh_token' => 'other'))
+      expect(cached).not_to(have_key('refresh_expires_at'))
+    end
+
+    %w[503 429].each do |code|
+      it "keeps the refresh token after a temporary error: #{code}" do
+        cache('access_token' => valid_token, 'refresh_token' => refresh_token)
+        server('refresh_token' => call_error('refresh', code), 'client_credentials' => call_error('generate', code))
+        expect { oauth.renew_token }.to(raise_error(Aspera::Rest::CallError, 'generate'))
+        expect(cached).to(include('refresh_token' => refresh_token))
+      end
+    end
+
+    it 'keeps the refresh token and does not generate a token (e.g. browser login) if the server cannot be reached' do
+      cache('access_token' => valid_token, 'refresh_token' => refresh_token)
+      server('refresh_token' => Errno::ECONNREFUSED.new)
+      expect { oauth.renew_token }.to(raise_error(Errno::ECONNREFUSED))
+      expect(@grants).to(eq(%w[refresh_token]))
+      expect(cached).to(include('refresh_token' => refresh_token))
+    end
+
+    it 'does not replace the cached token by an answer without token' do
+      cache('access_token' => valid_token, 'refresh_token' => refresh_token)
+      server('refresh_token' => {'ok' => false}, 'client_credentials' => {'ok' => false})
+      expect { oauth.renew_token }.to(raise_error(Aspera::AssertError, /No such field in answer/))
+      expect(cached).to(include('refresh_token' => refresh_token))
+    end
+  end
+
+  describe 'renewal by several processes or threads' do
+    let(:folder) { Dir.mktmpdir }
+
+    before { Aspera::OAuth::Factory.instance.persist_mgr = Aspera::PersistencyFolder.new(folder) }
+    after { FileUtils.rm_rf(folder) }
+
+    # Another process has its own object for the same folder
+    # @param token_data [Hash] Token saved by another process
+    def saved_by_another_process(token_data)
+      Aspera::PersistencyFolder.new(folder).put(oauth.instance_variable_get(:@token_cache_id), JSON.generate(token_data))
+    end
+
+    it 'uses the token renewed by another process, instead of the refresh token already used' do
+      saved_by_another_process('access_token' => valid_token, 'refresh_token' => refresh_token)
+      server({})
+      expect(oauth.token).to(eq(valid_token))
+      renewed = SecureRandom.alphanumeric(12)
+      saved_by_another_process('access_token' => renewed, 'refresh_token' => 'other')
+      expect(oauth.renew_token).to(eq(renewed))
+      expect(@grants).to(be_empty)
+    end
+
+    it 'renews the token when it is still the one rejected by the server' do
+      saved_by_another_process('access_token' => valid_token, 'refresh_token' => refresh_token)
+      renewed = SecureRandom.alphanumeric(12)
+      server('refresh_token' => {'access_token' => renewed})
+      oauth.token
+      expect(oauth.renew_token).to(eq(renewed))
+      expect(@grants).to(eq(%w[refresh_token]))
+    end
+
+    {'files' => -> { Aspera::PersistencyFolder.new(folder) }, 'memory' => -> { Aspera::PersistencyMemory.new }}.each do |name, cache|
+      it "generates a single token for several threads, with a cache in #{name}" do
+        Aspera::OAuth::Factory.instance.persist_mgr = instance_exec(&cache)
+        requests = Queue.new
+        allow(oauth.api).to(receive(:create)) do
+          requests.push(true)
+          sleep(0.05)
+          instance_double(Net::HTTPResponse, body: JSON.generate({'access_token' => SecureRandom.alphanumeric(12), 'expires_in' => 3600}))
+        end
+        expect(Array.new(4) { Thread.new { oauth.token } }.map(&:value).uniq.size).to(eq(1))
+        expect(requests.size).to(eq(1))
+      end
     end
   end
 

@@ -3,7 +3,6 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-require_relative '../../id_generator'
 require_relative '../../assert'
 require_relative '../../log'
 require_relative '../../persistency_memory'
@@ -11,7 +10,9 @@ require_relative '../../string_ext'
 require 'singleton'
 require 'base64'
 require 'json'
+require 'openssl'
 require 'time'
+require 'uri'
 using Aspera::StringExt
 module Aspera
   module OAuth
@@ -35,10 +36,15 @@ module Aspera
       EXPIRES_AT_FIELD = 'expires_at'
       # Expiration of the refresh token, if the server gives `refresh_expires_in` (e.g. Keycloak)
       REFRESH_EXPIRES_AT_FIELD = 'refresh_expires_at'
+      # Field added to the cached token creation response: what the token was obtained for (server, grant, client, scope...), see {Factory.cache_id}
+      CACHED_FOR_FIELD = 'cached_for'
       # Value of `refresh_token` of a server that does not give one
       REFRESH_NOT_SUPPORTED = 'not_supported'
 
-      private_constant :PERSIST_CATEGORY_TOKEN, :SPACE_BEARER_AUTH_SCHEME, :FIELD_PATH_SEPARATOR
+      # Hexadecimal characters of the digest in the identifier of a cached token (128 bits)
+      CACHE_DIGEST_LENGTH = 32
+
+      private_constant :PERSIST_CATEGORY_TOKEN, :SPACE_BEARER_AUTH_SCHEME, :FIELD_PATH_SEPARATOR, :CACHE_DIGEST_LENGTH
 
       class << self
         # Format a token for use in Authorization header
@@ -63,13 +69,22 @@ module Aspera
           return authorization.delete_prefix(SPACE_BEARER_AUTH_SCHEME)
         end
 
-        # Generate a unique cache id for a token creator
-        # @param url           [String] Base URL of the OAuth server
-        # @param creator_class [Class]  Class of the token creator
-        # @param params        [Array]  List of parameters (can be nested) to uniquely identify the token
-        # @return [String] a unique cache identifier
-        def cache_id(url, creator_class, *params)
-          return IdGenerator.from_list(PERSIST_CATEGORY_TOKEN, url, Factory.class_to_id(creator_class), params)
+        # Identifier of a token in the cache: also the name of its file.
+        # A digest of all that the token was obtained for, without loss (case, punctuation, position of absent values): two different tokens do not have the same.
+        # It is not readable: the cached token has the same information in field `cached_for`, displayed by `config tokens list`.
+        # @param cached_for [Hash] What the token is obtained for: values that JSON can represent, always the same keys, in the same order
+        # @return [String] Identifier, of fixed size
+        def cache_id(cached_for)
+          "#{PERSIST_CATEGORY_TOKEN}_#{OpenSSL::Digest::SHA256.hexdigest(JSON.generate(cached_for))[0, CACHE_DIGEST_LENGTH]}"
+        end
+
+        # The same URL written in another way (case of the host, default port, slash at the end) designates the same server
+        # @param url [String] Base URL of the OAuth server
+        # @return [String] URL in normal form, or as is if it is not valid
+        def normalized_url(url)
+          URI.parse(url).normalize.to_s.chomp('/')
+        rescue URI::InvalidURIError
+          url
         end
 
         # Value of the token in a token creation response
@@ -118,7 +133,7 @@ module Aspera
 
       # Set the cache of tokens, e.g. `PersistencyFolder` to keep them after the end of the process (default: `PersistencyMemory`).
       # Unusable tokens are deleted on the first access to the cache, when the parameters (e.g. `token_cache_max_age` of a default preset of a plugin) are known.
-      # @param manager [PersistencyFolder, PersistencyMemory] Cache, with methods `get`, `put`, `delete`, `garbage_collect` and `current_items`
+      # @param manager [PersistencyFolder, PersistencyMemory] Cache, with methods `get`, `put`, `delete`, `garbage_collect` and `current_items`, and optional `synchronize`
       def persist_mgr=(manager)
         @persist = manager
         @garbage_collect_pending = true
@@ -133,6 +148,16 @@ module Aspera
         return @persist
       end
 
+      # Execute the block while no other thread, nor process for a cache in files, does it for the same token.
+      # In the block, the cache gives the token as last saved, also by another process.
+      # @param id [String] Identifier of token
+      # @return [Object] Result of the block
+      def synchronize(id, &block)
+        # A cache given by an application may not have this method
+        return yield unless persist_mgr.respond_to?(:synchronize)
+        persist_mgr.synchronize(id, &block)
+      end
+
       # Delete all existing tokens in cache
       # @return [Array<String>] List of deleted files (or identifiers, for a cache in memory)
       def flush_tokens
@@ -145,7 +170,9 @@ module Aspera
         data = persist_mgr.current_items(PERSIST_CATEGORY_TOKEN)
         data.each.map do |k, v|
           info = {id: k}
-          begin; info.merge!(JSON.parse(v)); rescue StandardError; nil; end
+          token_data = begin; JSON.parse(v); rescue StandardError; nil; end
+          # First what identifies the token for the user
+          info.merge!(token_data.slice(CACHED_FOR_FIELD), token_data) if token_data.is_a?(Hash)
           token_val = info.delete(TOKEN_FIELD) || info.delete('token')
           # Information decoded from the token, e.g. `exp` and `sub` of a JWT
           d = decode_token(token_val)

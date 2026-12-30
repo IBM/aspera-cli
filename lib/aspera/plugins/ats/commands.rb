@@ -154,9 +154,8 @@ module Aspera
               # does not work:  base_url:    'https://iam.cloud.ibm.com/identity',
               grant_type:    'urn:ibm:params:oauth:grant-type:apikey',
               response_type: 'cloud_iam',
-              params:        {
-                apikey: options.get_option(:ibm_api_key, mandatory: true)
-              }
+              # Not in `params`: each API key has its own cached token
+              apikey:        options.get_option(:ibm_api_key, mandatory: true)
             }
           )
         end

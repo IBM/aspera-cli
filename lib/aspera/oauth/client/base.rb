@@ -26,39 +26,35 @@ module Aspera
       Aspera.require_method!(:create_token)
       # Parameters of a token request that are credentials, but whose names do not denote a secret (see `Secret::Hider#secret?`)
       CREDENTIAL_PARAMS = %w[assertion code code_verifier].freeze
-      # Hexadecimal characters of the digest of the API client in the cache id: enough to separate the few clients of a user on a server
-      CLIENT_DIGEST_LENGTH = 8
       # Hexadecimal characters of the digest of a secret that identifies the token (API key, token of a public link): two of them do not share a token
       ID_DIGEST_LENGTH = 24
       # Key of the digests of credentials (see {#cache_key}): only in the memory of this process
       CREDENTIAL_DIGEST_KEY = SecureRandom.bytes(32).freeze
-      private_constant :CREDENTIAL_PARAMS, :CLIENT_DIGEST_LENGTH, :ID_DIGEST_LENGTH, :CREDENTIAL_DIGEST_KEY
+      # HTTP codes (4XX) of a temporary refusal: the refresh token may still be valid
+      TEMPORARY_REFUSAL_CODES = %w[408 429].freeze
+      # Errors of a server that cannot be reached: it gave no answer
+      UNREACHABLE_ERRORS = [SocketError, SystemCallError, IOError, Timeout::Error, OpenSSL::SSL::SSLError].freeze
+      private_constant :CREDENTIAL_PARAMS, :ID_DIGEST_LENGTH, :TEMPORARY_REFUSAL_CODES, :UNREACHABLE_ERRORS, :CREDENTIAL_DIGEST_KEY
       class << self
         # @param path [String] Path of an end point
         # @return [Boolean] `true` if `path` is an absolute URL (`http` or `https`)
         def absolute_url?(path) = path.match?(%r{\Ahttps?://}i)
 
-        # A token is given to an API client: another client of the same server and user gets its own token.
-        # A digest, of fixed size, keeps the name of the cache file short, whatever the length of the identifier of the client.
-        # @param client_id [String, nil] Identifier of the API client
-        # @return [String, nil] Digest of the API client in the cache id, `nil`: no client (cache id unchanged)
-        def client_id_digest(client_id) = id_digest(client_id, length: CLIENT_DIGEST_LENGTH)
-
-        # The cache id is the name of the cache file, shown by `config tokens list` and in logs:
-        # an opaque identifier or a secret that tells tokens apart is there as a digest of fixed size, never as is.
-        # @param value  [String, nil] Opaque identifier, or secret (API key, token of a public link), not a password
-        # @param length [Integer]     Hexadecimal characters kept
-        # @return [String, nil] Digest for the cache id, `nil`: no value (cache id unchanged)
-        def id_digest(value, length: ID_DIGEST_LENGTH)
+        # What identifies a token is saved with it, and shown by `config tokens list`:
+        # a secret that tells tokens apart is there as a digest of fixed size, never as is.
+        # @param value [String, nil] Secret (API key, token of a public link), not a password
+        # @return [String, nil] Digest for `cache_ids`, `nil`: no value
+        def id_digest(value)
           return if value.nil?
-          OpenSSL::Digest::SHA256.hexdigest(value.to_s)[0, length]
+          OpenSSL::Digest::SHA256.hexdigest(value.to_s)[0, ID_DIGEST_LENGTH]
         end
       end
       # @param params         [Hash]    Parameters for token creation (client_id, client_secret, scope, etc...)
       # @param path_token     [String]  API end point to create a token: path from base URL, or absolute URL (`http` or `https`), e.g. on another host
       # @param use_query      [Boolean] Provide parameters in query instead of body
       # @param token_field    [String]  Field in result that contains the token, or dot-separated path of a nested field (e.g. `authed_user.access_token`)
-      # @param cache_ids      [Array]   List of unique identifiers for cache id generation
+      # @param cache_ids      [Array]   What identifies the token, in addition to the server, the client and the scope, e.g. the user.
+      #   Saved with the token and displayed: a secret is given as a digest (see {Base.id_digest})
       # @param credential     [String, nil] Secret used by the token creator, if not in `params` or in the parameters for REST, e.g. a private key (see {#cache_key})
       # @param rest_params    [Hash]    Parameters for REST
       # @api public
@@ -79,7 +75,18 @@ module Aspera
         @path_token = path_token
         @token_field = token_field
         @use_query = use_query
-        @token_cache_id = Factory.cache_id(@api.base_url, self.class, *cache_ids, self.class.client_id_digest(@params[:client_id]), @params[:scope])
+        cached_for = {
+          url:       Factory.normalized_url(@api.base_url),
+          grant:     Factory.class_to_id(self.class),
+          ids:       cache_ids,
+          client_id: @params[:client_id],
+          scope:     @params[:scope]
+        }
+        @token_cache_id = Factory.cache_id(cached_for)
+        # For display: without the absent values
+        @cached_for = cached_for.merge(ids: cache_ids.flatten.compact).compact.freeze
+        # Last token given by this object
+        @last_token = nil
         @credential_digest = OpenSSL::HMAC.hexdigest('SHA256', CREDENTIAL_DIGEST_KEY, [credential, @params, rest_params.slice(:auth, :headers)].inspect)
       end
 
@@ -154,20 +161,24 @@ module Aspera
       # If the server rejects the token (API returns 4xx), call {#renew_token}.
       # @return [String] The bearer token
       def token
-        token_info = cached_token_info
-        unless token_info.nil?
-          return bearer_token(token_info[:data]) unless token_info[:expired]
-          Log.log.trace1 { 'Cached token expires soon' }
+        usable_cached_token || Factory.instance.synchronize(cache_key) do
+          # Maybe renewed by another process or thread in the meantime
+          usable_cached_token || replace_token
         end
-        renew_token
       end
 
-      # Get a new OAuth v2 token, discarding the cached one.
-      # Use the refresh token of the cached token, if any, else generate a new token.
+      # Get a new OAuth v2 token, instead of the cached one.
+      # If another process or thread already renewed the last token given by this object, its token is used:
+      # a refresh token can often be used only once.
+      # Else use the refresh token of the cached token, if any, else generate a new token.
       # @return [String] The bearer token
       # @raise [StandardError] Error of the generation of a new token
       def renew_token
-        bearer_token(refreshed_token_data(discard_cached_token) || save_token_data(create_token))
+        rejected_token = @last_token
+        Factory.instance.synchronize(cache_key) do
+          other_token = usable_cached_token unless rejected_token.nil?
+          other_token.nil? || other_token.eql?(rejected_token) ? replace_token : other_token
+        end
       end
 
       # Delete the cached token, if any, with its refresh token: the next call of {#token} creates a new one (e.g. after a logout).
@@ -194,35 +205,68 @@ module Aspera
         Factory.instance.get_token_info(cache_key, token_field: @token_field)
       end
 
-      # Delete the cached token
-      # @return [String, nil] Its refresh token, or `nil` if none
-      def discard_cached_token
+      # @return [String, nil] The cached bearer token, or `nil` if none, or if it expires soon
+      def usable_cached_token
         token_info = cached_token_info
         return if token_info.nil?
-        Factory.instance.persist_mgr.delete(cache_key)
-        refresh_token = token_info[:data]['refresh_token']
-        refresh_token unless refresh_token.eql?(Factory::REFRESH_NOT_SUPPORTED)
+        return bearer_token(token_info[:data]) unless token_info[:expired]
+        Log.log.trace1 { 'Cached token expires soon' }
+        nil
       end
 
-      # Get a new token using a refresh token.
+      # Refresh the cached token, else generate a new one, and save it in the cache.
+      # The cached token stays in the cache until it is replaced, or until the server refuses its refresh token.
+      # @return [String] The bearer token
+      def replace_token
+        cached_data = cached_token_info&.fetch(:data)
+        if cached_data
+          token_data = refreshed_token_data(cached_data)
+          return bearer_token(token_data) if token_data
+        end
+        bearer_token(save_token_data(create_token))
+      end
+
+      # Get a new token using the refresh token of the cached token.
       # NOTE: AoC admin token has no refresh token, and lives by default 1800 secs
-      # @param refresh_token [String, nil] Refresh token, or `nil` if none
-      # @return [Hash{String => Object}, nil] Token creation response, or `nil` if no refresh token or if refresh failed
-      def refreshed_token_data(refresh_token)
-        return if refresh_token.nil?
-        save_token_data(create_token_base(include_secret: true, grant_type: 'refresh_token', refresh_token: refresh_token))
+      # @param cached_data [Hash{String => Object}] Cached token creation response
+      # @return [Hash{String => Object}, nil] Token creation response, or `nil` if there is no refresh token or if refresh failed: a new token is to be generated
+      # @raise [StandardError] The server cannot be reached: it cannot generate a new token either
+      def refreshed_token_data(cached_data)
+        refresh_token = cached_data['refresh_token']
+        if refresh_token.nil? || refresh_token.eql?(Factory::REFRESH_NOT_SUPPORTED)
+          Factory.instance.persist_mgr.delete(cache_key)
+          return
+        end
+        http = create_token_base(include_secret: true, grant_type: 'refresh_token', refresh_token: refresh_token)
+        # The server may not give a new refresh token: the same one is still used (RFC 6749 §6)
+        save_token_data(http, previous: cached_data.slice('refresh_token', Factory::REFRESH_EXPIRES_AT_FIELD))
+      rescue *UNREACHABLE_ERRORS
+        raise
       rescue StandardError => e
-        # Refresh token can fail: a new token will be generated
         Log.log.warn { "Refresh failed: #{e}" }
+        Factory.instance.persist_mgr.delete(cache_key) if refused?(e)
         nil
+      end
+
+      # @param error [StandardError] Error of a refresh
+      # @return [Boolean] `true` if the server refused the refresh token, `false` for an error that may be temporary (e.g. HTTP 503): it can be used later
+      def refused?(error)
+        return false unless error.is_a?(Rest::CallError) && error.response
+        code = error.response.code.to_s
+        # An error can be given with code 2XX
+        code.start_with?('2', '4') && !TEMPORARY_REFUSAL_CODES.include?(code)
       end
 
       # Cache the token creation response
       # Adds `obtained_at` and, if the server gives `expires_in`, `expires_at` (expiration of an opaque token)
-      # @param http [Net::HTTPResponse] Response of the token creation (see {#create_token_base})
+      # @param http     [Net::HTTPResponse] Response of the token creation (see {#create_token_base})
+      # @param previous [Hash{String => Object}] Refresh token used, and its expiration if known: kept if the response has no refresh token
       # @return [Hash{String => Object}] Token creation response: `@token_field`, optional `refresh_token`, `expires_in`, ...
-      def save_token_data(http)
+      def save_token_data(http, previous: {})
         token_data = JSON.parse(http.body)
+        # An answer without token does not replace the cached token
+        Aspera.assert(!Factory.token_value(token_data, @token_field).nil?) { "API error: No such field in answer: #{@token_field}" }
+        token_data = previous.merge(token_data) if token_data['refresh_token'].nil?
         now = Time.now
         token_data[Factory::OBTAINED_AT_FIELD] = now.utc.iso8601
         lifetime = Integer(token_data['expires_in'], exception: false)
@@ -230,10 +274,18 @@ module Aspera
         # Lifetime of the refresh token, e.g. Keycloak (`0`: no expiration, e.g. offline token)
         refresh_lifetime = Integer(token_data['refresh_expires_in'], exception: false)
         token_data[Factory::REFRESH_EXPIRES_AT_FIELD] = (now + refresh_lifetime).utc.iso8601 if refresh_lifetime&.positive?
-        Factory.instance.persist_mgr.put(cache_key, JSON.generate(token_data))
+        cache_token_data(token_data)
         # Logs decoded token information
         cached_token_info
         token_data
+      end
+
+      # Save in the cache, with what the token was obtained for
+      # @param token_data [Hash{String => Object}] Token creation response
+      # @return [nil]
+      def cache_token_data(token_data)
+        Factory.instance.persist_mgr.put(cache_key, JSON.generate(token_data.merge(Factory::CACHED_FOR_FIELD => @cached_for)))
+        nil
       end
 
       # @param token_data [Hash{String => Object}] Token creation response
@@ -242,7 +294,7 @@ module Aspera
         token_value = Factory.token_value(token_data, @token_field)
         Aspera.assert(!token_value.nil?) { "API error: No such field in answer: #{@token_field}" }
         Secret::Hider.instance.add_secret_values(token_value, token_data['refresh_token'])
-        token_value
+        @last_token = token_value
       end
     end
   end

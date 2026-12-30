@@ -16,6 +16,8 @@ module Aspera
     def initialize
       @items = {}
       @mutex = Mutex.new
+      # Lock of each item, see {#synchronize}
+      @item_locks = {}
     end
 
     # Get value of an item
@@ -39,6 +41,13 @@ module Aspera
     def delete(object_id)
       @mutex.synchronize { @items.delete(object_id) }
       nil
+    end
+
+    # Execute the block while no other thread does it for the same item
+    # @param object_id [String] Identifier of the item
+    # @return [Object] Result of the block
+    def synchronize(object_id, &block)
+      @mutex.synchronize { @item_locks[object_id] ||= Mutex.new }.synchronize(&block)
     end
 
     # Delete the items of a category, optionally older than a given age, or selected by a block

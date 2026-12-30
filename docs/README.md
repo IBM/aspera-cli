@@ -3409,13 +3409,21 @@ C:\Users\Kenji\.aspera\ascli
 
 Plugins that use OAuth 2 (e.g. `aoc`, `faspex5`, `shares` with `--auth=web`, `cos`, `ats`, `orchestrator`) get a bearer token from the server.
 `ascli` keeps it in a cache: folder `persist_store` of the configuration folder, one file per token.
-A token is cached for each server, user, API client (`client_id`) and scope.
+A token is cached for each server (URL), user, API client (`client_id`) and scope: `config tokens list` displays them, in field `cached_for`.
+The name of the file is a digest of these values.
+
+> [!NOTE]
+> With a login in the browser (`--auth=web`), the user is known only by the server: to log in as another user, first delete the cached tokens with `config tokens flush`.
 
 When a command needs a token:
 
 1. The cached token is used, unless it expires in less than `token_refresh_threshold` (default: 2 minutes), or was obtained more than `token_refresh_max_age` ago (default: no limit).
 2. Else, the token is refreshed with its refresh token, if the server gave one.
 3. Else, or if the refresh fails (warning `Refresh failed`), a new token is created with the authentication method of the plugin (e.g. JWT, or a login in the browser).
+   The refresh token is deleted only if the server refuses it, not for a temporary error (e.g. HTTP 503).
+   If the server cannot be reached, the command fails, and the refresh token is kept.
+
+When several commands run at the same time, only one renews the token: the others wait, then use the new token.
 
 If the server refuses the token (HTTP 401), e.g. because it was revoked, it is renewed once, as in steps 2 and 3.
 

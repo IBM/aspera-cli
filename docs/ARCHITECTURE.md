@@ -643,11 +643,13 @@ Modular OAuth 2.0 support, instantiated through `OAuth::Factory` (which also cac
 - **URL JSON** ([`url_json.rb`](../lib/aspera/oauth/client/url_json.rb)): Token from URL
 - **Boot** ([`boot.rb`](../lib/aspera/oauth/client/boot.rb))
 
-A token is cached under a cache id (`Factory.cache_id`): the host of the base URL, the name of the creator, the `cache_ids` of the creator and of its caller, the client and the scope.
-The cache id is also the name of the file in the persistency folder, it is shown by `config tokens list` and in logs.
-Its parts are readable values (host, grant type, organization, user name) kept as is, and digests of fixed size of opaque identifiers (client ID, access key ID) and of secrets (API key, token of a public link): never the value itself (`Base.id_digest`: 24 hexadecimal characters of SHA-256 for a secret that identifies the token; `Base.client_id_digest`: 8 for the client).
-Not yet a digest: the access key ID in the scope of a node (`node.<ACCESS_KEY>:<SCOPE>`).
-A password is never part of a cache id, not even as a digest: the user name identifies the token.
+A token is cached for: the base URL of the server, the name of the creator, the `cache_ids` of the creator and of its caller (e.g. the user), the client and the scope.
+Its cache id (`Factory.cache_id`), also the name of its file in the persistency folder, is a digest of all these values, without loss: two different tokens do not share an id, and its size is fixed.
+The same values are saved with the token (field `cached_for`), and displayed by `config tokens list`: a secret in `cache_ids` (API key, token of a public link) is given as a digest (`Base.id_digest`), never as is.
+A password is never part of it, not even as a digest: the user name identifies the token.
+
+The renewal of a token (`Base#token`, `Base#renew_token`) is done by one thread or process at a time (`synchronize` of the cache; a lock file for a cache in files), and a token already renewed by another one is used: a refresh token can often be used only once.
+A refresh token stays in the cache until it is replaced, or refused by the server: not deleted for a temporary error (e.g. HTTP 503, server not reachable), and kept if the server does not give a new one (RFC 6749 §6).
 
 ### FASP Transfer Layer
 

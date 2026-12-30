@@ -49,21 +49,19 @@ RSpec.describe('Cache of tokens in memory') do
     expect(Aspera::OAuth::Factory.instance.persisted_tokens.map { |token| token[:id] }.join).not_to(include('secret-one'))
   end
 
-  # Identifier of the cache: name of the cache file, shown by `config tokens list` and in logs
-  it 'has a digest of the token of a public link in the identifier of the cache, not the token' do
+  # What identifies the token is saved with it, and shown by `config tokens list`
+  it 'has a token for each public link, saved with a digest of the token of the link, not the token' do
     link_tokens = Array.new(2) { SecureRandom.alphanumeric(20) }
-    cache_ids = link_tokens.map do |link_token|
-      Aspera::OAuth::Factory.instance.create(grant_method: :url_json, base_url: token_endpoint_url, url: {}, json: {url_token: link_token}).instance_variable_get(:@token_cache_id)
+    identities = link_tokens.map do |link_token|
+      Aspera::OAuth::Factory.instance.create(grant_method: :url_json, base_url: token_endpoint_url, url: {}, json: {url_token: link_token}).instance_variable_get(:@cached_for)
     end
-    expect(cache_ids).to(all(match(/_url_json_[0-9a-f]{24}\z/)))
-    expect(cache_ids.uniq.length).to(eq(2))
-    expect(cache_ids.join).not_to(match(/#{link_tokens.map(&:downcase).join('|')}/))
+    expect(identities.map { |identity| identity[:ids] }).to(eq(link_tokens.map { |link_token| [Aspera::OAuth::Base.id_digest(link_token)] }))
   end
 
-  it 'keeps the identifier of the cache of credentials given as JSON' do
+  it 'identifies the token of an API key given as JSON by a digest of the key' do
     apikey = SecureRandom.alphanumeric(20)
-    cache_id = Aspera::OAuth::Factory.instance.create(grant_method: :json_credentials, base_url: token_endpoint_url, json: {apikey: apikey}).instance_variable_get(:@token_cache_id)
-    expect(cache_id).to(end_with("_json_credentials_#{OpenSSL::Digest::SHA256.hexdigest(apikey)[0, 24]}"))
+    identity = Aspera::OAuth::Factory.instance.create(grant_method: :json_credentials, base_url: token_endpoint_url, json: {apikey: apikey}).instance_variable_get(:@cached_for)
+    expect(identity).to(include(grant: :json_credentials, ids: [OpenSSL::Digest::SHA256.hexdigest(apikey)[0, 24]]))
   end
 
   describe 'option cache_tokens' do

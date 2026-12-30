@@ -52,15 +52,14 @@ RSpec.describe(Aspera::OAuth::Generic) do
     expect(token_store.data.size).to(eq(2))
   end
 
-  # The cache id is the name of the cache file, shown by `config tokens list` and in logs
-  it 'has a digest of the API key in the cache id of a grant without client, not the key' do
+  # What identifies the token is saved with it, and shown by `config tokens list`
+  it 'has a token for each API key of a grant without client, saved with a digest of the key, not the key' do
     cache_ids = Array.new(2) { SecureRandom.alphanumeric(20) }.to_h do |apikey|
       creator = described_class.new(base_url: 'https://iam.cloud.ibm.com/identity', grant_type: 'urn:ibm:params:oauth:grant-type:apikey', response_type: 'cloud_iam', apikey: apikey)
-      [apikey, creator.instance_variable_get(:@token_cache_id)]
+      [apikey, creator.instance_variable_get(:@cached_for)]
     end
-    cache_ids.each do |apikey, cache_id|
-      expect(cache_id).to(match(/\Atoken_iam_cloud_ibm_com_generic_apikey_[0-9a-f]{24}_cloud_iam\z/))
-      expect(cache_id).not_to(include(apikey.downcase))
+    cache_ids.each do |apikey, cached_for|
+      expect(cached_for).to(eq(url: 'https://iam.cloud.ibm.com/identity', grant: :generic, ids: ['apikey', Aspera::OAuth::Base.id_digest(apikey), 'cloud_iam']))
     end
     expect(cache_ids.values.uniq.length).to(eq(2))
   end

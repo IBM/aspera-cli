@@ -14,7 +14,10 @@ module Aspera
   # Persist data on file system
   class PersistencyFolder
     FILE_SUFFIX = '.txt'
-    private_constant :FILE_SUFFIX
+    # Suffix of the lock files, see {#synchronize}
+    LOCK_SUFFIX = '.lock'
+    private_constant :FILE_SUFFIX, :LOCK_SUFFIX
+
     def initialize(folder)
       @cache = {}
       @folder = folder
@@ -64,6 +67,20 @@ module Aspera
       @cache.delete(object_id)
     end
 
+    # Execute the block while no other process, nor thread, does it for the same item.
+    # In the block, {#get} gives the value as last saved, also by another process.
+    # The lock file is not deleted: another process may have it open, and would lock a file no longer visible to others.
+    # @param object_id [String] Identifier of persisted item
+    # @return [Object] Result of the block
+    def synchronize(object_id)
+      lock_file = lock(id_to_filepath(object_id).delete_suffix(FILE_SUFFIX) + LOCK_SUFFIX)
+      @cache.delete(object_id)
+      yield
+    ensure
+      # Closing releases the lock
+      lock_file&.close
+    end
+
     # Delete persisted items matching the given category, optionally older than a given age, or selected by a block
     # @param persist_category [String]       Prefix used to identify files belonging to the category
     # @param max_age_seconds  [Integer, nil] If set, only delete files older than this many seconds
@@ -106,6 +123,22 @@ module Aspera
     end
 
     private
+
+    # Wait for the lock of a file
+    # @param path [String] Path of the lock file, created if needed
+    # @return [File, nil] Locked file, or `nil` if the file system does not support locks: the work is done without lock
+    def lock(path)
+      file = File.open(path, File::RDWR | File::CREAT, 0o600)
+      unless file.flock(File::LOCK_EX | File::LOCK_NB)
+        Log.log.info { "Waiting for another process: #{path}" }
+        file.flock(File::LOCK_EX)
+      end
+      file
+    rescue SystemCallError, NotImplementedError => e
+      Log.log.warn { "Cannot lock #{path}: #{e.message}" }
+      file&.close
+      nil
+    end
 
     # An identifier is a file name in the folder (see `IdGenerator`): it may come from the user (e.g. `config tokens show <ID>`), so it is checked,
     # a path (e.g. `../file`) would designate a file outside the folder.

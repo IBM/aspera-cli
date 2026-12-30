@@ -33,7 +33,7 @@ module Aspera
           super(**base_params, cache_ids: [sub], credential: cookie)
           token_data = {Factory::TOKEN_FIELD => token}
           token_data['refresh_token'] = cookies['aoc.refresh'] if cookies.key?('aoc.refresh')
-          Factory.instance.persist_mgr.put(cache_key, JSON.generate(token_data))
+          cache_token_data(token_data)
         end
       end
 

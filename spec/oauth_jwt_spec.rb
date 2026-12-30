@@ -69,8 +69,8 @@ RSpec.describe(Aspera::OAuth::Jwt) do
     expect(token_store.data.size).to(eq(2))
   end
 
-  it 'keeps the cache id of a payload without scope' do
+  it 'identifies the token of a payload without scope by its subject' do
     payload.delete(:scope)
-    expect(creator.instance_variable_get(:@token_cache_id)).to(eq('token_127_0_0_1_jwt_sender@example_com'))
+    expect(creator.instance_variable_get(:@cached_for)).to(include(grant: :jwt, ids: ['sender@example.com']))
   end
 end

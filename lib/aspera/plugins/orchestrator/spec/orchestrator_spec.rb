@@ -96,18 +96,17 @@ RSpec.describe(Aspera::Plugins::Orchestrator::Commands) do
       expect { orchestrator.api_orch }.to(raise_error(Aspera::Cli::BadArgument, /apikey and password are mutually exclusive/))
     end
 
-    it 'does not include passwords or apikey in token cache id' do
+    it 'does not save passwords or apikey with the token' do
       parse_argv(%W[--url=https://orch.example.com --username=admin --password=#{password} --auth_style=token])
       client = orchestrator.api_orch
-      token_cache_id = client.oauth.instance_variable_get(:@token_cache_id)
-      expect(token_cache_id).not_to(include(password))
-      expect(token_cache_id).to(include('admin'))
+      cached_for = client.oauth.instance_variable_get(:@cached_for)
+      expect(cached_for.to_s).not_to(include(password))
+      expect(cached_for[:ids]).to(eq(['admin']))
 
       orchestrator.instance_variable_set(:@api_orch, nil)
       parse_argv(%W[--url=https://orch.example.com --username=admin --apikey=#{apikey} --auth_style=token])
       client2 = orchestrator.api_orch
-      token_cache_id2 = client2.oauth.instance_variable_get(:@token_cache_id)
-      expect(token_cache_id2).not_to(include(apikey))
+      expect(client2.oauth.instance_variable_get(:@cached_for).to_s).not_to(include(apikey))
     end
 
     it 'raises error when using basic auth_style with apikey' do

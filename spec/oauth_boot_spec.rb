@@ -44,7 +44,8 @@ RSpec.describe(Aspera::OAuth::Boot) do
 
   it 'caches token and refresh token from cookie, identified by token subject' do
     boot = described_class.new(cookie: "aoc.token=#{token}; aoc.refresh=#{refresh_token}", **base_params)
-    expect(store.data.values).to(eq([JSON.generate({'access_token' => token, 'refresh_token' => refresh_token})]))
+    expect(store.data.size).to(eq(1))
+    expect(JSON.parse(store.data.values.first)).to(include('access_token' => token, 'refresh_token' => refresh_token, 'cached_for' => include('ids' => ['user@example.com'])))
     expect(boot.token).to(eq(token))
     # same cache entry is found using username instead of cookie
     expect(described_class.new(username: 'user@example.com', **base_params).token).to(eq(token))
