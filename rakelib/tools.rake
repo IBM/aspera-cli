@@ -188,10 +188,12 @@ namespace :tools do
           .map { |d| d.sub(/-[0-9].*$/, '') }
           .uniq
           .sort
-      run('gem', 'uninstall', '-a', '-x', '-I', *gem_names)
+      # Out of the bundle: else `gem` sees only the versions of the bundle, and stops at the first gem not found
+      Bundler.with_unbundled_env { run('gem', 'uninstall', '-a', '-x', '-I', *gem_names) }
     end
-    GEMFILE_LOCK.delete
-    run('gem', 'install', 'bundler')
+    GEMFILE_LOCK.delete if GEMFILE_LOCK.exist?
+    # Out of the bundle: its gems have just been removed
+    Bundler.with_unbundled_env { run('gem', 'install', 'bundler') }
   end
 
   PROTO_PATH = TMP / 'protos'

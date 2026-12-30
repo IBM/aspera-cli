@@ -275,16 +275,8 @@ bundle exec rake -T ^test:
 To run all tests (but a few), in a given order:
 
 ```shell
-# Cleanup installed gems:
-d="$(gem env gemdir)/gems"
-ls "$d"|sed -e 's/-[^-]*$//'|sort -u|xargs -n 1 gem uninstall -axI
-ls "$d"|while read e;do rm -fr $d/$e;done
-
-# clean Gemfile.lock
-rm -f Gemfile.lock
-
-# re-install Gems
-gem install bundler
+# before a release: remove all gems of the current Ruby and Gemfile.lock, then install the gems again
+bundle exec rake tools:clean_gems
 bundle install
 
 # clean (also run by clobber) stops the background processes left by tests, see tmp/states/*.pid

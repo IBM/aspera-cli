@@ -276,11 +276,17 @@ When an element of the public API changes, `spec/plugin_api_spec.rb` fails and t
 `aspera-cli` is built with Ruby.
 You can manage your Ruby installation using your preferred tool (e.g., `rbenv`, `rvm`, or a system package manager).
 
-To start with a clean state and remove all installed gems:
+To start with a clean state, remove all installed gems and `Gemfile.lock`, then install the gems again:
 
 ```shell
 bundle exec rake tools:clean_gems
+bundle install
 ```
+
+> [!WARNING]
+> This removes all the gems of the current Ruby, including those used by other projects.
+
+If `rake` does not start because `Gemfile.lock` does not match the installed gems (e.g. `You have already activated ...`), first delete `Gemfile.lock`, and run `bundle install` if gems are missing.
 
 > [!TIP]
 > This is particularly useful when testing across different Ruby versions or preparing for a new release.
@@ -437,6 +443,13 @@ Contributions are handled as follows:
 ### Pre-Release Checklist
 
 Before a new release, ensure the following:
+
+- **Start with clean gems** (see [Ruby Environment](#ruby-environment)), before the tests: `Gemfile.lock` is not in the repository, so this tests with the latest compatible versions, those that users get:
+
+  ```shell
+  bundle exec rake tools:clean_gems
+  bundle install
+  ```
 
 - **Pass all tests**:
 
