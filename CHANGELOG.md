@@ -67,7 +67,7 @@ Highlights:
 * `transferd`:
   * `download`: downloads the complete Transfer SDK, e.g. to develop an application.
   * `stop`: stops a daemon that a transfer left running.
-  * Transfer SDK 1.1.10 by default (`ascp` 4.4.8).
+  * Transfer SDK 1.1.11 by default (`ascp` 4.4.9). On AIX, use `transferd install 1.1.10`: the archive of 1.1.11 has no `ascp`.
 * Transfer spec:
   * New parameters `filters` (ordered include and exclude rules), `read_block_size`, `write_block_size`, `use_ipv6`, `wss_cert_auth_path` and `http_fallback_proxy`.
   * The agents that support each parameter are corrected in the manual and in `config ascp spec`. A parameter that an agent reads under another name is now converted for this agent (it was ignored).
@@ -99,7 +99,7 @@ Highlights:
   * `automation workflows list`, `automation instances list`, `user file_upload_notifications list` and `admin workspace dropbox list`: all items are listed, instead of the first page.
   * `--secret=PRESET`: a reference in the preset (e.g. `@vault:`) is evaluated.
 * `config`:
-  * `ascp install` and `transferd install` on Windows: the archive of the SDK was refused with recent versions of gem `rubyzip`.
+  * `ascp install` and `transferd install` on Windows and macOS: the archive of the SDK was refused with recent versions of gem `rubyzip`.
   * `preset secure`, `preset set` and `preset ask`: all secrets are moved to the vault (e.g. `token`, `private_key`), and a failure is reported. Some stayed in clear without message.
   * `preset get`: shows lists, Booleans, and a key given with a dot-path.
   * `vault`: several fixes for types `file`, `system`, `secret_service`, `1password`, `keeper` and `vault` (HashiCorp).

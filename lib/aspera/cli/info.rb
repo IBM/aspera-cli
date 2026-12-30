@@ -29,7 +29,7 @@ module Aspera
       # @api public
       PLUGIN_API_VERSION = '1.2'
       # Version with which this version of CLI was tested
-      SDK_VERSION = '1.1.10'
+      SDK_VERSION = '1.1.11'
       # Ruby version with which this version of CLI was tested, packaged in container image and portable packages
       RUBY_TESTED_VERSION = '4.1.0'
       # Suffix of the RubyInstaller release of `RUBY_TESTED_VERSION`, packaged in the Windows zip

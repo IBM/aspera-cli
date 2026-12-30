@@ -451,6 +451,14 @@ Before a new release, ensure the following:
   bundle install
   ```
 
+- **Check the Transfer SDK (`transferd`)**, before the tests: all versions published by IBM are in `docs/sdk_location.yaml`, and the version installed by default (`Aspera::Cli::Info::SDK_VERSION`) is the latest:
+
+  ```shell
+  bundle exec rake tools:check_sdk
+  ```
+
+  If it is not up to date, `bundle exec rake tools:update_sdk` gets the download links and updates both. Then read the [release notes](https://developer.ibm.com/apis/catalog/aspera--aspera-transfer-sdk/Release+notes) of the new version (breaking changes), update `CHANGELOG.md`, and pass the tests with it.
+
 - **Pass all tests**:
 
   ```shell

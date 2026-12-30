@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../build/lib/build_tools'
+require_relative '../build/lib/sdk_versions'
 require_relative '../lib/aspera/uri_reader'
 require_relative '../lib/aspera/rest'
 require_relative '../lib/aspera/assert'
@@ -361,6 +362,28 @@ namespace :tools do
     else
       log.info("Updated #{updated.size} file(s): #{updated.join(', ')}")
     end
+  end
+
+  # Locations of the Transfer SDK, read by `ascli` on GitHub
+  SDK_LOCATIONS = DOC / 'sdk_location.yaml'
+
+  desc 'Add the new versions of the Transfer SDK (transferd) published by IBM to docs/sdk_location.yaml, and use the latest by default'
+  task :update_sdk do
+    published = SdkVersions.published
+    added = SdkVersions.new_locations(published, YAML.safe_load_file(SDK_LOCATIONS))
+    SDK_LOCATIONS.write("#{SDK_LOCATIONS.read.chomp}\n#{added.to_yaml.delete_prefix("---\n")}") unless added.empty?
+    added.each { |location| log.public_send(location.key?('ascp') ? :info : :warn, "Added: #{location['version']} #{location['platform']}: #{location['comment']}") }
+    info_file = LIB / 'aspera/cli/info.rb'
+    info_file.write(info_file.read.sub(/(SDK_VERSION = ')[^']+/, "\\1#{SdkVersions.latest(published)}"))
+    log.info("Default version: #{SdkVersions.latest(published)}")
+  end
+
+  desc 'Check that all published versions of the Transfer SDK (transferd) are in docs/sdk_location.yaml, and that the default one is the latest'
+  task :check_sdk do
+    errors = SdkVersions.problems(SdkVersions.published, YAML.safe_load_file(SDK_LOCATIONS), Aspera::Cli::Info::SDK_VERSION)
+    errors.each { |error| log.error("Transfer SDK: #{error}") }
+    raise 'Transfer SDK not up to date, execute: rake tools:update_sdk' unless errors.empty?
+    log.info("Transfer SDK up to date: #{Aspera::Cli::Info::SDK_VERSION}")
   end
 
   desc 'Check consistency of Ruby versions in files, and availability of the tested one; reference: Aspera::Cli::Info (minimum, future minimum, tested)'
