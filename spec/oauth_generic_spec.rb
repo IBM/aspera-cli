@@ -36,6 +36,21 @@ RSpec.describe(Aspera::OAuth::Generic) do
     expect(token_requests.first[:authorization]).to(eq("Basic #{Base64.strict_encode64("client_a:#{client_secret}")}"))
   end
 
+  it 'sends the client and its secret in the body, without HTTP Basic' do
+    client_credentials('client_a', auth: {type: :none}, params: {client_id: 'client_a', client_secret: client_secret, scope: scope}).token
+    expect(token_requests.map { |request| request.slice(:authorization, :body) }).to(eq([{
+      authorization: nil,
+      body:          {'grant_type' => 'client_credentials', 'client_id' => 'client_a', 'client_secret' => client_secret, 'scope' => scope}
+    }]))
+  end
+
+  # RFC 6749 2.3: a client uses one method of authentication only in a request
+  it 'does not send the secret in the body with HTTP Basic' do
+    client_credentials('client_a', params: {client_id: 'client_a', client_secret: client_secret}).token
+    expect(token_requests.first[:authorization]).to(start_with('Basic '))
+    expect(token_requests.first[:body]).to(eq('grant_type' => 'client_credentials', 'client_id' => 'client_a'))
+  end
+
   it 'has a token for each client of HTTP Basic' do
     client_credentials('client_a').token
     client_credentials('client_b').token

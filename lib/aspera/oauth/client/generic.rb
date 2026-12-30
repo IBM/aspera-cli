@@ -12,7 +12,8 @@ module Aspera
     class Generic < Base
       # @param cache_ids [Array] Unique identifiers of the caller for the cache id, added to those of this creator
       # @param base_params [Hash] Parameters of {Base}, e.g. `auth` of the token end point: with `type: :basic`, the client
-      #   authenticates with HTTP Basic (RFC 6749 2.3.1), its `username` is the client ID, unless `params` has `client_id`
+      #   authenticates with HTTP Basic (RFC 6749 2.3.1), its `username` is the client ID, unless `params` has `client_id`.
+      #   Else, `client_secret` of `params`, if any, is sent in the body with `client_id`.
       def initialize(
         grant_type:,
         response_type: nil,
@@ -22,7 +23,8 @@ module Aspera
         **base_params
       )
         Aspera.assert_type(cache_ids, Array) { 'cache ids' }
-        basic_client_id = base_params.dig(:auth, :username) if base_params.dig(:auth, :type).eql?(:basic) && base_params.dig(:params, :client_id).nil?
+        @basic_auth = base_params.dig(:auth, :type).eql?(:basic)
+        basic_client_id = base_params.dig(:auth, :username) if @basic_auth && base_params.dig(:params, :client_id).nil?
         super(**base_params, cache_ids: [grant_type&.split(':')&.last, Base.id_digest(apikey), response_type, receiver_client_ids, basic_client_id, *cache_ids], credential: apikey)
         @create_params = {
           grant_type: grant_type
@@ -33,7 +35,8 @@ module Aspera
       end
 
       def create_token
-        create_token_base(**@create_params)
+        # A client uses one method of authentication only in a request (RFC 6749 2.3)
+        create_token_base(include_secret: !@basic_auth, **@create_params)
       end
     end
     Factory.instance.register_token_creator(Generic)

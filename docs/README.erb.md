@@ -8921,6 +8921,7 @@ With `username`, the login method is given by `auth`:
 - `login` (default), `plain`, `cram_md5`: login with `password`.
 - `xoauth2`: login with an OAuth token instead of a password.
   `oauth` gives the parameters to get the token: `grant_method` (e.g. `generic`) and the parameters of this method (e.g. `base_url`, `grant_type`, `auth`, `params`).
+  With `generic`, the client authenticates with HTTP Basic (`auth`), or, if the server requires it, in the body of the request: `client_id` and `client_secret` in `params`, without `auth`.
   The key `auth` of `oauth` is the authentication to the token endpoint (e.g. HTTP Basic with the client ID and secret), not the login method on the SMTP server.
   The token is cached (option `cache_tokens`) for the sender and the client, and renewed when it expires.
   If the SMTP server refuses the token, a new token is obtained, and the login is tried once more.
