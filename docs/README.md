@@ -5130,6 +5130,7 @@ Authentication methods that need a user login in a browser (`--auth=web`, includ
 ![Web login flow: `ascli` listens on a loopback port and receives the result of the login from the browser](login-flow.svg)
 
 1. `ascli` generates a random `state` and starts a local HTTP server on the loopback address of `redirect_uri` (default: `http://localhost:12345`).
+   With `localhost`, it listens on both `127.0.0.1` and `::1`: if another program already uses the port on one of them, `ascli` stops with an error, as the browser could send the result of the login to that program.
 2. `ascli` opens the login URL in the browser (see [Graphical Interactions](#graphical-interactions-browser-and-text-editor)): the authorization endpoint with `redirect_uri` and `state` for `web`, or, for Shares, the SAML login page with `RelayState`.
    If no graphical environment is available, the URL is displayed, to be opened on any browser of the same host.
 3. The user logs in on the server, possibly redirected to an identity provider.

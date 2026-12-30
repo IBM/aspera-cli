@@ -77,6 +77,14 @@ module Aspera
           ]
         },
         {
+          exception:   Errno::EADDRINUSE,
+          match:       /./,
+          remediation: [
+            'Another program, possibly of another user of this computer, listens on this port',
+            'Stop it, or use another port: in redirect_uri for a login in the browser (also declared on the server), in url for a server started by ascli'
+          ]
+        },
+        {
           exception:   StandardError,
           match:       /1Password CLI failed.*(not currently signed in|no active session)/m,
           remediation: [

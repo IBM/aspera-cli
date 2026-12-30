@@ -23,8 +23,15 @@ module Aspera
     DRAIN_MAX_BYTES = 1 << 20
     # Largest body of a request: a servlet reads it whole, in memory (JSON, form). A larger one is refused (413), see `#service`
     BODY_MAX_BYTES = 8 << 20
+    # Addresses of `localhost`: a browser tries both, whatever the system declares for this name
+    LOCALHOST_ADDRESSES = %w[127.0.0.1 ::1].freeze
+    # Errors when the machine does not have an address, e.g. IPv6 disabled: no other process can listen on it either
+    NO_ADDRESS_ERRORS = [Errno::EADDRNOTAVAIL, Errno::EAFNOSUPPORT].freeze
+    # Maximum number of ports tried, when any port that is free on all addresses is requested
+    FREE_PORT_TRIES = 10
 
-    private_constant :PARAMS, :DEFAULT_URL, :GENERIC_ISSUER, :ONE_YEAR_SECONDS, :PKCS12_EXT, :CLOCK_SKEW_OFFSET_SEC, :DRAIN_MAX_BYTES
+    private_constant :PARAMS, :DEFAULT_URL, :GENERIC_ISSUER, :ONE_YEAR_SECONDS, :PKCS12_EXT, :CLOCK_SKEW_OFFSET_SEC, :DRAIN_MAX_BYTES,
+      :LOCALHOST_ADDRESSES, :NO_ADDRESS_ERRORS, :FREE_PORT_TRIES
 
     # Logger of WEBrick: its information messages (version, start, shutdown) at debug level, the server logs its URL
     class WebrickLogger < SimpleDelegator
@@ -209,6 +216,32 @@ module Aspera
       @uri.port = config[:Port]
     end
 
+    # Listen on all addresses of the host name, or fail.
+    # WEBrick ignores an address used by another process as long as it can open one: clients that use the other address,
+    # e.g. the browser with the result of a login, would then talk to that process, which may belong to another user.
+    # Called by the constructor of WEBrick.
+    # @param address [String, nil] Host name or IP address
+    # @param port    [Integer]     Port, `0` for any port that is free on all addresses
+    # @raise [Errno::EADDRINUSE] The port is used on one of the addresses
+    def listen(address, port)
+      tries ||= 0
+      selected = port
+      no_address = nil
+      listen_addresses(address).each do |ip|
+        super(ip, selected)
+        selected = @listeners.last.addr[1] if selected.eql?(0)
+      rescue *NO_ADDRESS_ERRORS => e
+        Log.log.debug { "Not listening on #{ip}: #{e.message}" }
+        no_address = e
+      end
+      raise no_address if @listeners.empty? && no_address
+    rescue SystemCallError => e
+      @listeners.each(&:close)
+      @listeners.clear
+      retry if e.is_a?(Errno::EADDRINUSE) && port.eql?(0) && (tries += 1) < FREE_PORT_TRIES
+      raise
+    end
+
     # Serve requests until #shutdown.
     # In the main thread, signals INT and TERM call #shutdown.
     # In another thread, signals are left to the application, which calls #shutdown, e.g. INT interrupts the main thread.
@@ -261,6 +294,14 @@ module Aspera
     end
 
     private
+
+    # @param address [String, nil] Host name or IP address
+    # @return [Array<String, nil>] IP addresses to listen on
+    def listen_addresses(address)
+      return LOCALHOST_ADDRESSES if address.to_s.casecmp?('localhost')
+      return [address] if address.to_s.empty?
+      Addrinfo.getaddrinfo(address, nil, nil, :STREAM).map(&:ip_address).uniq
+    end
 
     # Read the rest of the body of a request: with a `Content-Length` up to `DRAIN_MAX_BYTES`
     # @param request [WEBrick::HTTPRequest] Request

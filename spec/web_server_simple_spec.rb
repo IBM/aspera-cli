@@ -85,6 +85,54 @@ RSpec.describe(Aspera::WebServerSimple) do
     end
   end
 
+  describe 'addresses of localhost' do
+    # @return [TCPServer, nil] Socket on the address, `nil` if the machine does not have it (e.g. IPv6 disabled)
+    def occupy(address, port = 0)
+      TCPServer.new(address, port)
+    rescue Errno::EADDRNOTAVAIL, Errno::EAFNOSUPPORT
+      nil
+    end
+
+    let(:addresses) do
+      %w[127.0.0.1 ::1].select do |address|
+        socket = occupy(address)
+        socket&.close
+        !socket.nil?
+      end
+    end
+
+    it 'listens on all of them, on the same port' do
+      server = described_class.new(URI('http://localhost:0'))
+      opened = server.listeners.map(&:local_address)
+      expect(opened.map(&:ip_address)).to(match_array(addresses))
+      expect(opened.map(&:ip_port).uniq).to(eq([server.uri.port]))
+    ensure
+      server&.listeners&.each(&:close)
+    end
+
+    it 'refuses to start if another process listens on one of them, and leaves no socket open' do
+      addresses.each do |address|
+        other = occupy(address)
+        port = other.local_address.ip_port
+        expect { described_class.new(URI("http://localhost:#{port}")) }.to(raise_error(Errno::EADDRINUSE))
+        other.close
+        # All addresses are free again
+        server = described_class.new(URI("http://localhost:#{port}"))
+        expect(server.listeners.size).to(eq(addresses.size))
+        server.listeners.each(&:close)
+      end
+    end
+
+    it 'does not need an address that the machine does not have' do
+      allow(Socket).to(receive(:tcp_server_sockets).and_call_original)
+      allow(Socket).to(receive(:tcp_server_sockets).with('::1', anything).and_raise(Errno::EADDRNOTAVAIL))
+      server = described_class.new(URI('http://localhost:0'))
+      expect(server.listeners.map { |listener| listener.local_address.ip_address }).to(eq(['127.0.0.1']))
+    ensure
+      server&.listeners&.each(&:close)
+    end
+  end
+
   describe '#uri and #start' do
     it 'listens on any free port with port 0, and in a thread leaves signals to the application' do
       server = described_class.new(URI('http://127.0.0.1:0'))

@@ -33,6 +33,7 @@ eaddrnotavail
 Elapsedusec
 ELOOP
 endgroup
+EAFNOSUPPORT
 ENETDOWN
 ENODEV
 ENOTTY
