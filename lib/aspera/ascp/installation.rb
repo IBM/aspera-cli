@@ -313,6 +313,8 @@ module Aspera
         # Security: Get canonical path of installation directory for boundary checks
         install_boundary = File.realpath(folder)
         archive_io = StringIO.new
+        # Binary: else positions in the content are counted in characters, and `rubyzip` >= 3.10.2 refuses the archive
+        archive_io.binmode
         if UriReader.file?(url)
           archive_io.write(File.binread(UriReader.file_path(url)))
         else
