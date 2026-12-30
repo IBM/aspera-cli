@@ -265,7 +265,7 @@ namespace :tools do
     min_ver = policy_min.split('.').map(&:to_i)
     tested_ver = latest_str.split('.').first(2).map(&:to_i)
 
-    # One "X.Y" entry per minor line, from min_ver up to the tested one, plus jruby.
+    # One "X.Y" entry per minor line, from min_ver up to the tested one (JRuby has its own job: `unit-jruby`).
     # setup-ruby resolves "X.Y" to the latest patch automatically.
     minor_lines = setup_versions
       .map { |v| v.split('.').first(2).map(&:to_i) }
@@ -273,8 +273,7 @@ namespace :tools do
       .sort
       .grep(min_ver..tested_ver)
       .map { |maj, min| "#{maj}.#{min}" }
-    test_matrix = minor_lines + ['jruby']
-    log.info("Test matrix: #{test_matrix.inspect}")
+    log.info("Test matrix: #{minor_lines.inspect}")
 
     updated = []
 
@@ -335,11 +334,11 @@ namespace :tools do
       content = workflow_file.read
       new_content = content.dup
 
-      # 3. Matrix list in the `unit` job of test.yml:  ruby: ["X.Y", ..., "jruby"]
+      # 3. Matrix list in the `unit` job of test.yml:  ruby: ["X.Y", ...]
       # The pattern matches the list only when it follows the `unit:` job block
       # (i.e. before the `test:` job block starts).
-      new_content.gsub!(/(^  unit:.*?ruby: )\["[\d.]+"(?:, "(?:[\d.]+|jruby)")*\]/m) do
-        "#{Regexp.last_match(1)}[#{test_matrix.map { |v| %Q("#{v}") }.join(', ')}]"
+      new_content.gsub!(/(^  unit:.*?ruby: )\["[\d.]+"(?:, "[\d.]+")*\]/m) do
+        "#{Regexp.last_match(1)}[#{minor_lines.map { |v| %Q("#{v}") }.join(', ')}]"
       end
 
       # 4. Fixed ruby-version: "X.Y" in the `test` job of test.yml (latest minor line only).

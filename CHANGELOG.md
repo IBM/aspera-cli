@@ -42,6 +42,7 @@ Highlights:
   * Option `config_file`: `--config-file=@none:` runs without configuration file: no preset is read, and a command that changes the configuration fails.
   * Option `smtp`: new keys `auth`, the login method (`login` by default, `plain`, `cram_md5`, `xoauth2`), and `oauth`, the parameters of the OAuth token used instead of `password` with `xoauth2`, e.g. for Microsoft 365, which turns off the login with a password for SMTP by default at the end of December 2026, or for Google Workspace with a service account. See the manual, section "SMTP for email notifications".
   * Gem `mime-types` is no longer a dependency.
+  * Linux single executable, Linux and Windows portable packages, container image: Ruby 4.1.0 instead of 4.0.10. The gem is also tested with Ruby 4.1.
   * Use of the gem as a library, in the process of an application (e.g. with Rails):
     * The gem can be installed with `marcel` 1.x and `net-ssh` 7.3 (plugin `preview` requires `marcel` 2.1).
     * Classes `Hash` and `String` of Ruby are not modified: methods such as `deep_merge` replaced those of ActiveSupport.

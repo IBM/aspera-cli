@@ -287,6 +287,7 @@ class DocHelper
     tested_v = Aspera::Cli::Info::RUBY_TESTED_VERSION[/\A\d+\.\d+/]
 
     eol_data = fetch_eol_data('ruby') || [
+      {'cycle' => '4.1', 'eol' => '2030-03-31'},
       {'cycle' => '4.0', 'eol' => '2029-03-31'},
       {'cycle' => '3.4', 'eol' => '2028-03-31'},
       {'cycle' => '3.3', 'eol' => '2027-03-31'},

@@ -781,8 +781,8 @@ The following table summarizes Ruby version life cycles and `ascli` support stat
 
 | Ruby Version | Official EOL Date | ascli Support End (EOL + 6 mo) | ascli Status |
 | ------------ | ----------------- | ------------------------------ | --------------------------------- |
-| 4.1 | 2030-03-31 | 2030-09-30 | Supported |
-| 4.0 | 2029-03-31 | 2029-09-30 | **Supported (Tested & Packaged)** |
+| 4.1 | 2030-03-31 | 2030-09-30 | **Supported (Tested & Packaged)** |
+| 4.0 | 2029-03-31 | 2029-09-30 | Supported |
 | 3.4 | 2028-03-31 | 2028-09-30 | **Supported (Future minimum)** |
 | 3.3 | 2027-03-31 | 2027-09-30 | **Supported (Current minimum)** |
 | 3.2 | 2026-04-01 | 2026-10-01 | End of Support |
