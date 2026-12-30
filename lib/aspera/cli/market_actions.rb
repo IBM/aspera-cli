@@ -16,6 +16,7 @@ require_relative '../market/installer'
 require_relative '../market/lock'
 require_relative '../market/pack'
 require_relative '../market/source'
+require_relative '../rest/network_error'
 require 'fileutils'
 require 'openssl'
 require 'socket'
@@ -29,7 +30,7 @@ module Aspera
       # Files of a bundle that document it, by preference
       DOCUMENTATION_FILES = %w[SKILL.md README.md].freeze
       # Errors of a market that cannot be read (also without network): a command on all markets, or all plugins, goes on with the others
-      UNREADABLE_ERRORS = [Cli::Error, Aspera::Error, SocketError, SystemCallError, Timeout::Error, OpenSSL::SSL::SSLError].freeze
+      UNREADABLE_ERRORS = [Cli::Error, Aspera::Error, *Rest::NetworkError::ALL].freeze
       private_constant :UNREADABLE_ERRORS
 
       # Validate the folder of a market, then write the generated part of its index, or check that it is up to date

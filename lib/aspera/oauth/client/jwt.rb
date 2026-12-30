@@ -32,12 +32,14 @@ module Aspera
       # @param payload          [Hash] payload to be included in the JWT, e.g. `iss`, `sub`, `aud`, and `scope` for a server that takes it there (Google)
       # @param headers          [Hash] headers to be included in the JWT
       # @param max_lifetime_sec [Integer, nil] Maximum validity of the JWT (`exp` - `iat`), e.g. `3600` for Google, `nil`: no limit
+      # @param include_secret   [Boolean] `false`: `client_secret` of `params`, if any, is not sent with the JWT, only to refresh the token: for a server where the signature is enough
       # @param cache_ids        [Array] Unique identifiers of the caller for the cache id, `sub` and `scope` of the payload are added
       def initialize(
         private_key_obj:,
         payload:,
         headers: {},
         max_lifetime_sec: nil,
+        include_secret: true,
         cache_ids: [],
         **base_params
       )
@@ -53,6 +55,7 @@ module Aspera
         @additional_payload = payload
         @headers = headers
         @max_lifetime_sec = max_lifetime_sec
+        @include_secret = include_secret
       end
 
       def create_token
@@ -72,7 +75,7 @@ module Aspera
         # The key is not in the request, only a signature made with it
         Rest::Parameters.instance.egress_cb&.call(url: endpoint_url(path_token), auth: {private_key: @private_key_obj.to_pem})
         assertion = JWT.encode(jwt_payload, @private_key_obj, 'RS256', @headers)
-        create_token_base(grant_type: GRANT_TYPE, assertion: assertion)
+        create_token_base(include_secret: @include_secret, grant_type: GRANT_TYPE, assertion: assertion)
       end
     end
     Factory.instance.register_token_creator(Jwt)

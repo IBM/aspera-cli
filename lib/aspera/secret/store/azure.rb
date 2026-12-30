@@ -7,6 +7,7 @@ require_relative '../../assert'
 require_relative '../../environment'
 require_relative '../../log'
 require_relative '../../mime'
+require_relative '../../rest/network_error'
 require_relative '../hider'
 require_relative '../reference'
 require_relative 'base'
@@ -292,7 +293,7 @@ module Aspera
             else Error
             end
           raise klass, self.class.error_reason(e)
-        rescue *NETWORK_ERRORS => e
+        rescue *Rest::NetworkError::ALL => e
           raise Error, self.class.error_reason(e)
         end
 
@@ -342,7 +343,7 @@ module Aspera
               {'api-version' => METADATA_API_VERSION, 'resource' => @scope.delete_suffix(SCOPE_SUFFIX), 'client_id' => @client_id}.compact,
               headers: {'Metadata' => 'true'}
             )
-          rescue *NETWORK_ERRORS => e
+          rescue *Rest::NetworkError::ALL => e
             raise Error, "managed identity: no metadata service, only on a VM of Azure: #{e.message}"
           end
         end

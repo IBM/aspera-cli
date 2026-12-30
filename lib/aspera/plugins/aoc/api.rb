@@ -336,6 +336,8 @@ module Aspera
             # add jwt payload for global client id
             auth_params[:payload][:org] = url_info[:organization] if GLOBAL_CLIENT_APPS.include?(client_id)
             auth_params[:cache_ids] = [url_info[:organization]]
+            # AoC needs the signature only: the secret is not sent with it
+            auth_params[:include_secret] = false
           when :url_json
             auth_params[:url] = {grant_type: 'url_token'} # Query arguments
             auth_params[:json] = {url_token: url_info[:token]} # JSON body

@@ -5,9 +5,8 @@
 
 require_relative '../../assert'
 require_relative '../reference'
+require_relative '../../rest/network_error'
 require 'ipaddr'
-require 'net/http'
-require 'openssl'
 require 'uri'
 
 module Aspera
@@ -26,11 +25,9 @@ module Aspera
         LIST_OPTIONS = [].freeze
         # Field of secret when the reference has none
         DEFAULT_FIELD = 'password'
-        # Errors of a connection to a server
-        NETWORK_ERRORS = [SystemCallError, SocketError, IOError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError, Net::HTTPBadResponse].freeze
         # Segments of a path that a server could read as another path
         INVALID_SEGMENTS = ['', '.', '..'].freeze
-        private_constant :NETWORK_ERRORS, :INVALID_SEGMENTS
+        private_constant :INVALID_SEGMENTS
 
         class << self
           # Checks the parameters of store
@@ -59,7 +56,7 @@ module Aspera
           # @param error [StandardError] Error raised by the store
           # @return [String, nil] Reason of a failed connection to a server, `nil` for another error
           def network_reason(error)
-            "cannot connect: #{error.message}" if NETWORK_ERRORS.any? { |type| error.is_a?(type) }
+            "cannot connect: #{error.message}" if Rest::NetworkError::ALL.any? { |type| error.is_a?(type) }
           end
         end
 

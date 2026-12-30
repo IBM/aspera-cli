@@ -9,6 +9,7 @@ require_relative 'pacer'
 require_relative 'session_settings'
 require_relative 'util'
 require_relative 'call_error'
+require_relative 'network_error'
 require_relative 'error_analyzer'
 require_relative 'list'
 require_relative '../log'
@@ -74,7 +75,8 @@ module Aspera
           errors:         @errors,             # Array (frozen)
           pace:           @pace,               # Numeric, nil
           paging:         @paging,             # Paging::Position, nil
-          session:        @session_settings    # SessionSettings, nil
+          session:        @session_settings,   # SessionSettings, nil
+          max_retry_delay: @max_retry_delay    # Numeric, nil
         }
       end
 
@@ -97,6 +99,8 @@ module Aspera
       # @param paging         [Paging::Page, Paging::Offset, nil] Paging protocol of the lists of the API, see `read_list`; `nil`: none
       # @param session        [Hash, SessionSettings, nil] Settings of the HTTP sessions of this client (and of its login): `tls`, `proxy` and timeouts, e.g.
       #   `{tls: {trusted_certs: ['DEF', '/path/ca.pem']}, read_timeout: 30}`, see `SessionSettings#initialize`; `nil`: common settings only
+      # @param max_retry_delay [Numeric, nil] Longest delay in seconds asked by a server (header `Retry-After`) that this client (and its login) waits before
+      #   it sends a request again: beyond, the error is given at once; `nil`: no limit but the common one (`Parameters#retry_delay_cb`)
       # @api public
       def initialize(
         base_url:,
@@ -107,7 +111,8 @@ module Aspera
         errors: [],
         pace: nil,
         paging: nil,
-        session: nil
+        session: nil,
+        max_retry_delay: nil
       )
         Aspera.assert_type(base_url, String)
         # base url with no trailing slashes (note: string may be frozen)
@@ -137,6 +142,8 @@ module Aspera
         # Host of the requests, for the pace
         @pace_host = URI.parse(@base_url).host unless @pace.nil?
         @paging = paging
+        Aspera.assert(max_retry_delay.nil? || (max_retry_delay.is_a?(Numeric) && !max_retry_delay.negative?)) { "max_retry_delay: expecting seconds >= 0, but have #{max_retry_delay.inspect}" }
+        @max_retry_delay = max_retry_delay
         # OAuth object (created on demand)
         @oauth = nil
       end
@@ -150,6 +157,7 @@ module Aspera
           oauth_parameters = @auth_params.reject { |k, _v| k.eql?(:type) }
           # Same settings for the login: the certificate of a login server on another host is validated
           oauth_parameters[:session] = @session_settings unless @session_settings.nil? || oauth_parameters.key?(:session)
+          oauth_parameters[:max_retry_delay] = @max_retry_delay unless @max_retry_delay.nil? || oauth_parameters.key?(:max_retry_delay)
           Log.dump(:oauth_parameters, oauth_parameters)
           @oauth = OAuth::Factory.instance.create(**oauth_parameters)
         end
@@ -171,7 +179,7 @@ module Aspera
       # @return [Array(Hash, Net::HTTPResponse)] When `ret` is :both
       # @return [Net::HTTPResponse] When `ret` is :resp
       # @return [Hash] When `ret` is :data
-      # @raise [CallError] on error if `exception` is true
+      # @raise [CallError] on error if `exception` is true. Also if data is asked and the content, announced as JSON, is not JSON: its `data` is the content
       # @api public
       def call(
         operation:,
@@ -204,8 +212,9 @@ module Aspera
         Parameters.instance.egress_cb&.call(
           url: @base_url, auth: @auth_params.slice(:username, :password, :url_query), path: subpath, headers: req_headers, query: req_query, body: body
         )
-        # A raw body stream is sent again from the same position on retry
-        stream_start = body.pos if content_type.nil? && body.respond_to?(:read) && body.respond_to?(:seek)
+        # Streams of the body are sent again from the same position on retry
+        streams = body_streams(body, content_type)
+        stream_positions = positions_of(streams)
         # A stream given as `save_to` is written again from the same position on retry (e.g. a network error in the middle of the body): not appended.
         # Not for a stream without position (e.g. a pipe)
         save_start =
@@ -223,7 +232,7 @@ module Aspera
         # start a block to be able to retry the actual HTTP request in case of OAuth token expiration
         begin
           Log.log.debug("send request (redirects=#{@redirect_max})")
-          body.seek(stream_start) unless stream_start.nil?
+          stream_positions.each { |stream, position| stream.seek(position) }
           unless save_start.nil?
             save_to.truncate(save_start)
             save_to.seek(save_start)
@@ -233,7 +242,7 @@ module Aspera
           file_saved = false
           Pacer.instance.wait(@pace_host, @pace) unless @pace.nil?
           # make http request (pipelined)
-          send_request(req) do |response|
+          send_request(req, resend: streams.empty?) do |response|
             result_http = response
             result_mime = Rest.parse_header(result_http['Content-Type'] || Mime::TEXT)[:type]
             Log.log.debug { "response: code=#{result_http.code}, mime=#{result_mime}, content-type=#{response['Content-Type']}" }
@@ -245,15 +254,11 @@ module Aspera
           # TODO : related to mime type encoding ?
           # result_http.body.force_encoding('UTF-8') if result_http.body.is_a?(String)
           # Log.log.debug{"result: body=#{result_http.body}"}
-          result_data =
-            begin
-              parse_response(result_http, mime_type: result_mime, json_opts: json_opts)
-            rescue JSON::ParserError
-              # A file to save, e.g. JSON lines: type JSON comes from its extension
-              raise if save_to.nil?
-              result_http.body
-            end
+          result_data, invalid_json = parse_or_body(result_http, mime_type: result_mime, json_opts: json_opts)
+          # First the HTTP error, e.g. the page of a proxy announced as JSON
           ErrorAnalyzer.instance.raise_on_error(req, result_data, result_http, handlers: errors + @errors)
+          # Not for a file to save, e.g. JSON lines: type JSON comes from its extension
+          ErrorAnalyzer.instance.raise_invalid_json(req, result_data, result_http) if invalid_json && save_to.nil? && !ret.eql?(:resp)
           unless file_saved || save_to.nil?
             raise 'save_to: IO object requires a streaming response' if save_to.respond_to?(:write)
             FileUtils.mkdir_p(File.dirname(save_to))
@@ -285,6 +290,7 @@ module Aspera
           end
           # redirect ? (any code beginning with 3)
           if e.response.is_a?(Net::HTTPRedirection) && @redirect_max.positive?
+            stream_positions.each { |stream, position| stream.seek(position) }
             return redirect_call(
               req.uri,
               e.response['Location'],
@@ -316,10 +322,11 @@ module Aspera
       # Send a request.
       # It is sent again, once, if the connection is lost before the answer (e.g. closed by the server while it was kept alive) and if a second one has no other effect:
       # independent of the retries of Parameters, which are for a server that does not answer, or with an error.
-      # @param req [Net::HTTPRequest] Request
+      # @param req    [Net::HTTPRequest] Request
+      # @param resend [Boolean]          `false`: not sent again, its body has a stream, already read
       # @yieldparam response [Net::HTTPResponse] Response, body not read yet
       # @return [void]
-      def send_request(req)
+      def send_request(req, resend: true)
         resent = answered = false
         begin
           http_session.request(req) do |response|
@@ -327,11 +334,33 @@ module Aspera
             yield(response)
           end
         rescue *LOST_CONNECTION_ERRORS => e
-          # A stream is already read
-          raise if resent || answered || !IDEMPOTENT_METHODS.include?(req.method) || !req.body_stream.nil?
+          raise if !resend || resent || answered || !IDEMPOTENT_METHODS.include?(req.method)
           Log.log.debug { "connection lost: #{e.class}: #{e.message}: sent again" }
           resent = true
           retry
+        end
+      end
+
+      # @param body         [Object]      Body of request, see `build_request`
+      # @param content_type [String, nil] Its type
+      # @return [Array<IO>] Streams in the body: the body itself, or parts of a form
+      def body_streams(body, content_type)
+        values =
+          case content_type
+          when nil then [body]
+          when Mime::MULTIPART then body.to_a.map { |part| part[1] }
+          else []
+          end
+        values.select { |value| value.respond_to?(:read) }
+      end
+
+      # @param streams [Array<IO>] Streams
+      # @return [Array<Array(IO, Integer)>] Streams that can be read again, with their current position: not e.g. a pipe
+      def positions_of(streams)
+        streams.filter_map do |stream|
+          [stream, stream.pos] if stream.respond_to?(:pos) && stream.respond_to?(:seek)
+        rescue SystemCallError
+          nil
         end
       end
 
@@ -366,7 +395,8 @@ module Aspera
       # @return [Boolean] `false` if the application does not wait for the delay asked by the server (header `Retry-After`)
       def retry_delay_allowed?(response)
         delay = Rest.retry_after(response)
-        return true if delay.nil? || Parameters.instance.retry_delay_cb.nil? || Parameters.instance.retry_delay_cb.call(delay)
+        return true if delay.nil?
+        return true if (@max_retry_delay.nil? || delay <= @max_retry_delay) && (Parameters.instance.retry_delay_cb.nil? || Parameters.instance.retry_delay_cb.call(delay))
         Log.log.warn { "HTTP #{response.code}: not retried, the server asks to wait #{delay.ceil}s (Retry-After)" }
         false
       end
@@ -404,15 +434,16 @@ module Aspera
         unless [new_uri.scheme, new_uri.host, new_uri.port].eql?([request_uri.scheme, request_uri.host, request_uri.port])
           Log.log.debug { "redirect to other server: #{new_uri.host}, credentials not forwarded" }
           rest_params[:auth] = {type: :none}
-          rest_params[:headers] = without_credentials(@headers)
-          headers = without_credentials(headers) unless headers.nil?
+          rest_params[:headers] = headers_for_other_server(@headers)
+          headers = headers_for_other_server(headers) unless headers.nil?
         end
         Client.new(**rest_params).call(subpath: new_url.end_with?('/') ? '/' : nil, query: query, headers: headers, **call_args)
       end
 
+      # Any other header can be a credential: its name does not always tell it (e.g. `X-Api-Key`, `Apikey`, `X-Vault-Token`)
       # @param headers [Hash] HTTP headers
-      # @return [Hash] Headers without credentials
-      def without_credentials(headers) = headers.reject { |k, _| CREDENTIAL_HEADERS.include?(k.to_s.downcase) }
+      # @return [Hash] Headers that describe the request, with nothing for the first server only
+      def headers_for_other_server(headers) = headers.select { |k, _| FORWARDED_HEADERS.match?(k.to_s) }
 
       # Add base headers and authentication to call parameters
       # @param headers [Hash, nil]              Headers of call
@@ -434,6 +465,7 @@ module Aspera
             when nil then @auth_params[:url_query].dup
             when Hash then query.merge(@auth_params[:url_query])
             when String then [query, URI.encode_www_form(@auth_params[:url_query])].join('&')
+            when Array then query + Rest.h_to_query_array(@auth_params[:url_query])
             else Aspera.error_unexpected_value(query.class) { 'query type with url auth' }
             end
         else Aspera.error_unexpected_value(@auth_params[:type])
@@ -447,7 +479,8 @@ module Aspera
       # @param query        [Hash, String, Array, nil] Query of request
       # @param content_type [String, nil]             One of Mime::JSON, Mime::WWW, Mime::TEXT, Mime::MULTIPART, or `nil` for a raw body
       # @param body         [Hash, Array, String, IO, nil] Body of request, serialized according to `content_type`
-      #   For Mime::MULTIPART: Hash `name => value`, or Array of `[name, value, opts]` with opts `filename`, `content_type` for a file part
+      #   For Mime::MULTIPART: Hash `name => value`, or Array of `[name, value, opts]` with opts `filename`, `content_type` for a file part,
+      #   whose value is a String or an IO, read from its current position, e.g. a large file not loaded in memory
       #   For `nil`: no body, or raw body sent as is, `Content-Type` given in `headers`: String (e.g. binary),
       #   or IO (responds to `read`) streamed from its current position, e.g. a large file not loaded in memory
       # @param headers      [Hash]                    Headers of request
@@ -559,6 +592,15 @@ module Aspera
         true
       end
 
+      # @param http_res [Net::HTTPResponse] Response
+      # @param options  [Hash]              Parameters of `parse_response`
+      # @return [Array(Object, Boolean)] Data, or body if it is not JSON, whereas its type says it, and then `true`
+      def parse_or_body(http_res, **options)
+        [parse_response(http_res, **options), false]
+      rescue JSON::ParserError
+        [http_res.body, true]
+      end
+
       # Parse response body, according to media type
       # @param http_res  [Net::HTTPResponse] Response
       # @param mime_type [String]            Media type of response
@@ -660,10 +702,10 @@ module Aspera
       LOST_CONNECTION_ERRORS = [IOError, Errno::ECONNRESET, Errno::ECONNABORTED, Errno::EPIPE, Errno::ETIMEDOUT, OpenSSL::SSL::SSLError].freeze
       # HTTP methods of requests that can be sent twice with the same effect as once
       IDEMPOTENT_METHODS = %w[GET HEAD PUT DELETE OPTIONS TRACE].freeze
-      # Headers not forwarded on redirect to another server (lower case)
-      CREDENTIAL_HEADERS = %w[authorization cookie].freeze
+      # Names of the headers forwarded on redirect to another server
+      FORWARDED_HEADERS = /\A(accept(-[a-z]+)?|cache-control|content-[a-z]+|if-[a-z-]+|range|user-agent)\z/i
 
-      private_constant :UNAVAILABLE_CODES, :RATE_LIMIT_CODES, :NETWORK_ERRORS, :LOST_CONNECTION_ERRORS, :IDEMPOTENT_METHODS, :CREDENTIAL_HEADERS
+      private_constant :UNAVAILABLE_CODES, :RATE_LIMIT_CODES, :NETWORK_ERRORS, :LOST_CONNECTION_ERRORS, :IDEMPOTENT_METHODS, :FORWARDED_HEADERS
     end
   end
 end

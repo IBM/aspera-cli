@@ -4,6 +4,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative 'factory'
+require_relative 'token_error'
+require_relative '../../rest/client'
+require_relative '../../rest/network_error'
 require_relative '../../log'
 require_relative '../../assert'
 require_relative '../../secret/hider'
@@ -11,6 +14,7 @@ require_relative '../../mime'
 require_relative '../../rainbow'
 require 'date'
 require 'time'
+require 'json'
 require 'openssl'
 require 'securerandom'
 using Rainbow
@@ -32,9 +36,7 @@ module Aspera
       CREDENTIAL_DIGEST_KEY = SecureRandom.bytes(32).freeze
       # HTTP codes (4XX) of a temporary refusal: the refresh token may still be valid
       TEMPORARY_REFUSAL_CODES = %w[408 429].freeze
-      # Errors of a server that cannot be reached: it gave no answer
-      UNREACHABLE_ERRORS = [SocketError, SystemCallError, IOError, Timeout::Error, OpenSSL::SSL::SSLError].freeze
-      private_constant :CREDENTIAL_PARAMS, :ID_DIGEST_LENGTH, :TEMPORARY_REFUSAL_CODES, :UNREACHABLE_ERRORS, :CREDENTIAL_DIGEST_KEY
+      private_constant :CREDENTIAL_PARAMS, :ID_DIGEST_LENGTH, :TEMPORARY_REFUSAL_CODES, :CREDENTIAL_DIGEST_KEY
       class << self
         # @param path [String] Path of an end point
         # @return [Boolean] `true` if `path` is an absolute URL (`http` or `https`)
@@ -105,13 +107,17 @@ module Aspera
       end
 
       # API and subpath to call an end point of the OAuth server
-      # An absolute URL (e.g. token on another host than authorization) gets its own API, same parameters.
+      # An absolute URL (e.g. token on another host than authorization) gets its own API, same parameters. It is used as is, also with a slash at its end.
       # The token cache id does not depend on it: it uses the base URL.
       # @param path [String] Path from the base URL, or absolute URL (`http` or `https`)
       # @return [Array(Rest::Client, String)] API and subpath
       def endpoint_api(path)
         return [@api, path] unless Base.absolute_url?(path)
-        [Rest::Client.new(**@api.params.merge(base_url: path)), '']
+        # End of the server: start of the path, or of the query
+        server_end = path.index(%r{[/?]}, path.index('://') + 3) || path.length
+        subpath = path[server_end..]
+        subpath = subpath.delete_prefix('/') unless subpath.eql?('/')
+        [Rest::Client.new(**@api.params.merge(base_url: path[0...server_end])), subpath]
       end
 
       # Parameters for token creation call
@@ -124,14 +130,14 @@ module Aspera
       end
 
       # Helper method to create token as per RFC
-      # @param include_secret [Boolean] Add secret in call parameters
+      # @param include_secret [Boolean] Add secret in call parameters, unless the client authenticates with HTTP Basic (`auth`): it uses one method only (RFC 6749 2.3)
       # @param other_params [Hash] Additional parameter to base parameters
       # @return [Net::HTTPResponse] Raw HTTP response with token
       # @raise [Rest::CallError] If not 2XX code
       # @api public
       def create_token_base(include_secret: false, **other_params)
         Log.log.debug { 'Generating a new token'.bg(:green) }
-        creation_params = base_parameters(include_secret: include_secret, **other_params)
+        creation_params = base_parameters(include_secret: include_secret && !basic_auth?, **other_params)
         # Credentials of the request are hidden wherever they appear, e.g. logs of its body or URL
         Secret::Hider.instance.add_secrets_in(creation_params)
         Secret::Hider.instance.add_secret_values(*creation_params.filter_map { |k, v| v if CREDENTIAL_PARAMS.include?(k.to_s) })
@@ -172,7 +178,7 @@ module Aspera
       # a refresh token can often be used only once.
       # Else use the refresh token of the cached token, if any, else generate a new token.
       # @return [String] The bearer token
-      # @raise [StandardError] Error of the generation of a new token
+      # @raise [TokenError] No token given by the server
       def renew_token
         rejected_token = @last_token
         Factory.instance.synchronize(cache_key) do
@@ -190,6 +196,9 @@ module Aspera
       end
 
       private
+
+      # @return [Boolean] `true` if the client authenticates with HTTP Basic
+      def basic_auth? = @api.auth_params[:type].eql?(:basic)
 
       # Identifier of the token in the cache.
       # The cache in memory is shared by all the users of the library in the process, e.g. the steps of Orchestrator: the token obtained with a credential
@@ -224,6 +233,8 @@ module Aspera
           return bearer_token(token_data) if token_data
         end
         bearer_token(save_token_data(create_token))
+      rescue Rest::CallError => e
+        raise TokenError.from(e)
       end
 
       # Get a new token using the refresh token of the cached token.
@@ -240,7 +251,7 @@ module Aspera
         http = create_token_base(include_secret: true, grant_type: 'refresh_token', refresh_token: refresh_token)
         # The server may not give a new refresh token: the same one is still used (RFC 6749 §6)
         save_token_data(http, previous: cached_data.slice('refresh_token', Factory::REFRESH_EXPIRES_AT_FIELD))
-      rescue *UNREACHABLE_ERRORS
+      rescue *Rest::NetworkError::ALL
         raise
       rescue StandardError => e
         Log.log.warn { "Refresh failed: #{e}" }
@@ -251,7 +262,8 @@ module Aspera
       # @param error [StandardError] Error of a refresh
       # @return [Boolean] `true` if the server refused the refresh token, `false` for an error that may be temporary (e.g. HTTP 503): it can be used later
       def refused?(error)
-        return false unless error.is_a?(Rest::CallError) && error.response
+        # `TokenError`: answer without token (see {#save_token_data})
+        return false unless error.is_a?(Rest::CallError) && !error.is_a?(TokenError) && error.response
         code = error.response.code.to_s
         # An error can be given with code 2XX
         code.start_with?('2', '4') && !TEMPORARY_REFUSAL_CODES.include?(code)
@@ -262,10 +274,9 @@ module Aspera
       # @param http     [Net::HTTPResponse] Response of the token creation (see {#create_token_base})
       # @param previous [Hash{String => Object}] Refresh token used, and its expiration if known: kept if the response has no refresh token
       # @return [Hash{String => Object}] Token creation response: `@token_field`, optional `refresh_token`, `expires_in`, ...
+      # @raise [TokenError] Answer without token: it does not replace the cached token
       def save_token_data(http, previous: {})
-        token_data = JSON.parse(http.body)
-        # An answer without token does not replace the cached token
-        Aspera.assert(!Factory.token_value(token_data, @token_field).nil?) { "API error: No such field in answer: #{@token_field}" }
+        token_data = token_data_of(http)
         token_data = previous.merge(token_data) if token_data['refresh_token'].nil?
         now = Time.now
         token_data[Factory::OBTAINED_AT_FIELD] = now.utc.iso8601
@@ -278,6 +289,25 @@ module Aspera
         # Logs decoded token information
         cached_token_info
         token_data
+      end
+
+      # @param http [Net::HTTPResponse] Response of the token creation
+      # @return [Hash{String => Object}] Its data, with a token
+      # @raise [TokenError] Without the content: it can have a token
+      def token_data_of(http)
+        token_data = JSON.parse(http.body)
+        return token_data unless Factory.token_value(token_data, @token_field).nil?
+        names = " (fields: #{token_data.keys.join(', ')})" if token_data.is_a?(Hash)
+        raise token_error("no field #{@token_field} in the response#{names}", http)
+      rescue JSON::ParserError, TypeError
+        raise token_error('not JSON in the response', http)
+      end
+
+      # @param message [String]            What is wrong in the response
+      # @param http    [Net::HTTPResponse] Response of the token creation
+      # @return [TokenError] Error
+      def token_error(message, http)
+        TokenError.new({messages: [message, endpoint_url(@path_token).split('?').first], response: http, data: http.body})
       end
 
       # Save in the cache, with what the token was obtained for

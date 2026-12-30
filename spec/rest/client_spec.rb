@@ -4,6 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 require_relative '../../lib/aspera/rest'
+require_relative '../../lib/aspera/oauth/client/generic'
 require 'bundler/setup'
 require 'webrick'
 require 'tmpdir'
@@ -294,7 +295,28 @@ RSpec.describe(Aspera::Rest) do
 
       it 'does not forward credentials to another server' do
         result = api(auth: {type: :basic, username: 'u', password: SecureRandom.alphanumeric(12)}).read('other', nil, headers: {'Authorization' => "Bearer #{SecureRandom.hex(16)}"})
-        expect(result).to(eq({'authorization' => nil, 'base' => 'base', 'query' => 'r=3'}))
+        expect(result).to(eq({'authorization' => nil, 'base' => nil, 'query' => 'r=3'}))
+      end
+
+      it 'forwards to another server only the headers that describe the request, not the others: they can be credentials' do
+        sent = nil
+        other = start_server('/file' => lambda do |req, res|
+          sent = req.header.keys
+          res.body = ''
+        end)
+        url = start_server('/file' => redirect_to("#{other}/file"))
+        headers = %w[X-Api-Key Apikey X-Vault-Token Cookie Private-Token].to_h { |name| [name, SecureRandom.hex(8)] }
+        rest = Aspera::Rest::Client.new(base_url: url, redirect_max: 1, headers: headers.merge('User-Agent' => 'test'))
+        rest.call(operation: 'GET', subpath: 'file', headers: {'Accept' => 'text/plain', 'Range' => 'bytes=0-', 'If-None-Match' => '"a"', 'X-Custom' => 'c'})
+        expect(sent).to(include('accept', 'range', 'if-none-match', 'user-agent'))
+        expect(sent & ['x-custom', *headers.keys.map(&:downcase)]).to(be_empty)
+      end
+
+      it 'sends a body given as a stream again from the same position to the new location' do
+        received = nil
+        url = start_server('/new' => ->(req, _res) { received = req.body }, '/old' => redirect_to('/new'))
+        Aspera::Rest::Client.new(base_url: url, redirect_max: 1).call(operation: 'PUT', subpath: 'old', body: StringIO.new('content').tap { |io| io.seek(3) })
+        expect(received).to(eq('tent'))
       end
 
       it 'does not forward URL auth query to another server' do
@@ -314,6 +336,12 @@ RSpec.describe(Aspera::Rest) do
         headers = {'X-Call' => 'c'}
         api.read('echo', nil, headers: headers)
         expect(headers).to(eq({'X-Call' => 'c'}))
+      end
+
+      it 'adds URL auth query to a query given as a list, not modified' do
+        query = [%w[q 1], %w[q 2]]
+        expect(api(auth: {type: :url, url_query: {'k' => %w[v w]}}).read('echo', query)['query']).to(eq('q=1&q=2&k=v&k=w'))
+        expect(query).to(eq([%w[q 1], %w[q 2]]))
       end
 
       it 'does not modify query of caller' do
@@ -521,6 +549,39 @@ RSpec.describe(Aspera::Rest) do
       end
     end
 
+    describe 'max_retry_delay' do
+      # @param delay [Integer] `Retry-After` of the first answer
+      # @return [Proc] Handler
+      def limited(delay, requests)
+        lambda do |_req, res|
+          requests.push(delay)
+          next unless requests.size.eql?(1)
+          res.status = 429
+          res['Retry-After'] = delay.to_s
+        end
+      end
+
+      it 'waits the delay asked by the server up to the limit of the client only' do
+        {2 => 2, 30 => 1}.each do |delay, expected|
+          requests = []
+          rest = Aspera::Rest::Client.new(base_url: start_server('/x' => limited(delay, requests)), max_retry_delay: 10)
+          allow(rest).to(receive(:sleep))
+          code = rest.call(operation: 'GET', subpath: 'x', exception: false, ret: :resp).code
+          expect([requests.size, code]).to(eq([expected, expected.eql?(2) ? '200' : '429']))
+        end
+      end
+
+      it 'is kept in a copy, and used for the login' do
+        rest = Aspera::Rest::Client.new(base_url: 'https://localhost', auth: {type: :oauth2, grant_method: :generic, grant_type: 'x', base_url: 'https://localhost/auth'}, max_retry_delay: 5)
+        expect(Aspera::Rest::Client.new(**rest.params).params[:max_retry_delay]).to(eq(5))
+        expect(rest.oauth.api.params[:max_retry_delay]).to(eq(5))
+      end
+
+      it 'refuses a delay that is not a number of seconds' do
+        ['5', -1].each { |delay| expect { Aspera::Rest::Client.new(base_url: 'https://localhost', max_retry_delay: delay) }.to(raise_error(Aspera::AssertError, /max_retry_delay/)) }
+      end
+    end
+
     describe 'pace' do
       it 'spaces the requests to a host, also of other clients' do
         now = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
@@ -561,6 +622,33 @@ RSpec.describe(Aspera::Rest) do
         form = [['file', "a: 1\n", {filename: 'a.yml'}], ['name', 'a.yml']]
         expect(Aspera::Rest::Client.new(base_url: url).create('upload', form, content_type: Aspera::Mime::MULTIPART))
           .to(eq({'type' => 'multipart/form-data', 'file' => "a: 1\n", 'filename' => 'a.yml', 'name' => 'a.yml'}))
+      end
+    end
+
+    describe 'multipart with a stream' do
+      # Parts received for each request
+      let(:received) { [] }
+      let(:url) do
+        parts = received
+        start_server('/upload' => lambda do |req, res|
+          parts.push(req.query.transform_values(&:to_s))
+          res.status = parts.size.eql?(1) ? 503 : 200
+        end)
+      end
+      let(:form) { [['name', "\u00E9".b], ['file', StringIO.new("0123\xFF".b).tap { |io| io.seek(1) }, {filename: 'a.bin'}]] }
+
+      it 'sends the stream again from the same position on retry' do
+        Aspera::Rest::Client.new(base_url: url).call(operation: 'POST', subpath: 'upload', body: form, content_type: Aspera::Mime::MULTIPART)
+        expect(received.map { |parts| parts.transform_values(&:b) }).to(eq([{'name' => "\u00E9".b, 'file' => "123\xFF".b}] * 2))
+      end
+
+      it 'does not send again a stream already read when the connection is lost' do
+        rest = Aspera::Rest::Client.new(base_url: url)
+        calls = 0
+        allow_any_instance_of(Net::HTTP).to(receive(:request)) { (calls += 1) && raise(EOFError) }
+        @params.retry_max = 0
+        expect { rest.call(operation: 'PUT', subpath: 'upload', body: form, content_type: Aspera::Mime::MULTIPART) }.to(raise_error(EOFError))
+        expect(calls).to(eq(1))
       end
     end
 
@@ -693,6 +781,44 @@ RSpec.describe(Aspera::Rest) do
           expect(@requests).to(eq(%w[GET]))
           expect(Dir.children(folder)).to(eq(['data.bin.http_partial']))
         end
+      end
+    end
+
+    describe 'content announced as JSON that is not JSON' do
+      # Answers in order: code, body; the last one is repeated
+      def answers(*list)
+        start_server('/x' => lambda do |_req, res|
+          res['Content-Type'] = 'application/json'
+          res.status, res.body = list.size > 1 ? list.shift : list.first
+        end)
+      end
+
+      def get(url, **) = Aspera::Rest::Client.new(base_url: url).call(operation: 'GET', subpath: 'x', **)
+
+      page = '<html><head><title>Proxy error</title></head></html>'
+
+      it 'reports the HTTP error, with the body' do
+        url = answers([502, page])
+        expect { get(url) }.to(raise_error(Aspera::Rest::CallError) do |error|
+          expect(error.message).to(eq("body: Proxy error\nGET #{url}/x: 502 Bad Gateway"))
+          expect(error.data).to(eq(page))
+        end)
+        data, http = get(url, exception: false, ret: :both)
+        expect([data, http.code]).to(eq([page, '502']))
+      end
+
+      it 'retries when the server is not available' do
+        expect(get(answers([503, page], [200, '{"a":1}']))).to(eq({'a' => 1}))
+      end
+
+      it 'tells it when the call succeeds, with the response and the body' do
+        url = answers([200, 'OK then'])
+        expect { get(url) }.to(raise_error(Aspera::Rest::CallError) do |error|
+          expect(error.message).to(eq("invalid JSON in the response\nbody: OK then\nGET #{url}/x: 200 OK"))
+          expect([error.response.code, error.data]).to(eq(['200', 'OK then']))
+        end)
+        expect(get(url, ret: :resp).body).to(eq('OK then'))
+        expect(get(url, exception: false, ret: :both).first).to(eq('OK then'))
       end
     end
 

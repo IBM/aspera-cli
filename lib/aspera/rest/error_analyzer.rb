@@ -94,6 +94,17 @@ module Aspera
         raise CallError, context.merge(messages: messages, code: error&.[](:code), details: error&.[](:details) || {})
       end
 
+      # Raises the error of a response with a code 2XX whose content is not JSON, whereas its type says it
+      # @param req  [Net::HTTPRequest]  the HTTP request
+      # @param data [String]            the response body
+      # @param http [Net::HTTPResponse] the raw HTTP response
+      # @raise [CallError] always
+      def raise_invalid_json(req, data, http)
+        excerpt = body_excerpt(data, http)
+        messages = ['invalid JSON in the response', ("body: #{excerpt}" unless excerpt.nil?), status_line(req, http)].compact
+        raise CallError, {request: req, response: http, data: data, messages: messages}
+      end
+
       # Add a handler of a shape of error (done when the code of the API is loaded)
       # @param name    [String]  Name of the handler (unique): a client names the handlers of its product (`Rest::Client.new(errors:)`)
       # @param generic [Boolean] `true` for a shape of error of several products: tried for all APIs, after the handlers of the product
@@ -175,7 +186,7 @@ module Aspera
         lines
       end
 
-      # Last line of the message of an error with a code other than 2XX.
+      # Last line of the message of an error found by its HTTP code or by the type of its content.
       # The query is not given: it can contain credentials. The port is given only if not the default one
       # @param req  [Net::HTTPRequest]  the HTTP request
       # @param http [Net::HTTPResponse] the raw HTTP response

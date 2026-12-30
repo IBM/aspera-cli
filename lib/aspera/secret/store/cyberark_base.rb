@@ -5,6 +5,7 @@
 
 require_relative '../../log'
 require_relative '../../rest'
+require_relative '../../rest/network_error'
 require_relative '../hider'
 require_relative '../reference'
 require_relative 'base'
@@ -111,7 +112,7 @@ module Aspera
           end
           Log.log.debug { "#{self.class::NAME}: #{operation} #{uri} -> #{response.code}" }
           response
-        rescue *NETWORK_ERRORS => e
+        rescue *Rest::NetworkError::ALL => e
           raise Error, self.class.error_reason(e)
         end
 

@@ -12,6 +12,7 @@ require_relative 'plugins/factory'
 require_relative 'bootstrapper'
 require_relative 'special_values'
 require_relative '../rest/aspera_errors' # registers error handlers of Aspera REST APIs
+require_relative '../rest/network_error'
 require_relative 'plugins/config'
 require_relative 'mailer'
 require_relative 'secret_finder'
@@ -169,7 +170,7 @@ module Aspera
         rescue Aspera::Secret::Error => e;             exception_info = {e: e, t: 'Vault', exit: ExitCode::ERROR}
         rescue Aspera::Ssh::Error => e;                exception_info = {e: e, t: 'SSH', exit: ExitCode::ERROR}
         rescue Rest::CallError => e;                   exception_info = {e: e, t: 'Rest', exit: ExitCode.for_call_error(e)}
-        rescue *NETWORK_ERRORS => e;                   exception_info = {e: e, t: 'Network', exit: ExitCode::NETWORK}
+        rescue *Rest::NetworkError::CONNECTION => e;   exception_info = {e: e, t: 'Network', exit: ExitCode::NETWORK}
         rescue StandardError => e;                     exception_info = other_error_info(e)
         rescue Interrupt => e;                         exception_info = {e: e, t: 'Interruption', debug: true, exit: ExitCode::INTERRUPTED}
         end
@@ -678,13 +679,8 @@ module Aspera
       # Types that go to result of type = text
       SCALAR_TYPES = [String, Integer, Symbol].freeze
       EXTEND_ARGS = :''
-      # Errors of name resolution, connection and timeout
-      NETWORK_ERRORS = [
-        SocketError, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout,
-        Errno::ECONNREFUSED, Errno::ECONNRESET, Errno::EHOSTUNREACH, Errno::ENETUNREACH, Errno::ETIMEDOUT
-      ].freeze
 
-      private_constant :COMMAND_CONFIG, :COMMAND_HELP, :COMPLETION_COMMAND, :SCALAR_TYPES, :EXTEND_ARGS, :NETWORK_ERRORS
+      private_constant :COMMAND_CONFIG, :COMMAND_HELP, :COMPLETION_COMMAND, :SCALAR_TYPES, :EXTEND_ARGS
     end
   end
 end

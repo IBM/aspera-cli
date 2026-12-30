@@ -7,6 +7,9 @@ module Aspera
   module Rest
     # raised on error after REST call
     class CallError < StandardError
+      # @return [Hash] What the error was created with, see `initialize`
+      attr_reader :context
+
       def request
         @context[:request]
       end

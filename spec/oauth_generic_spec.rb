@@ -51,6 +51,39 @@ RSpec.describe(Aspera::OAuth::Generic) do
     expect(token_requests.first[:body]).to(eq('grant_type' => 'client_credentials', 'client_id' => 'client_a'))
   end
 
+  it 'uses an absolute URL of the token endpoint as is, also with a slash at its end' do
+    client_credentials('client_a', path_token: "#{token_endpoint_url}/token/").token
+    expect(token_requests.first[:path]).to(eq('/oauth2/token/'))
+  end
+
+  describe 'token refused' do
+    # @return [Aspera::Rest::Client] API that needs a token
+    def api(path_token)
+      Aspera::Rest::Client.new(
+        base_url: token_endpoint_url,
+        auth:     {type: :oauth2, grant_method: :generic, grant_type: 'client_credentials', base_url: token_endpoint_url, path_token: path_token, params: {client_id: 'client_a'}}
+      )
+    end
+
+    it 'is an error of the token, not of the API, with the response of the token endpoint' do
+      expect { api('refused').read('data') }.to(raise_error(Aspera::OAuth::TokenError) do |error|
+        expect(error).to(be_a(Aspera::Rest::CallError))
+        expect(error.message).to(include('invalid_client', "POST #{token_endpoint_url}/refused: 400 Bad Request"))
+        expect([error.response.code, error.data]).to(eq(['400', {'error' => 'invalid_client'}]))
+      end)
+    end
+
+    it 'tells it when the answer is not JSON, or has no token' do
+      expect { api('page?a=b').read('data') }.to(raise_error(Aspera::OAuth::TokenError, "not JSON in the response\n#{token_endpoint_url}/page"))
+      creator = client_credentials('client_a', token_field: 'other')
+      expect { creator.token }.to(raise_error(Aspera::OAuth::TokenError, "no field other in the response (fields: access_token, token_type, expires_in)\n#{token_endpoint_url}/token"))
+    end
+
+    it 'is not used for an error of the API' do
+      expect { api('token').read('refused') }.to(raise_error(an_instance_of(Aspera::Rest::CallError)))
+    end
+  end
+
   it 'has a token for each client of HTTP Basic' do
     client_credentials('client_a').token
     client_credentials('client_b').token

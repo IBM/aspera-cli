@@ -33,6 +33,7 @@ eaddrnotavail
 Elapsedusec
 ELOOP
 endgroup
+ENETDOWN
 ENODEV
 ENOTTY
 enummodule

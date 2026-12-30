@@ -46,6 +46,17 @@ RSpec.describe(Aspera::OAuth::Jwt) do
     expect(sent_claims).to(include(payload.transform_keys(&:to_s)))
   end
 
+  it 'sends the client secret given, in one way, unless told not to' do
+    secret = SecureRandom.alphanumeric(16)
+    params = {client_id: 'client', client_secret: secret}
+    creator(params: params).token
+    creator(params: params.merge(client_id: 'other'), include_secret: false).token
+    creator(params: params.merge(client_id: 'basic'), auth: {type: :basic, username: 'basic', password: secret}).token
+    expect(token_requests.map { |request| request[:body].slice('client_id', 'client_secret') })
+      .to(eq([params.transform_keys(&:to_s), {'client_id' => 'other'}, {'client_id' => 'basic'}]))
+    expect(token_requests.map { |request| request[:authorization].nil? }).to(eq([true, true, false]))
+  end
+
   it 'limits the lifetime of the JWT with max_lifetime_sec' do
     creator(max_lifetime_sec: 3600).token
     claims = sent_claims

@@ -2,7 +2,7 @@
 # Elements: `<CONSTANT>` (class, module or value), `<CONSTANT>.<METHOD>` (method of the class or module, `new`: constructor), `<CONSTANT>#<METHOD>` (instance method).
 # Their documentation has the tag `@api public`; a public class or module: all its public methods.
 # Checked by `spec/plugin_api_spec.rb`; rules of change in `CONTRIBUTING.md`.
-version: '1.1'
+version: '1.2'
 elements:
   Aspera::BundleRegistry.require_bundle:
     kind: method
@@ -405,6 +405,7 @@ elements:
     - key pace
     - key paging
     - key session
+    - key max_retry_delay
   Aspera::Secret::Hider#add_secret_values:
     kind: method
     parameters:
