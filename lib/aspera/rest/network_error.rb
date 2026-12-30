@@ -22,16 +22,29 @@ module Aspera
       CONNECTION = [*NOT_SENT, Net::ReadTimeout, Net::WriteTimeout, Errno::ECONNRESET, Errno::ECONNABORTED, Errno::ETIMEDOUT].freeze
       # Any error of a call to a server: to rescue only around such a call, as it includes those of files
       ALL = [SystemCallError, SocketError, IOError, Timeout::Error, OpenSSL::SSL::SSLError, Net::ProtocolError, Net::HTTPBadResponse].freeze
-      # In the message of an error raised while the TLS session is opened
-      TLS_OPENING = 'SSL_connect'
-      private_constant :TLS_OPENING
+      # Line of the backtrace in the library `net/http`, with the name of the method
+      HTTP_FRAME = %r{/net/http\.rb:\d+:in [`'](?:.*[#.])?(?<method>\w+)'}
+      # Method of `Net::HTTP` that opens the connection and the TLS session, before the request is sent
+      HTTP_CONNECT = 'connect'
+      private_constant :HTTP_FRAME, :HTTP_CONNECT
 
       class << self
         # @param error [Exception] One of `ALL`
         # @return [Boolean] `false` if the request was surely not sent. `true`: the server may have executed it.
         def maybe_sent?(error)
           return false if NOT_SENT.any? { |type| error.is_a?(type) }
-          !(error.is_a?(OpenSSL::SSL::SSLError) && error.message.include?(TLS_OPENING))
+          !connecting?(error)
+        end
+
+        private
+
+        # The class and the message of an error while the TLS session is opened depend on the system and on the Ruby engine,
+        # e.g. `SSLError` or `ECONNRESET`: the place where it was raised does not.
+        # `Net::HTTP` does not send a request again (`max_retries` is 0, see `Rest::Util`), so nothing was sent before.
+        # @return [Boolean] `true` if the error was raised while the connection was opened
+        def connecting?(error)
+          frame = error.backtrace&.lazy&.filter_map { |line| HTTP_FRAME.match(line) }&.first
+          !frame.nil? && frame[:method].eql?(HTTP_CONNECT)
         end
       end
     end

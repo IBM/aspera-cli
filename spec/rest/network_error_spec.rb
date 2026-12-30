@@ -43,11 +43,18 @@ RSpec.describe(Aspera::Rest::NetworkError) do
     expect(described_class.maybe_sent?(error)).to(be(false))
   end
 
-  it 'tells that a request was not sent when the TLS session is not opened' do
-    port = with_server { |client| client.write("not TLS\r\n") }
-    error = error_of("https://127.0.0.1:#{port}")
-    expect(error).to(be_a(OpenSSL::SSL::SSLError))
-    expect(described_class.maybe_sent?(error)).to(be(false))
+  # The class of the error depends on the system and on the Ruby engine: `SSLError` or `ECONNRESET`
+  {
+    'is not TLS'                    => ->(client) { client.write("not TLS\r\n") },
+    'closes the connection'         => ->(_client) {},
+    'closes after the first message' => ->(client) { client.readpartial(2000) }
+  }.each do |title, answer|
+    it "tells that a request was not sent when the TLS session is not opened: the server #{title}" do
+      port = with_server(&answer)
+      error = error_of("https://127.0.0.1:#{port}")
+      expect(error).to(be_a(OpenSSL::SSL::SSLError).or(be_a(SystemCallError)))
+      expect(described_class.maybe_sent?(error)).to(be(false))
+    end
   end
 
   it 'tells that a request may have been executed when there is no answer' do

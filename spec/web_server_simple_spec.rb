@@ -123,6 +123,12 @@ RSpec.describe(Aspera::WebServerSimple) do
       end
     end
 
+    it 'gives the same error on Windows, where the system can refuse the access to a used port' do
+      stub_const('Aspera::WebServerSimple::PORT_USED_ERRORS', [Errno::EADDRINUSE, Errno::EACCES])
+      allow(Socket).to(receive(:tcp_server_sockets).and_raise(Errno::EACCES))
+      expect { described_class.new(URI('http://localhost:8080')) }.to(raise_error(Errno::EADDRINUSE))
+    end
+
     it 'does not need an address that the machine does not have' do
       allow(Socket).to(receive(:tcp_server_sockets).and_call_original)
       allow(Socket).to(receive(:tcp_server_sockets).with('::1', anything).and_raise(Errno::EADDRNOTAVAIL))

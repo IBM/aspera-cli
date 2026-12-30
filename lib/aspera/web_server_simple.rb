@@ -3,6 +3,7 @@
 # SPDX-FileCopyrightText: IBM Corp.
 # SPDX-License-Identifier: Apache-2.0
 
+require_relative 'environment'
 require_relative 'log'
 require_relative 'secret/hider'
 require_relative 'assert'
@@ -27,11 +28,13 @@ module Aspera
     LOCALHOST_ADDRESSES = %w[127.0.0.1 ::1].freeze
     # Errors when the machine does not have an address, e.g. IPv6 disabled: no other process can listen on it either
     NO_ADDRESS_ERRORS = [Errno::EADDRNOTAVAIL, Errno::EAFNOSUPPORT].freeze
+    # Errors when another process uses the port. Windows: `EACCES` if that process does not share it, or if the system reserves the port.
+    PORT_USED_ERRORS = [Errno::EADDRINUSE, *(Errno::EACCES if Environment.instance.os.eql?(Environment::OS_WINDOWS))].freeze
     # Maximum number of ports tried, when any port that is free on all addresses is requested
     FREE_PORT_TRIES = 10
 
     private_constant :PARAMS, :DEFAULT_URL, :GENERIC_ISSUER, :ONE_YEAR_SECONDS, :PKCS12_EXT, :CLOCK_SKEW_OFFSET_SEC, :DRAIN_MAX_BYTES,
-      :LOCALHOST_ADDRESSES, :NO_ADDRESS_ERRORS, :FREE_PORT_TRIES
+      :LOCALHOST_ADDRESSES, :NO_ADDRESS_ERRORS, :PORT_USED_ERRORS, :FREE_PORT_TRIES
 
     # Logger of WEBrick: its information messages (version, start, shutdown) at debug level, the server logs its URL
     class WebrickLogger < SimpleDelegator
@@ -238,8 +241,10 @@ module Aspera
     rescue SystemCallError => e
       @listeners.each(&:close)
       @listeners.clear
-      retry if e.is_a?(Errno::EADDRINUSE) && port.eql?(0) && (tries += 1) < FREE_PORT_TRIES
-      raise
+      raise unless PORT_USED_ERRORS.any? { |type| e.is_a?(type) }
+      retry if port.eql?(0) && (tries += 1) < FREE_PORT_TRIES
+      raise e if e.is_a?(Errno::EADDRINUSE)
+      raise Errno::EADDRINUSE, e.message
     end
 
     # Serve requests until #shutdown.
