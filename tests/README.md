@@ -389,31 +389,27 @@ Any other vault type works the same way (e.g. `type: file` with `vault_password`
 > [!NOTE]
 > With `1password` and `source: cli`, the `op` command must be signed in before running the tests.
 
-With the 1Password desktop app integration, an `op` authorization is valid for the terminal session that approved it, expires after 10 minutes without any `op` call, and lasts at most 12 hours.
-These durations are fixed: neither `op` nor the app can change them.
-Locking the app (auto-lock timeout, sleep, screensaver) also ends the authorization.
-A long test run can therefore ask again for authorization when no test reads a secret for more than 10 minutes.
+With the 1Password desktop app integration, an `op` authorization ends after 10 minutes without any `op` call, after 12 hours, and as soon as the app is locked: by default, after some minutes without keyboard or mouse, even if `op` is used.
 
-To avoid this, either:
+For a long test run, read the secrets only once, at the start: copy them to an encrypted file, that tests use instead of the vault.
+This works with any type of vault.
 
-- Keep the authorization alive in the same terminal during the run:
+```zsh
+# Random password of the copy, only in the environment of this terminal
+export TEST_VAULT_PASSWORD=$(openssl rand -hex 32)
+# Reads the secrets in the vault: authorize the access once
+bundle exec rake test:vault_create
+bundle exec rake test:run
+bundle exec rake test:vault_delete
+```
 
-  ```zsh
-  op whoami >/dev/null || op signin
-  ( while sleep 300; do op whoami >/dev/null 2>&1; done ) &
-  keepalive=$!
-  bundle exec rake "test:run[...]"
-  kill $keepalive
-  ```
+- `test:vault_create` copies the secrets that the configuration references with `@vault:<label>.<field>` to `tmp/test_vault.bin`.
+  References to other stores (`@vault://<store>/...`) are refused.
+- Tests use the copy when the file exists and `TEST_VAULT_PASSWORD` is set.
+  Tests with tag `vault` or `tmp_conf`, or an option `--vault`, use their own vault.
+- `rake clobber` also deletes the copy: create it after.
 
-  Also set the **Auto-lock** delay of the app (Settings → Security) longer than the run, and prevent sleep with `caffeinate -i bundle exec rake ...`.
-
-- Or use a [1Password service account](https://developer.1password.com/docs/service-accounts/) with read access to the test vault: when `OP_SERVICE_ACCOUNT_TOKEN` is set, `op` uses it instead of the desktop app, with no prompt and no timeout.
-  The vault must then be specified in the store parameters (`vault`).
-
-  ```zsh
-  export OP_SERVICE_ACCOUNT_TOKEN=<TOKEN>
-  ```
+Without a person to authorize the access, use a [1Password service account](https://www.1password.dev/service-accounts/get-started/) with read access to a vault dedicated to tests: when `OP_SERVICE_ACCOUNT_TOKEN` is set, `op` uses it instead of the desktop app.
 
 Examples:
 

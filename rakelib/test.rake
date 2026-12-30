@@ -11,6 +11,7 @@ require_relative '../lib/aspera/log'
 require_relative '../build/lib/build_tools'
 require_relative '../build/lib/paths'
 require_relative '../build/lib/test_env'
+require_relative '../build/lib/test_vault'
 require_relative '../tests/test_helpers'
 require_relative '../lib/aspera/rainbow'
 require_relative '../lib/aspera/units/duration'
@@ -403,6 +404,19 @@ ensure
   ENV['ENABLE_COVERAGE'] = saved if saved
 end
 
+# Read a secret in the vault of the test configuration, with `ascli`: any type of vault, and the same evaluation of its parameters as in tests
+# @param label [String] Label of the secret
+# @return [Hash] Fields of the secret
+def read_vault_secret(label)
+  stdout, stderr, status = Aspera::Environment.secure_execute(
+    (BIN / Aspera::Cli::Info::CMD_NAME).to_s, "--home=#{PATH_CLI_HOME}", '--ui.interactive=no', '--format=json', '--out.level=data', '--out.secrets=yes',
+    'config', 'vault', 'show', label,
+    mode: :capture, exception: false, log_output: false
+  )
+  raise "Cannot read secret '#{label}': #{stderr.lines.first.to_s.strip}" unless status.success?
+  JSON.parse(stdout)
+end
+
 # Set description of target when selectors are available
 def selector_desc(description)
   desc("#{description}: all, by names, or by tags (space-sep)")
@@ -446,6 +460,18 @@ namespace :test do
     end
     coverage.write_badge(percents[:total])
     log.info("#{summary}: badge updated: #{coverage::BADGE}")
+  end
+
+  desc "Copy the secrets of the test configuration from its vault to an encrypted file, used by tests instead (password: env var #{TestVault::PASSWORD_VAR})"
+  task :vault_create do
+    PATH_CONF_FILE.write(TestEnv.configuration.to_yaml) unless PATH_CONF_FILE.exist?
+    labels = TestVault.create(TestEnv.configuration) { |label| read_vault_secret(label) }
+    log.info("Secrets copied to #{TestVault::FILE}: #{labels.join(', ')}")
+  end
+
+  desc 'Delete the copy of the secrets made by test:vault_create'
+  task :vault_delete do
+    log.info(TestVault.delete ? "Deleted: #{TestVault::FILE}" : 'No copy of the secrets')
   end
 
   selector_desc 'Skip tests'
@@ -577,6 +603,8 @@ namespace TEST_CASE_NS do
       log.info("[EXEC] #{(info[:args] + TestEnv.harness_args(info[:harness])).join(' ')}")
       # The options of the auto browser are selected by each test, see `select_browser`
       ENV['ASCLI_UI'] = browser_ui_option
+      # Copy of the secrets, if there is one: also used by the code of `pre` and `post`, and by the auto browser
+      TestVault.environment(info[:args], info[:tags]).each { |variable, value| ENV[variable] = value }
       exec_binding = binding
       t = TestEnv::Context.new(name, info[:instance_prefix], info.fetch(:siblings, []))
       (info[:vars] || {}).each { |k, v| exec_binding.local_variable_set(k.to_sym, v) }
