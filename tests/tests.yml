@@ -1199,6 +1199,7 @@ conf_vault_macos_info:
     - --vault.type=system
 conf_vault_macos_create:
   priority: 1
+  pre: generated_secret(:dummy)
   depends_on:
     - conf_vault_macos_info
   tags:
@@ -1213,6 +1214,7 @@ conf_vault_macos_create:
     - create
     - "@:"
     - label=foo
+    - password=$(secret :dummy)
     - --vault.type=system
 conf_vault_macos_show:
   priority: 1
