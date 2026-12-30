@@ -36,7 +36,7 @@ agents:
   version: 1.1.2
 - agent: direct
   product: IBM Aspera ascp
-  version: 4.4.8.2598
+  version: 4.4.9.3472
 - agent: httpgw
   product: IBM Aspera HTTP Gateway
   version: 2.3.6
@@ -45,7 +45,7 @@ agents:
   version: 4.4.9.3472
 - agent: transferd
   product: IBM Aspera Transfer Daemon
-  version: 1.1.10
+  version: 1.1.11
 tested_with:
-  ruby: 4.0.10
+  ruby: 4.1.0
   platform: osx-arm64
