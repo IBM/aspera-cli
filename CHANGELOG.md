@@ -6,6 +6,8 @@ Released: [Place date of release here]
 
 ### New Features
 
+* `config`: new command `plugins market doc`: writes the reference (version, commands, options) in the `README.md` of the bundles of a market, or checks that it is up to date.
+
 ### Issues Fixed
 
 ### Breaking Changes

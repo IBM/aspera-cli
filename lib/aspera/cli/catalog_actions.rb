@@ -33,24 +33,32 @@ module Aspera
             Log.log.warn(e.message)
             next []
           end
-          prefix = listed_command_path(name, reg, words)
-          paths = prefix.empty? || reg.children_of(prefix).any? ? reg.leaf_paths(prefix, expand_mounts: expand_mounts) : [prefix]
-          # Commands refused by security level are not proposed
-          paths = paths.select { |path| path.each_index.all? { |i| Security.instance.allowed?(reg[path[0, i + 1]]&.security) } }
-          paths.map do |path|
-            mount = expand_mounts ? nil : reg.mount_at(path)
-            description = reg[path]&.description.to_s
-            if mount
-              target = mount.plugin.plugin_name
-              description = "#{description} (see: #{command_syntax(target, mount.registry, mount.at)})"
-            end
-            {
-              syntax:      command_syntax(name, reg, path) + (mount ? ' <command...>' : ''),
-              description: description
-            }
-          end
+          plugin_command_rows(name, reg, prefix: listed_command_path(name, reg, words), expand_mounts: expand_mounts)
         end
         Result::ObjectList.new(commands, fields: %w[syntax description])
+      end
+
+      # @param name          [Symbol]            Plugin name
+      # @param reg           [Command::Registry] Registry of the plugin
+      # @param prefix        [Array<Symbol>]     Command path to list, empty for all commands
+      # @param expand_mounts [Boolean]           `true`: the commands of mounts are listed, else one line for each mount
+      # @return [Array<Hash{Symbol => String}>] `syntax` and `description` of each command
+      def plugin_command_rows(name, reg, prefix: [], expand_mounts: false)
+        paths = prefix.empty? || reg.children_of(prefix).any? ? reg.leaf_paths(prefix, expand_mounts: expand_mounts) : [prefix]
+        # Commands refused by security level are not proposed
+        paths = paths.select { |path| path.each_index.all? { |i| Security.instance.allowed?(reg[path[0, i + 1]]&.security) } }
+        paths.map do |path|
+          mount = expand_mounts ? nil : reg.mount_at(path)
+          description = reg[path]&.description.to_s
+          if mount
+            target = mount.plugin.plugin_name
+            description = "#{description} (see: #{command_syntax(target, mount.registry, mount.at)})"
+          end
+          {
+            syntax:      command_syntax(name, reg, path) + (mount ? ' <command...>' : ''),
+            description: description
+          }
+        end
       end
 
       # Command path to list, from words that may include positional arguments, as on a command line.

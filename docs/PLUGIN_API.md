@@ -52,6 +52,7 @@ end
 
 - Each bundle of a market has `version` and `engine` in its manifest; a changed bundle has a new version.
 - `ascli config plugins market index <FOLDER>` writes the index `market.yaml` of the market (`check`: fails if it is not up to date).
+- `ascli config plugins market doc <FOLDER>` writes the reference of each bundle (version, commands, options) in its `README.md`, between the lines `<!-- BEGIN GENERATED -->` and `<!-- END GENERATED -->` (`check`: fails if it is not up to date).
 - Older versions: tags `<NAME>-v<VERSION>` of the repository; a branch `engine-<MAJOR>` keeps the plugins of an older major version of the plugin API.
 - See the manual, section [Plugin markets](https://github.com/IBM/aspera-cli/blob/main/docs/README.md#plugin-markets).
 

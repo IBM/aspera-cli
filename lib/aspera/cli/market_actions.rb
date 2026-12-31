@@ -5,6 +5,7 @@
 
 require_relative 'error'
 require_relative 'info'
+require_relative 'plugin_reference'
 require_relative 'preset_manager'
 require_relative 'result'
 require_relative 'security'
@@ -18,6 +19,7 @@ require_relative '../market/pack'
 require_relative '../market/source'
 require_relative '../rest/network_error'
 require 'fileutils'
+require 'json'
 require 'openssl'
 require 'socket'
 require 'timeout'
@@ -25,7 +27,7 @@ require 'timeout'
 module Aspera
   module Cli
     # Mixin for Config plugin: `config plugins market` and `config plugins family` actions, on the markets of option `plugin` (key `market`).
-    # Data only: no code of a market is loaded.
+    # Data only: no code of a market is loaded, except by `config plugins market doc` (a market in a plugin folder).
     module MarketActions
       # Files of a bundle that document it, by preference
       DOCUMENTATION_FILES = %w[SKILL.md README.md].freeze
@@ -51,6 +53,34 @@ module Aspera
           Result::Status.new("Index #{market.index_file} is up to date")
         else Aspera.error_unexpected_value(mode)
         end
+      end
+
+      # Write the generated part of the `README.md` of the bundles of a market (see `PluginReference`), or check that it is up to date.
+      # The code of the bundles with a generated part is loaded: the folder must be a plugin folder of the command.
+      def action_plugins_market_doc(folder:, mode:, **)
+        references = documented_bundles(File.expand_path(folder)).map do |plugin|
+          PluginReference.new(plugin) do
+            klass = Plugins::Factory.instance.plugin_class(plugin.name)
+            [klass, plugin_command_rows(plugin.name, klass.command_registry)]
+          end
+        end
+        rows = references.map do |reference|
+          status =
+            if !reference.generated? then 'no generated part'
+            elsif reference.up_to_date? then 'up to date'
+            elsif mode.eql?(:check) then 'outdated'
+            else
+              reference.write
+              'written'
+            end
+          {file: reference.path, status: status}
+        end
+        outdated = rows.select { |row| row[:status].eql?('outdated') }
+        unless outdated.empty?
+          raise Cli::Error, "Documentation not up to date:\n#{outdated.map { |row| "- #{row[:file]}" }.join("\n")}\n" \
+            "Update it: #{Info::CMD_NAME} config plugins market doc #{File.expand_path(folder)}"
+        end
+        Result::ObjectList.new(rows, fields: %w[file status])
       end
 
       # Declared markets: URL, number of plugins (the index is read), status (`ok`, or why the index cannot be read)
@@ -398,6 +428,20 @@ module Aspera
           end
         end
         left.concat(persistency.current_items("#{plugin.name}_").keys.sort.map { |id| "cache entry #{id}" })
+      end
+
+      # @param folder [String] Folder of bundles, absolute
+      # @return [Array<BundleRegistry::Plugin>] Its bundles with commands, by name
+      # @raise [Cli::Error] If it is not a plugin folder of the command, or if a plugin of another folder is used in place of one of its bundles
+      def documented_bundles(folder)
+        raise BadArgument, "No such folder: #{folder}" unless File.directory?(folder)
+        registry = Plugins::Factory.instance.registry
+        declared = registry.folders.any? { |source| File.directory?(source) && File.identical?(source, folder) }
+        raise BadArgument, "Not a plugin folder: #{folder}, its code is not loaded. Add it: --plugin.folder=@json:'#{JSON.generate([folder])}'" unless declared
+        here = ->(plugin) { plugin.bundle? && File.identical?(File.dirname(plugin.path), folder) }
+        replaced = registry.replaced.select(&here)
+        raise Cli::Error, "A plugin of the same name in another plugin folder is used in place of: #{replaced.map(&:path).join(', ')}" unless replaced.empty?
+        registry.names.map { |name| registry[name] }.select { |plugin| plugin.commands? && here.call(plugin) }
       end
 
       # @param plugin [BundleRegistry::Plugin] Plugin of a plugin folder

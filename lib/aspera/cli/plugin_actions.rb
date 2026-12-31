@@ -58,6 +58,11 @@ module Aspera
                   {name: :folder, description: 'Folder of the market', complete: :folder, access: :write},
                   {name: :mode, description: 'write the index, or only check it (default: write)', mandatory: false, default: :write, allowed: %i[write check]}
                 ]
+              command :doc, description: 'Write the reference (version, commands, options) in the README.md of the bundles of a plugin folder, between its markers, or check that it is up to date', security: :low,
+                arguments: [
+                  {name: :folder, description: 'Folder of the market, in option plugin.folder: the code of its bundles is loaded', complete: :folder, access: :write},
+                  {name: :mode, description: 'write the reference, or only check it (default: write)', mandatory: false, default: :write, allowed: %i[write check]}
+                ]
             end
             command :outdated, description: 'Plugins installed from markets: newer version in their market, installed version withdrawn'
             command :update, description: 'Install the newest compatible version of the plugins installed from markets, or of one (option dry_run: only show them)', security: :low,

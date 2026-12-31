@@ -7480,7 +7480,7 @@ Lock file: the same versions on another host, or in a pack:
 | --- | --- |
 | `market list`, `browse`, `search`, `show`, `family list`, `outdated`, `verify`, `export`, on declared markets | All levels |
 | `market browse` of a market given by its URL or path | `low` |
-| `install`, `family install`, `update`, `uninstall`, `import`, `market pack`, `market index` | `low` (code is installed, or files written) |
+| `install`, `family install`, `update`, `uninstall`, `import`, `market pack`, `market index`, `market doc` | `low` (code is installed, or files written) |
 | Keys `folder` and `market` of option `plugin`, deprecated option `plugin_folder` | `low` (at levels `medium` and `high`, only the values of the configuration are used) |
 
 - Installing a plugin runs code of a third party with the rights of the user: declare only markets that you trust.
@@ -7526,7 +7526,21 @@ plugins: []                    # generated: config plugins market index
   <%=cmd%> config plugins market index <%=ph :folder%> check
   ```
 
-- Checked: valid manifests, `version` and `engine` present, dependencies in the market (or `<MARKET>/<NAME>`), families declared, no symbolic link in a bundle, no file tracked by Git LFS nor marked `export-ignore` (an archive of GitHub would not give them). Hidden files of a bundle are not installed.
+- The `README.md` of a bundle, for the people who find the plugin in the repository, can have a generated reference: version, commands, options with their default values.
+  It is written between these two lines, the rest of the file is written by hand; a bundle whose `README.md` does not have them is left as it is:
+
+  ```markdown
+  <!-- BEGIN GENERATED: do not edit -->
+  <!-- END GENERATED -->
+  ```
+
+  ```shell
+  <%=cmd%> config plugins market doc <%=ph :folder%>
+  <%=cmd%> config plugins market doc <%=ph :folder%> check
+  ```
+
+  The code of the bundles that have these lines is loaded: the folder must be in option `plugin.folder`, as the folders of the bundles that they need, and their gems must be installed.
+- Checked by `market index`: valid manifests, `version` and `engine` present, dependencies in the market (or `<MARKET>/<NAME>`), families declared, no symbolic link in a bundle, no file tracked by Git LFS nor marked `export-ignore` (an archive of GitHub would not give them). Hidden files of a bundle are not installed.
 - Older versions: tags `<NAME>-v<VERSION>` of the repository; the index lists them (`versions`, with their commit), the newest compatible one is installed. A branch `engine-<MAJOR>` keeps the plugins of an older plugin API: it is the default ref of the engines of that major version.
 - The specs of the bundles (folder `spec/`, with the test kit) and the index are checked against <%=tool%> with `rake test:market[<FOLDER or GIT_URL>]` of its repository.
 - Developer documentation: [Plugin API](<%=link_repo('docs/PLUGIN_API.md')%>).
