@@ -176,7 +176,7 @@ end
 def eval_macro(value, user_binding)
   # value.gsub(/\$\((.*?)\)/) do
   value.gsub(/\$\((?<inner>(?:[^()]+|\((?:[^()]+|\g<inner>)*\))*)\)/) do
-    Aspera::Environment.secure_eval(Regexp.last_match(1), __FILE__, __LINE__, user_binding).to_s
+    Aspera::Environment.eval_ruby(Regexp.last_match(1), __FILE__, __LINE__, user_binding).to_s
   end
   # log.info "Eval: #{value} -> [#{x}]"
 end
@@ -612,7 +612,7 @@ namespace TEST_CASE_NS do
         Aspera.assert_type(info[:pre], String)
         log.info("Pre: Executing: #{info[:pre]}")
         begin
-          Aspera::Environment.secure_eval(info[:pre], __FILE__, __LINE__, exec_binding)
+          Aspera::Environment.eval_ruby(info[:pre], __FILE__, __LINE__, exec_binding)
         rescue StandardError => e
           STATES[name] = 'failed'
           log.error("[FAIL] #{name} : pre: #{e.class}: #{e.message}")
@@ -704,7 +704,7 @@ namespace TEST_CASE_NS do
           Aspera.assert_type(info[:post], String)
           log.info("Executing: #{info[:post]}")
           begin
-            Aspera::Environment.secure_eval(info[:post], __FILE__, __LINE__, exec_binding)
+            Aspera::Environment.eval_ruby(info[:post], __FILE__, __LINE__, exec_binding)
           rescue StandardError
             # Do not leave the background process running: it keeps its port and the output of rake
             begin

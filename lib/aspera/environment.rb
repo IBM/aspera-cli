@@ -127,12 +127,16 @@ module Aspera
         return Object.new.instance_eval { binding }
       end
 
-      # Secure execution of Ruby code
-      # @param code [String] Ruby code to execute
-      # @param file [String] File name for error reporting
+      # Evaluate Ruby code, with all the rights of the current user: this is not a sandbox.
+      # Only for code given by the local user (`@ruby:`, script of the operator), never for data received from another party.
+      # The caller shall be available at security level `low` only, see `Cli::Security`.
+      # @param code [String]  Ruby code to evaluate
+      # @param file [String]  File name for error reporting
       # @param line [Integer] Line number for error reporting
-      def secure_eval(code, file, line, user_binding = nil)
-        Kernel.send('lave'.reverse, code, user_binding || empty_binding, file, line)
+      # @param user_binding [Binding, nil] Context of the evaluation, `nil` for an empty one
+      # @return [Object] Value of the last expression
+      def eval_ruby(code, file, line, user_binding = nil)
+        eval(code, user_binding || empty_binding, file, line) # rubocop:disable Security/Eval
       end
 
       # Build argv for Process.spawn / Kernel.system (no shell)

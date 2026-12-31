@@ -128,7 +128,7 @@ module Aspera
           none:   lambda { |i| ExtendedValue.assert_no_value(i, :none); nil }, # rubocop:disable Style/Semicolon
           path:   lambda { |i| File.expand_path(i) },
           re:     lambda { |i| Regexp.new(i, Regexp::MULTILINE) },
-          ruby:   lambda { |i| Environment.secure_eval(i, __FILE__, __LINE__) },
+          ruby:   lambda { |i| Environment.eval_ruby(i, __FILE__, __LINE__) },
           s:      lambda(&:to_s),
           secret: lambda { |i| ExtendedValue.read_secret(i) },
           stdin:  lambda { |i| ExtendedValue.read_stdin(i) },

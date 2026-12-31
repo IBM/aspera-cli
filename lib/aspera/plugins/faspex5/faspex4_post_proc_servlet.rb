@@ -220,7 +220,7 @@ module Aspera
         # @param webhook_parameters [Hash]   Values received in webhook
         def run_lambda(script_path, webhook_parameters)
           Timeout.timeout(@parameters[:timeout_seconds]) do
-            code = Environment.secure_eval(File.read(script_path), script_path, 1)
+            code = Environment.eval_ruby(File.read(script_path), script_path, 1)
             Aspera.assert(code.respond_to?(:call)) { "script #{script_path} shall return a lambda" }
             code.call(webhook_parameters)
           end

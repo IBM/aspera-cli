@@ -2933,6 +2933,11 @@ ascli config echo @: name=alice age=30 --format=json
 > The `@ruby:` form accepts both single and double quotes and supports arbitrary Ruby expressions.
 > The `@yaml:` form is most convenient when combined with a shell **here-document** (`<<EOF`).
 
+> [!WARNING]
+> `@ruby:` executes Ruby code with all the rights of the user who runs `ascli`: it is not a sandbox.
+> Do not build its value from data that you do not trust, for example a file name or a value received from another system.
+> It is refused at levels `medium` and `high` of option `security`, see [Security Level](#security-level).
+
 ##### Equivalences: Positional Parameter vs Option
 
 The same `Hash` value `{"a":1,"b":"two"}` can be expressed differently depending on whether it is supplied as a **positional parameter** or as an **option**.
