@@ -107,7 +107,7 @@ namespace :doc do
   # (`docs/architecture.pdf` would be built from `docs/ARCHITECTURE.md` on a file system that ignores case)
   DIAGRAM_IMAGES.values.flatten.each { |image| file(image) }
 
-  pdf_rule(Paths::PDF_MANUAL, Paths::MD_MANUAL, extra: [Paths::PDF_PREFACE, Paths::MASCOT_SVG] + DIAGRAM_IMAGES.values.flatten.select { |i| i.extname.eql?('.pdf') })
+  pdf_rule(Paths::PDF_MANUAL, Paths::MD_MANUAL, extra: [Paths::PDF_PREFACE, Paths::MASCOT_PDF] + DIAGRAM_IMAGES.values.flatten.select { |i| i.extname.eql?('.pdf') })
 
   file Paths::TMPL_CONF_FILE => [Paths::BUILD_TOOLS, Paths::DOC_HELPER, Paths::DOC_MARKUP, Paths::CONF_SIGNATURE] do
     config = TestEnv.configuration
@@ -192,10 +192,13 @@ namespace :doc do
     end
   end
 
-  # file Paths::MASCOT_PDF => [Paths::MASCOT_SVG] do
-  #  Aspera::Log.log.info{"Generating: #{Paths::MASCOT_PDF}"}
-  #  run('inkscape', "--export-filename=#{Paths::MASCOT_PDF}", Paths::MASCOT_SVG)
-  # end
+  # Committed, like the images of the diagrams, and not a dependency of the manual: only needed when the SVG changes
+  desc 'Convert the mascot to PDF, for the PDF manual (requires rsvg-convert)'
+  task :mascot do
+    # Fixed creation date in the PDF: same file if the SVG did not change (with the same version of cairo)
+    run('rsvg-convert', '--format=pdf', "--output=#{Paths::MASCOT_PDF}", Paths::MASCOT_SVG, env: {'SOURCE_DATE_EPOCH' => '0'})
+    Aspera::Log.log.info { "Generated: #{Paths::MASCOT_PDF}" }
+  end
 
   desc 'Generate uml'
   task uml: Paths::UML_PNG

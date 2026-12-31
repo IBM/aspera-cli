@@ -98,7 +98,11 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           GH_TOKEN: ${{ !inputs.dry_run && secrets.RELEASE_TOKEN || github.token }}
           SIGNING_KEY: ${{ !inputs.dry_run && secrets.PRIVATE_KEY_PEM || '' }}
+          # No terminal in a job: LuaLaTeX executes `tput cols`, which displays an error without it
+          TERM: dumb
         run: |
+          # Defined, even if empty: `aspera-cli.gemspec` would sign the gem
+          if [ "${DRY_RUN}" = 1 ]; then unset SIGNING_KEY; fi
           bundle exec rake release:run'[${{ github.event.inputs.version }},${{ github.event.inputs.next_version }}]'
 
       - name: Get version of the trial
