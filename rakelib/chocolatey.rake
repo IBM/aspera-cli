@@ -26,7 +26,7 @@ namespace :chocolatey do
     # Chocolatey (NuGet) versions: pre-release with hyphen, e.g. 4.30.0-pre
     nuget_version = gem_version.gsub(/\.([a-z]+)/, '-\1')
     zip_name = windows_portable_zip(gem_version).basename.to_s
-    # Trial of a release: the zip is not attached to a release, `url` is its path
+    # Trial of a release: the zip is not attached to a release, `url` is the one of the local file (`file:///...`)
     zip_url = args[:url] || "#{Aspera::Cli::Info::SRC_URL}/releases/download/v#{gem_version}/#{zip_name}"
     # The zip of the release: given, or built locally, or downloaded
     zip_path = args[:zip] ? Pathname(args[:zip]) : windows_portable_zip(gem_version)

@@ -470,7 +470,9 @@ jobs:
           ARCHIVE: ${{ needs.windows.outputs.archive }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          bundle exec rake "chocolatey:build[$env:VERSION,$PWD\pkg\$env:ARCHIVE,$PWD\pkg\$env:ARCHIVE]"
+          # No backslash in an argument of rake: it is an escape character
+          $folder = $PWD.Path -replace '\\', '/'
+          bundle exec rake "chocolatey:build[$env:VERSION,pkg/$env:ARCHIVE,file:///$folder/pkg/$env:ARCHIVE]"
 
       # The package downloads the portable package attached to the release by job windows-release (URL and SHA-256 in the package)
       - name: Build package
