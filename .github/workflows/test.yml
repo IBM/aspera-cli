@@ -117,7 +117,7 @@ jobs:
           bundler-cache: true
 
       - name: Run a part of the unit tests (no server required), all failures reported
-        run: bundle exec ruby build/lib/spec_shard.rb ${{ matrix.part }} --no-fail-fast --tag "~live" --tag "~powershell"
+        run: bundle exec ruby build/lib/spec_shard.rb ${{ matrix.part }} --processes=2 --no-fail-fast --tag "~live" --tag "~powershell"
 
   # Unit tests on Windows, with the Ruby of .ruby-version: paths, drive letters, commands run without a POSIX shell.
   # In parts run at the same time (build/lib/spec_shard.rb): processes are slow to start on Windows.
