@@ -299,6 +299,27 @@ module Aspera
         end
       end
 
+      it 'reads a pack or a folder in the home folder' do
+        path = pack
+        allow(Dir).to(receive(:home).and_return(packs))
+        ["file:///~/#{File.basename(path)}", "~/#{File.basename(path)}"].each do |url|
+          source = Market.source({'url' => url})
+          expect(source).to(be_a(Market::Archive))
+          expect(source.index['name']).to(eq('spec_market'))
+          source.cleanup
+        end
+        allow(Dir).to(receive(:home).and_return(File.dirname(folder)))
+        ["file:///~/#{File.basename(folder)}", "~/#{File.basename(folder)}"].each do |url|
+          source = Market.source({'url' => url})
+          expect(source).to(be_a(Market::Folder))
+          expect(source.folder).to(eq(File.expand_path(folder)))
+        end
+      end
+
+      it 'gives the path searched for a file URL not found: relative to the current folder with 3 slashes' do
+        expect { Market::Archive.new('file:///none/pack.tgz').index }.to(raise_error(Error, "archive file:///none/pack.tgz: not found: #{File.expand_path('none/pack.tgz')}"))
+      end
+
       it 'refuses a pack whose SHA-256 differs, a URL of another scheme, a missing pack' do
         expect { Market::Archive.new(pack, sha256: '0' * 64).index }.to(raise_error(Error, /SHA-256 is \h{64}, expected 0{64}\z/))
         expect { Market::Archive.new('ftp://mirror.example.com/pack.tgz') }.to(raise_error(ParameterError, /https: or file: URL expected/))

@@ -37,6 +37,22 @@ RSpec.describe(Aspera::UriReader) do
       expect(described_class.local_path('/tmp/a.yml')).to(eq('/tmp/a.yml'))
     end
 
+    it 'replaces ~/ at the start of the path by the home folder' do
+      allow(Dir).to(receive(:home).and_return('/home/me'))
+      expect(described_class.local_path('file:///~/dir/a.yml')).to(eq('/home/me/dir/a.yml'))
+      expect(described_class.local_path('file:~/a.yml')).to(eq('/home/me/a.yml'))
+      expect(described_class.read_as_file('file:///~/a.yml')).to(eq('/home/me/a.yml'))
+      # Not at the start, or not the folder of the current user: as it is
+      expect(described_class.local_path('file:////tmp/~/a.yml')).to(eq('/tmp/~/a.yml'))
+      expect(described_class.local_path('file:///~other/a.yml')).to(eq('~other/a.yml'))
+    end
+
+    it 'keeps an absolute path whose first folder has a short name' do
+      %w[/a/x.yml /ab/x.yml /~a/x.yml].each { |path| expect(described_class.local_path(path)).to(eq(path)) }
+      expect(described_class.local_path('/./x.yml')).to(eq(File.expand_path('x.yml')))
+      expect(described_class.local_path('/../x.yml')).to(eq(File.expand_path('../x.yml')))
+    end
+
     it 'gives a Windows path with a drive letter as is, not as a URI with scheme d' do
       expect(described_class.local_path('D:/a/_temp/plugins.yml')).to(eq('D:/a/_temp/plugins.yml'))
       expect(described_class.local_path('c:\\Users\\me\\plugins.yml')).to(eq('c:\\Users\\me\\plugins.yml'))

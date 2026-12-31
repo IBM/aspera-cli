@@ -73,8 +73,15 @@ module Aspera
         expect(Log.log).to(have_received(:warn)) { |&block| expect(block.call).to(eq('Market remote is not read: no network')) }
       end
 
-      it 'lists no market by default' do
+      it 'lists no market by default, and says how to declare one' do
+        messages = []
+        allow(Log.log).to(receive(:warn)) { |*args, &block| messages.push(args.first || block.call) }
         expect(ascli('config', 'plugins', 'market', 'list').data).to(be_empty)
+        expect(messages).to(contain_exactly(/\ANo market is declared: use option plugin.market/))
+        expect(ascli('config', 'plugins', 'market', 'browse').data).to(be_empty)
+        expect(messages.length).to(eq(2))
+        ascli('config', 'plugins', 'market', 'list', *markets)
+        expect(messages.length).to(eq(2))
       end
     end
 

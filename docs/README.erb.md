@@ -1198,12 +1198,7 @@ To install from a local file (air-gapped installation) instead of fetching from 
 <%=cmd%> transferd install --sdk.url=file:///macos-arm64-1.1.3-c6c7a2a.zip
 ```
 
-The format is: `file:///<%=ph :path%>` (canonical form) or `file:<%=ph :path%>` (short form), where `<%=ph :path%>` can be either a relative path (not starting with `/`), or an absolute path (starting with `/`).
-
-| Form      | Relative example            | Absolute example                 |
-|-----------|-----------------------------|----------------------------------|
-| Canonical | `file:///mydir/archive.zip` | `file:////home/user/archive.zip` |
-| Short     | `file:mydir/archive.zip`    | `file:/home/user/archive.zip`    |
+The path follows `file:///`: it is relative, absolute, or in the home folder, see [URL of a Local File](#url-of-a-local-file).
 
 To get the complete SDK (API definition, stub code, sample configuration, executables), see [Download the complete SDK](#download-the-complete-sdk).
 
@@ -2678,6 +2673,23 @@ case $? in
   *) echo 'Failed' ;;
 esac
 ```
+
+### URL of a Local File
+
+Where <%=tool%> expects a URL, for example option `sdk.url`, the `url` of a [plugin market](#plugin-markets) or the decoder `@uri:`, a local file or folder is given by a `file:` URL.
+What follows `file:///` is the path as it is:
+
+| Path              | Canonical form                 | Short form                 |
+|-------------------|--------------------------------|----------------------------|
+| Absolute          | `file:////home/user/file.zip`  | `file:/home/user/file.zip` |
+| In the home folder | `file:///~/file.zip`          | `file:~/file.zip`          |
+| Relative to the current folder | `file:///mydir/file.zip` | `file:mydir/file.zip` |
+
+> [!WARNING]
+> An absolute path starts with `/`, so its canonical form has **four** slashes: `file:///home/user/file.zip`, with three slashes, is the relative path `home/user/file.zip`.
+> In a web browser, the same URL is an absolute path.
+
+The `file:` URI of a [growing file](#syntax-of-the-file-uri) is read by `ascp`, not by <%=tool%>: `~/` is not replaced in it.
 
 ### Extended Value Syntax
 
@@ -7407,7 +7419,7 @@ plugin:
       path: plugins
       token: '@env:<VARIABLE>'
     offline:
-      url: file:///<PATH>/pack.tgz
+      url: file:///~/<PATH>/pack.tgz
       sha256: <SHA256>
 ```
 
@@ -7415,7 +7427,7 @@ One key can be set on the command line, e.g. `--plugin.market.public.url=https:/
 
 | Key | Content |
 | --- | --- |
-| `url` | Kind of market: `https://<HOST>/<OWNER>/<REPO>`: repository of github.com (API `https://api.github.com`) or of GitHub Enterprise Server (API `https://<HOST>/api/v3`). `https:` URL that ends with `.tgz` or `.tar.gz`, or path or `file:` URL of a file: archive. Path or `file:` URL of a folder: folder |
+| `url` | Kind of market: `https://<HOST>/<OWNER>/<REPO>`: repository of github.com (API `https://api.github.com`) or of GitHub Enterprise Server (API `https://<HOST>/api/v3`). `https:` URL that ends with `.tgz` or `.tar.gz`, or path or `file:` URL of a file: archive. Path or `file:` URL of a folder: folder. A path can start with `~/` (home folder), see [URL of a Local File](#url-of-a-local-file) |
 | `ref` | GitHub: branch, tag or commit. Default: the branch `engine-<MAJOR>` of the major version of the plugin API, if the repository has it, else its default branch |
 | `path` | GitHub or folder: folder of the bundles and of `market.yaml` in the repository |
 | `token` | GitHub: token with read access to the contents of the repository (private repository, higher rate limit). Sent only to the API of its host, hidden in logs. Use a reference to a secret (`@vault:`, `@env:`) |

@@ -252,6 +252,7 @@ components:
         `https://<HOST>/<OWNER>/<REPO>`: repository of github.com, or of GitHub Enterprise Server (API `https://<HOST>/api/v3`).
         An URL `https:` that ends with `.tgz` or `.tar.gz`, or the path or `file:` URL of a file: archive (pack of plugins).
         The path or `file:` URL of a folder: folder of a market (e.g. a clone of its repository).
+        A local path is absolute, relative, or starts with `~/` (home folder).
       additionalProperties: false
       required:
         - url

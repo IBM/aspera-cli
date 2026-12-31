@@ -7,8 +7,12 @@ Released: [Place date of release here]
 ### New Features
 
 * `config`: new command `plugins market doc`: writes the reference (version, commands, options) in the `README.md` of the bundles of a market, or checks that it is up to date.
+* A `file:` URL accepts a path in the home folder, in all options: `file:///~/<PATH>`. Also the path of a market: `~/<PATH>`.
+* `config`: `plugins market list` (also `browse`, `search`) says when no market is declared, and the error of a market not found gives the path of its `file:` URL.
 
 ### Issues Fixed
+
+* `@uri:` (and other local paths given as URL): an absolute path whose first folder has one or two characters, e.g. `/ab/file`, was read in the current folder.
 
 ### Breaking Changes
 

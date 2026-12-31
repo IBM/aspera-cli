@@ -85,6 +85,7 @@ module Aspera
 
       # Declared markets: URL, number of plugins (the index is read), status (`ok`, or why the index cannot be read)
       def action_plugins_market_list(**)
+        warn_no_market
         rows = plugin_environment.declared_markets.map do |name, declaration|
           row = {market: name, url: declaration['url'], ref: declaration['ref'], path: declaration['path'], trusted: declaration.fetch('trusted', false), plugins: nil, status: 'ok'}
           begin
@@ -505,12 +506,21 @@ module Aspera
           end
           return with_source(markets[market]) { |source| yield(market, source) }
         end
+        warn_no_market
         markets.flat_map do |name, declaration|
           with_source(declaration) { |source| yield(name, source) }
         rescue *UNREADABLE_ERRORS => e
           Log.log.warn { "Market #{name} is not read: #{e.message}" }
           []
         end
+      end
+
+      # An empty list is not explicit: a plugin folder (e.g. a clone of a market) is not a declared market
+      # @return [nil]
+      def warn_no_market
+        return unless plugin_environment.declared_markets.empty?
+        Log.log.warn { "No market is declared: use option plugin.market, e.g. --plugin.market.<NAME>.url=<URL or folder>. The plugins of plugin folders are listed by: #{Info::CMD_NAME} config plugins list" }
+        nil
       end
 
       # @param text [String] `<MARKET>/<PLUGIN>`, or `<PLUGIN>`: looked up in the declared markets

@@ -69,7 +69,7 @@ module Aspera
       def local_path(url)
         return UriReader.file_path(url) if UriReader.file?(url)
         # A path has no scheme: a drive letter of Windows (`C:`) is not one
-        return url unless url.match?(/\A[a-z][a-z0-9+.-]+:/i)
+        return UriReader.expand_home(url) unless url.match?(/\A[a-z][a-z0-9+.-]+:/i)
         Aspera.assert(url.start_with?('https:'), type: ParameterError) { "market #{url}: https: or file: URL, or path expected" }
         nil
       end

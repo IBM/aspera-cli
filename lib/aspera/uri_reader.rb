@@ -18,6 +18,7 @@ module Aspera
   #
   #   file:///relative/path    -> relative path "relative/path"
   #   file:////absolute/path   -> absolute path "/absolute/path"
+  #   file:///~/path           -> path in the home folder
   #
   # A shorter form is also accepted (no authority component):
   #
@@ -37,7 +38,9 @@ module Aspera
     FAIL_FAST_TIMEOUT = 10
     # Absolute path of Windows with a drive letter (`D:/folder/file`, `D:\folder\file`): not a URI with scheme `d`
     DRIVE_PATH = %r{\A[A-Za-z]:[\\/]}
-    private_constant :SCHEME_FILE, :SCHEME_FILE_PFX1, :SCHEME_FILE_PFX2, :FAIL_FAST_TIMEOUT, :DRIVE_PATH
+    # Start of a path in the home folder of the user
+    HOME_PREFIX = '~/'
+    private_constant :SCHEME_FILE, :SCHEME_FILE_PFX1, :SCHEME_FILE_PFX2, :FAIL_FAST_TIMEOUT, :DRIVE_PATH, :HOME_PREFIX
     class << self
       # @return [Boolean] true if `url` uses the file: scheme recognized by this module
       def file?(url)
@@ -54,15 +57,19 @@ module Aspera
 
       # Extract the file-system path from a file: URL.
       # Accepts both the canonical `file:///` form and the short `file:` form.
-      # Returns the literal path (relative or absolute) without working-directory expansion.
+      # Returns the literal path (relative or absolute) without working-directory expansion, except `~/` at its start: the home folder.
       # @param url [String] a file: URL (canonical or short form)
-      # @return [String] the literal path encoded in the URL
+      # @return [String] the path encoded in the URL
       def file_path(url)
         Aspera.assert(file?(url), type: ParameterError) { "use format: #{file_url('<path>')}" }
         # Strip canonical prefix "file:///" first (covers relative and absolute canonical forms).
         # If absent, strip only the short "file:" prefix.
-        return url.start_with?(SCHEME_FILE_PFX2) ? url.delete_prefix(SCHEME_FILE_PFX2) : url.delete_prefix(SCHEME_FILE_PFX1)
+        expand_home(url.delete_prefix(url.start_with?(SCHEME_FILE_PFX2) ? SCHEME_FILE_PFX2 : SCHEME_FILE_PFX1))
       end
+
+      # @param path [String] Path
+      # @return [String] The path, with `~/` at its start replaced by the home folder of the user
+      def expand_home(path) = path.start_with?(HOME_PREFIX) ? File.join(Dir.home, path.delete_prefix(HOME_PREFIX)) : path
 
       # Local file read by {read} for this URI: `file:` URL or bare path (also a Windows path with a drive letter, on any OS).
       # Callers that get the URI from the user shall check this path against the security level (`Cli::Security#readable_path`) before {read}.
@@ -76,7 +83,7 @@ module Aspera
         return unless uri.scheme.nil?
         local_file_path = uri.path
         Aspera.assert(!local_file_path.nil?, type: ParameterError) { 'URL shall have a path, check syntax' }
-        local_file_path = File.expand_path(local_file_path.gsub(%r{^/}, '')) if %r{^/(~|.|..)/}.match?(local_file_path)
+        local_file_path = File.expand_path(local_file_path.delete_prefix('/')) if %r{\A/(~|\.|\.\.)/}.match?(local_file_path)
         return local_file_path
       end
 

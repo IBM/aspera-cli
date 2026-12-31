@@ -430,7 +430,7 @@ Nevertheless, <%=tool%> may or may not have direct file system access to the acc
 |---------------|-------------------------------------------------------------------------------|
 | `<empty>`     | (Default) If the access key storage type is `local`, then the storage root is used as the main folder.<%=br%>This assumes that <%=tool%> runs on the same system as HSTS, or has access through a common "mount".<%=br%>Else, remote access is assumed. |
 | `aspera:`     | Source files are **downloaded** to a temporary directory, and preview files are **uploaded** to the storage.<%=br%>Two transfers are performed using Aspera: one download transfer for source files, one upload transfer for preview files. |
-| `file:///<path>` | Files are accessed from the specified path locally. |
+| `file:///<path>` | Files are accessed from the specified path locally, see [URL of a Local File](#url-of-a-local-file). |
 
 ### Video player server
 

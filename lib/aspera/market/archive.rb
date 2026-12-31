@@ -75,7 +75,7 @@ module Aspera
 
       # @return [String] Local path of the archive: for `https:`, downloaded in the temporary folder (size limited while received); for `file:`, its path
       def local_path
-        return @url unless @remote
+        return UriReader.expand_home(@url) unless @remote
         return UriReader.file_path(@url) if UriReader.file?(@url)
         path = File.join(@temp, 'download.tgz')
         Market.download(Rest::Client.new(base_url: @url, redirect_max: DOWNLOAD_REDIRECTS), nil, path, max_size: @limits[:max_size], what: 'download')
@@ -86,7 +86,8 @@ module Aspera
       def extract
         @temp = Dir.mktmpdir('market')
         path = local_path
-        raise Error, "archive #{@url}: not found" unless File.file?(path)
+        # `file:///` is followed by the path as it is: `file:///folder` is relative to the current folder
+        raise Error, "archive #{@url}: not found#{": #{File.expand_path(path)}" if UriReader.file?(@url)}" unless File.file?(path)
         raise Error, "archive #{@url}: larger than #{@limits[:max_size]} bytes" if File.size(path) > @limits[:max_size]
         unless @sha256.nil?
           actual = Digest::SHA256.file(path).hexdigest
