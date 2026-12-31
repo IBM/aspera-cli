@@ -148,12 +148,17 @@ jobs:
       - name: Run a part of the unit tests (no server required), all failures reported
         run: bundle exec ruby build/lib/spec_shard.rb ${{ matrix.part }} --no-fail-fast --tag "~live" --tag "~powershell"
 
-  # Compatibility of the public market of plugins with this engine: index and specs of its bundles (rake test:market).
-  # Repository variable PUBLIC_MARKET_URL: Git URL of the market; not set: skipped. The IBM market (github.ibm.com) is tested locally before a release.
+  # Compatibility of markets of plugins with this engine: index and specs of their bundles (rake test:market), one job per market.
+  # Repository variable PLUGIN_MARKET_URLS: JSON list of Git URLs, e.g. ["https://github.com/<OWNER>/<REPO>"]; not set: skipped.
+  # Markets that GitHub cannot read (private, other host) are tested locally before a release.
   market:
-    name: Public market of plugins
-    if: ${{ vars.PUBLIC_MARKET_URL != '' }}
+    name: Plugin market
+    if: ${{ vars.PLUGIN_MARKET_URLS != '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        url: ${{ fromJSON(vars.PLUGIN_MARKET_URLS || '[]') }}
     env:
       BUNDLE_WITHOUT: optional:special
     steps:
@@ -166,8 +171,10 @@ jobs:
           ruby-version: "3.3"
           bundler-cache: true
 
-      - name: Index and specs of the bundles of the market
-        run: bundle exec rake "test:market[${{ vars.PUBLIC_MARKET_URL }}]"
+      - name: Index and specs of the bundles of ${{ matrix.url }}
+        env:
+          MARKET_URL: ${{ matrix.url }}
+        run: bundle exec rake "test:market[$MARKET_URL]"
 
   test:
     if: ${{ !inputs.unit_only }}
