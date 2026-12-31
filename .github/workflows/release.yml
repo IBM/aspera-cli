@@ -13,8 +13,31 @@ on:
         description: "Next development version (e.g., x.y.z). Leave empty to auto-increment minor version. Will append .pre automatically"
         required: false
         type: string
+      dry_run:
+        description: "Trial: build and test all files of the release, publish nothing"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
+  # First, also in a trial: a token that expired, or not authorized for the SAML SSO of the organization, is refused only by a push
+  # `--dry-run`: the server checks the access, nothing is pushed
+  token:
+    name: Check token of the release
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check that the token can push
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          git init --quiet .
+          git fetch --quiet --depth 1 "${REPO_URL}" "${GITHUB_SHA}"
+          # shellcheck disable=SC2016 # expanded by the helper
+          git config credential.helper '!f() { echo username=x-access-token; echo "password=${RELEASE_TOKEN}"; }; f'
+          git push --dry-run "${REPO_URL}" "${GITHUB_SHA}:refs/tags/check-release-token"
+
   # RuboCop and unit tests of the commit to release (no secrets passed: the smoke test is skipped)
   tests:
     name: Tests
@@ -25,8 +48,10 @@ jobs:
       contents: read
 
   release:
-    name: Create Release
-    needs: tests
+    name: ${{ inputs.dry_run && 'Create Release (trial)' || 'Create Release' }}
+    needs:
+      - token
+      - tests
     runs-on: ubuntu-latest
     env:
       # Group `development` is needed: `docs/PLUGIN_API.md` is generated with the test kit, which loads `rspec`
@@ -36,12 +61,14 @@ jobs:
       PANDOC_VERSION: "3.12.1"
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.trial.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ !inputs.dry_run && secrets.RELEASE_TOKEN || github.token }}
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
@@ -67,7 +94,40 @@ jobs:
 
       - name: Create release
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          SIGNING_KEY: ${{ secrets.PRIVATE_KEY_PEM }}
+          # Trial: `git` and `gh` commands are only logged, and the gem is not signed
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          GH_TOKEN: ${{ !inputs.dry_run && secrets.RELEASE_TOKEN || github.token }}
+          SIGNING_KEY: ${{ !inputs.dry_run && secrets.PRIVATE_KEY_PEM || '' }}
         run: |
           bundle exec rake release:run'[${{ github.event.inputs.version }},${{ github.event.inputs.next_version }}]'
+
+      - name: Get version of the trial
+        id: trial
+        if: ${{ inputs.dry_run }}
+        run: |
+          gem_file=$(cd pkg && ls aspera-cli-*.gem)
+          version=${gem_file#aspera-cli-}
+          echo "version=${version%.gem}" >> "$GITHUB_OUTPUT"
+
+      # Gem, gem pack and PDF manual: they can be checked, and the packages are built from the gem
+      - name: Upload files of the trial
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-trial
+          path: pkg/
+          if-no-files-found: error
+
+  # Release: `packages.yml` is triggered by the publication of the release
+  packages:
+    name: Packages (trial)
+    needs: release
+    if: ${{ inputs.dry_run }}
+    uses: ./.github/workflows/packages.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+      trial: true
+    # Permissions declared by the jobs of `packages.yml`: the steps that use them are skipped, and no secret is passed
+    permissions:
+      contents: write
+      id-token: write

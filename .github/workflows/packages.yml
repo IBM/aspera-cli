@@ -1,6 +1,7 @@
 # Workflow to build packages, test them, and attach them to a GitHub release
 # Triggered when a release is published (all packages), or manually via GitHub Actions UI (selected packages)
 # Packages are built from the .gem attached to the release: it may not be published on rubygems.org yet
+# Trial: called by release.yml in dry run, before a release, with the .gem built there: same builds and tests, nothing is attached nor pushed
 # - Linux: single executable `ascli` (rake binary:ocran), built in a RHEL 8 container:
 #   Ocran bundles all shared libraries except glibc, so the executable runs on any Linux with glibc >= 2.28 (RHEL 8 and later)
 # - Linux: portable package (rake linuxtgz:portable), built in a RHEL 8 container, with the same shared libraries
@@ -38,6 +39,33 @@ on:
         default: true
       container:
         description: "Container image"
+        type: boolean
+        default: true
+
+  # Trial of a release: the inputs that select packages are the ones of `workflow_dispatch`, all true
+  workflow_call:
+    inputs:
+      version:
+        description: "Version of the .gem in artifact release-trial"
+        required: true
+        type: string
+      trial:
+        description: "Build and test only: gem from artifact release-trial, nothing is published"
+        required: true
+        type: boolean
+      linux:
+        type: boolean
+        default: true
+      linux-portable:
+        type: boolean
+        default: true
+      windows:
+        type: boolean
+        default: true
+      chocolatey:
+        type: boolean
+        default: true
+      container:
         type: boolean
         default: true
 
@@ -112,12 +140,23 @@ jobs:
       - name: Install gems
         run: bundle install
 
+      - name: Get gem of the release
+        if: ${{ !inputs.trial }}
+        run: |
+          mkdir -p pkg
+          curl -fsSL -o "pkg/aspera-cli-${VERSION}.gem" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
+
+      - name: Get gem of the trial
+        if: ${{ inputs.trial }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-trial
+          path: pkg
+
       - name: Build executable
         id: build
         run: |
-          export GEM_FILE="$PWD/tmp/aspera-cli-${VERSION}.gem"
-          mkdir -p tmp
-          curl -fsSL -o "$GEM_FILE" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
+          export GEM_FILE="$PWD/pkg/aspera-cli-${VERSION}.gem"
           bundle exec rake binary:ocran"[${VERSION}]"
           echo "archive=$(cd pkg && ls aspera-cli-"${VERSION}"-*.tgz)" >> "$GITHUB_OUTPUT"
 
@@ -164,6 +203,7 @@ jobs:
           test "$(./ascli config echo ok --format=text)" = ok
 
       - name: Upload to GitHub release
+        if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v${VERSION}" "${ARCHIVE}" --clobber --repo "${{ github.repository }}"
@@ -203,12 +243,23 @@ jobs:
       - name: Install gems
         run: bundle install
 
+      - name: Get gem of the release
+        if: ${{ !inputs.trial }}
+        run: |
+          mkdir -p pkg
+          curl -fsSL -o "pkg/aspera-cli-${VERSION}.gem" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
+
+      - name: Get gem of the trial
+        if: ${{ inputs.trial }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-trial
+          path: pkg
+
+      # The task uses the gem placed in pkg/
       - name: Build package
         id: build
         run: |
-          # The task uses the gem placed in pkg/, if present
-          mkdir -p pkg
-          curl -fsSL -o "pkg/aspera-cli-${VERSION}.gem" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
           bundle exec rake linuxtgz:portable"[${VERSION}]"
           echo "archive=$(cd pkg && ls aspera-cli-"${VERSION}"-*-portable.tgz)" >> "$GITHUB_OUTPUT"
 
@@ -266,6 +317,7 @@ jobs:
           "$ascli" config ascp info --fields=ascp_version
 
       - name: Upload to GitHub release
+        if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v${VERSION}" "${ARCHIVE}" --clobber --repo "${{ github.repository }}"
@@ -295,12 +347,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y 7zip
 
+      - name: Get gem of the release
+        if: ${{ !inputs.trial }}
+        run: |
+          mkdir -p pkg
+          curl -fsSL -o "pkg/aspera-cli-${VERSION}.gem" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
+
+      - name: Get gem of the trial
+        if: ${{ inputs.trial }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-trial
+          path: pkg
+
+      # The task uses the gem placed in pkg/
       - name: Build package
         id: build
         run: |
-          # The task uses the gem placed in pkg/, if present
-          mkdir -p pkg
-          curl -fsSL -o "pkg/aspera-cli-${VERSION}.gem" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
           bundle exec rake windowszip:portable"[${VERSION}]"
           echo "archive=$(cd pkg && ls aspera-cli-"${VERSION}"-*-portable.zip)" >> "$GITHUB_OUTPUT"
 
@@ -361,6 +424,7 @@ jobs:
           }
 
       - name: Upload to GitHub release
+        if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$env:VERSION" $env:ARCHIVE --clobber --repo "${{ github.repository }}"
@@ -369,6 +433,7 @@ jobs:
     name: Chocolatey, build, test and push
     needs:
       - version
+      - windows
       - windows-release
     # After the Windows portable package is attached, or alone (manual, without Windows): with the one already attached to the release
     if: >-
@@ -391,8 +456,25 @@ jobs:
         with:
           bundler-cache: true
 
+      - name: Get Windows portable package of the trial
+        if: ${{ inputs.trial }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.windows.outputs.archive }}
+          path: pkg
+
+      # The package installs the portable package of the trial: it is not attached to a release
+      - name: Build package of the trial
+        if: ${{ inputs.trial }}
+        env:
+          ARCHIVE: ${{ needs.windows.outputs.archive }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          bundle exec rake "chocolatey:build[$env:VERSION,$PWD\pkg\$env:ARCHIVE,$PWD\pkg\$env:ARCHIVE]"
+
       # The package downloads the portable package attached to the release by job windows-release (URL and SHA-256 in the package)
       - name: Build package
+        if: ${{ !inputs.trial }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           bundle exec rake "chocolatey:build[$env:VERSION]"
@@ -414,7 +496,7 @@ jobs:
 
       # Push only a final version, and only if the API key is configured (repository secret CHOCOLATEY_API_KEY)
       - name: Push to Chocolatey community repository
-        if: ${{ !contains(needs.version.outputs.version, 'pre') && !contains(needs.version.outputs.version, 'beta') }}
+        if: ${{ !inputs.trial && !contains(needs.version.outputs.version, 'pre') && !contains(needs.version.outputs.version, 'beta') }}
         env:
           CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
         run: |
@@ -439,11 +521,22 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Build image
+      - name: Get gem of the release
+        if: ${{ !inputs.trial }}
         run: |
-          # The task uses the gem placed in pkg/, if present
           mkdir -p pkg
           curl -fsSL -o "pkg/aspera-cli-${VERSION}.gem" "https://github.com/${{ github.repository }}/releases/download/v${VERSION}/aspera-cli-${VERSION}.gem"
+
+      - name: Get gem of the trial
+        if: ${{ inputs.trial }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-trial
+          path: pkg
+
+      # The task uses the gem placed in pkg/
+      - name: Build image
+        run: |
           bundle exec rake container:build"[local,${VERSION}]"
 
       # -v: output must be the version
@@ -451,8 +544,13 @@ jobs:
       - name: Test image
         run: bundle exec rake container:test
 
+      # Published by job mcp-registry, only for a release
+      - name: Check generation of server.json
+        run: bundle exec rake container:server_json"[${VERSION}]"
+
       # Tag latest only if this version is the latest release (not for a manual build of an older version)
       - name: Push image
+        if: ${{ !inputs.trial }}
         env:
           GH_TOKEN: ${{ github.token }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

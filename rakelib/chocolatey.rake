@@ -21,12 +21,13 @@ CHOCOLATEY_SRC = Paths::BUILD / 'chocolatey'
 
 namespace :chocolatey do
   desc 'Create the Chocolatey package (nuspec and scripts, and .nupkg if `choco` is available), from the Windows portable package of the release'
-  task :build, %i[version zip] do |_t, args|
+  task :build, %i[version zip url] do |_t, args|
     gem_version = args[:version] || build_version
     # Chocolatey (NuGet) versions: pre-release with hyphen, e.g. 4.30.0-pre
     nuget_version = gem_version.gsub(/\.([a-z]+)/, '-\1')
     zip_name = windows_portable_zip(gem_version).basename.to_s
-    zip_url = "#{Aspera::Cli::Info::SRC_URL}/releases/download/v#{gem_version}/#{zip_name}"
+    # Trial of a release: the zip is not attached to a release, `url` is its path
+    zip_url = args[:url] || "#{Aspera::Cli::Info::SRC_URL}/releases/download/v#{gem_version}/#{zip_name}"
     # The zip of the release: given, or built locally, or downloaded
     zip_path = args[:zip] ? Pathname(args[:zip]) : windows_portable_zip(gem_version)
     unless zip_path.exist?

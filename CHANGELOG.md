@@ -41,7 +41,7 @@ Highlights:
 
   * Option `http`: a request refused with HTTP 429 (too many requests) is sent again after the delay given by the server (key `retry_on_rate_limit`). `retry_on_timeout` accepts a list of HTTP methods.
   * Option `lock`: key `file` locks a file, e.g. for containers that share a volume.
-  * Option `smtp`: login with OAuth (keys `auth` and `oauth`), e.g. for Microsoft 365, which turns off the login with a password by default at the end of December 2026. See the manual, section "SMTP for email notifications".
+  * Option `smtp`: login with OAuth (keys `auth` and `oauth`), e.g. for Microsoft 365, which turns off the login with a password by default from the end of January 2027. See the manual, section "SMTP for email notifications".
   * `--config-file=@none:` runs without configuration file.
   * Packages and container image: Ruby 4.1.0.
   * Use of the gem as a library: it can be installed with Rails, does not modify the classes of Ruby, and accepts TLS, proxy and timeouts for each client.

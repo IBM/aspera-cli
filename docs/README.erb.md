@@ -8990,7 +8990,7 @@ The administrators set up the service account once (see [Using OAuth 2.0 for Ser
 
 #### Example of configuration: Microsoft 365
 
-Microsoft 365 turns off the login with a password (Basic authentication) for SMTP: at the end of December 2026 by default for existing tenants, and for good later.
+Microsoft 365 turns off the login with a password (Basic authentication) for SMTP: by default from the end of January 2027, and for good later.
 Use OAuth instead (`xoauth2`), with an application of Microsoft Entra ID that gets its token with its client ID and secret (grant type `client_credentials`):
 
 ```shell

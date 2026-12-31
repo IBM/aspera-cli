@@ -490,6 +490,16 @@ Before a new release, ensure the following:
   git restore lib/aspera/cli/version.rb CHANGELOG.md docs/README.md
   ```
 
+- **Build and test all files of the release** on GitHub, from the pushed commit to release: workflow **New Release on GitHub** with **dry_run** checked, or:
+
+  ```shell
+  gh workflow run release.yml --ref main -f dry_run=true
+  ```
+
+  It checks that the token of the release (secret `RELEASE_TOKEN`) can push, runs the release procedure in the environment of the real one, then builds and tests each file from the gem made there: PDF manual, gem, gem pack, Linux executable, Linux and Windows portable packages, Chocolatey package, container image and `server.json`.
+  Nothing is published: no commit, tag, release, nor push to RubyGems, Chocolatey, Docker Hub or the MCP Registry. The files are artifacts of the run. The gem is not signed.
+  All jobs must pass before the release. A commit pushed after it requires another trial, unless it changes only documentation.
+
 ### Automated Release Process
 
 Releases are managed through the GitHub Actions UI via the **New Release on GitHub** workflow (`.github/workflows/release.yml`).
