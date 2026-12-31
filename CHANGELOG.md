@@ -1,8 +1,8 @@
 # Changes (Release notes)
 
-## 4.31.0.pre
+## 4.31.0
 
-Released: [Place date of release here]
+Released: 2026-12-31
 
 Highlights:
 
@@ -175,6 +175,33 @@ Highlights:
   * `medium` and `high`: the values of presets are hidden, except `url` and `username`. `--out.secrets=yes` is refused.
   * `medium` and `high`: options that open a port, choose a folder of temporary files, a certificate authority, a key file or a proxy, and unknown keys of `ts`, are refused: set them in the configuration, or use level `low`. The retries and timeouts of option `http` are limited.
   * `medium` and `high`: a value of option `secret` is used only for a node whose URL is in the configuration: set it to `PRESET`, with a preset for the node.
+
+### Server Versions
+
+Tested with Ruby 4.1.0 on osx-arm64.
+
+| Plugin | Product | Version |
+| ------------ | ------------------------------------------------ | ---------------- |
+| `aoc` | IBM Aspera on Cloud | SaaS |
+| `console` | IBM Aspera Console | 3.4.12 |
+| `faspex5` | IBM Aspera Faspex | 5.0.19 |
+| `faspio` | IBM Aspera faspio Gateway | 1.3.7 |
+| `httpgw` | IBM Aspera HTTP Gateway | 2.3.6 |
+| `node` | IBM Aspera High-Speed Transfer Server (Node API) | 4.4.9.3472 |
+| `orchestrator` | IBM Aspera Orchestrator | 4.1.7.2112-00000 |
+| `server` | IBM Aspera High-Speed Transfer Server (SSH) | 4.4.9.3472 |
+| `shares` | IBM Aspera Shares | 1.11.5 |
+
+### Transfer Agent Versions
+
+| Agent | Product | Version |
+| --------- | ------------------------------------------------ | ---------- |
+| `connect` | IBM Aspera Connect | 4.2.16 |
+| `desktop` | IBM Aspera for Desktop | 1.1.2 |
+| `direct` | IBM Aspera ascp | 4.4.9.3472 |
+| `httpgw` | IBM Aspera HTTP Gateway | 2.3.6 |
+| `node` | IBM Aspera High-Speed Transfer Server (Node API) | 4.4.9.3472 |
+| `transferd` | IBM Aspera Transfer Daemon | 1.1.11 |
 
 ## 4.30.0
 
