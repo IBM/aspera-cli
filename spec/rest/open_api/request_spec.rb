@@ -134,8 +134,12 @@ RSpec.describe(Aspera::Rest::OpenApi::Request) do
     end
 
     it 'tells an error of a file from an error of the network: the request is sent, or not' do
-      hidden = file('x').tap { |path| File.chmod(0, path) }
-      expect { request('putRaw', {'' => hidden}).call(client) }.to(raise_error(error, /\Afile .*a.bin: not read: Permission denied/))
+      hidden = file('x')
+      # On Windows, no mode makes a file unreadable
+      unless Gem.win_platform?
+        File.chmod(0, hidden)
+        expect { request('putRaw', {'' => hidden}).call(client) }.to(raise_error(error, /\Afile .*a.bin: not read: Permission denied/))
+      end
       allow(Dir).to(receive(:mktmpdir).and_raise(Errno::ENOSPC))
       expect { request('listItems').call(client, save_to: target) }.to(raise_error(error, /\Afile .*answer.bin: No space left/))
       allow(Dir).to(receive(:mktmpdir).and_call_original)
