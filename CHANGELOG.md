@@ -9,6 +9,7 @@ Released: [Place date of release here]
 * `config`: new command `plugins market doc`: writes the reference (version, commands, options) in the `README.md` of the bundles of a market, or checks that it is up to date.
 * A `file:` URL accepts a path in the home folder, in all options: `file:///~/<PATH>`. Also the path of a market: `~/<PATH>`.
 * `config`: `plugins market list` (also `browse`, `search`) says when no market is declared, and the error of a market not found gives the path of its `file:` URL.
+* Library: module `Aspera::Rest::OpenApi` (internal, not in the API of plugins): reads the operations of an OpenAPI document 3.x, makes their requests, and reads the state of a work that an API executes. Before it sends a file larger than 1 MB, it asks the server if it accepts the request (`Expect: 100-continue`), so that the reason of a refusal is not lost.
 
 ### Issues Fixed
 

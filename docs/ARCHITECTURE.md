@@ -588,10 +588,12 @@ Transfer outcomes are typed ([`transfer/result.rb`](../lib/aspera/transfer/resul
 | [`pacer.rb`](../lib/aspera/rest/pacer.rb) | `Rest::Pacer`: minimum time between the requests to a host, shared by the clients with a pace (`Rest::Client.new(pace:)`, singleton) |
 | [`util.rb`](../lib/aspera/rest/util.rb) | `Rest.build_uri`, `Rest.php_style`, `Rest.query_to_h`, `Rest.parse_header`, `Rest.basic_authorization`, `Rest.start_http_session`, … |
 | [`call_error.rb`](../lib/aspera/rest/call_error.rb) | `Rest::CallError`: raised on HTTP call errors |
+| [`expect_continue.rb`](../lib/aspera/rest/expect_continue.rb) | `Rest::ExpectContinue`: a request with header `Expect: 100-continue`, given by the caller, waits for the answer of the server before it sends its body, e.g. a large file |
 | [`error_analyzer.rb`](../lib/aspera/rest/error_analyzer.rb) | `Rest::ErrorAnalyzer`: finds the error of a response, the first handler that finds one gives it (singleton); message: the error, its details, then for a code other than 2XX an excerpt of the body if no handler recognizes it, and the method, URL and HTTP status; `Rest::CallError` has its message, `error_code` and `details` |
 | [`aspera_errors.rb`](../lib/aspera/rest/aspera_errors.rb) | Generic error handlers for the shapes of error answers (JSON paths), registered on require, most specific first; the handlers of a product API are registered by its bundle (`ErrorAnalyzer#add_handler`: node, orchestrator, JSON-RPC), and named by the clients of this API (`Rest::Client.new(errors:)`), tried first |
 | [`list.rb`](../lib/aspera/rest/list.rb) | `Rest::List`: `read_pages` reads all pages of a list (`max`, `pmax`, spinner), and lookup of an entity. `Rest::List::LimitOffset`: paging of an API client with `limit` and `offset` |
 | [`paging.rb`](../lib/aspera/rest/paging.rb) | `Rest::Paging`: paging protocols given to `read_pages`: `Page` (page number), `Offset`, `Token` (token of the next page in the answer). An API client declares its own with parameter `paging` (or method `paging`): `Client#read_list`, used by `Base#entity_list`, then reads all pages |
+| [`open_api.rb`](../lib/aspera/rest/open_api.rb) | `Rest::OpenApi`, not loaded by `rest.rb`, for the applications that embed the library (e.g. plugins of Orchestrator): `Document` (operations of an OpenAPI document 3.x), `Request` (request of an operation, from the values of its parameters), `Job` (state of a work that the API executes) |
 
 `Rest::Client` is a custom HTTP client implementation providing:
 

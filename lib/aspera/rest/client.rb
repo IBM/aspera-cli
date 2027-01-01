@@ -9,6 +9,7 @@ require_relative 'pacer'
 require_relative 'session_settings'
 require_relative 'util'
 require_relative 'call_error'
+require_relative 'expect_continue'
 require_relative 'network_error'
 require_relative 'error_analyzer'
 require_relative 'list'
@@ -284,6 +285,8 @@ module Aspera
               Log.log.error { "Token renewal failed: #{e_renew.message}" }
             end
           end
+          # The server, or a proxy, does not know header `Expect`
+          retry if result_http.is_a?(Net::HTTPExpectationFailed) && req_headers.delete(ExpectContinue::HEADER)
           if retry_error?(e, operation) && retry_delay_allowed?(e.response) && (error_tries -= 1).positive?
             retry_sleep(e.response)
             retry
@@ -329,6 +332,7 @@ module Aspera
       def send_request(req, resend: true)
         resent = answered = false
         begin
+          http_session.continue_timeout = ExpectContinue::TIMEOUT if req.is_a?(ExpectContinue)
           http_session.request(req) do |response|
             answered = true
             yield(response)
@@ -530,6 +534,7 @@ module Aspera
         headers.each do |key, value|
           req[key] = value
         end
+        req.extend(ExpectContinue) if req[ExpectContinue::HEADER]
         # :type = :basic
         req.basic_auth(@auth_params[:username], @auth_params[:password]) if @auth_params[:type].eql?(:basic)
         Log.dump(:req_body, req.body, level: :trace1)

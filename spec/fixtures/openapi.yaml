@@ -1,0 +1,115 @@
+# OpenAPI document of the specs of Aspera::Rest::OpenApi: one operation for each kind of parameter and of body
+openapi: 3.1.0
+info: {title: Items, version: "1"}
+servers:
+  - url: https://api.example.com/api
+security:
+  - oauth: [read, write]
+  - key: []
+paths:
+  /items:
+    get:
+      operationId: listItems
+      summary: List items
+      parameters:
+        - {name: limit, in: query, description: Maximum number., schema: {type: integer, default: 10}}
+        - {name: tags, in: query, schema: {type: array, items: {type: string, enum: [a, b]}}}
+        - {name: ids, in: query, explode: false, schema: {type: array, items: {type: integer}}}
+        - {name: filter, in: query, style: deepObject, explode: true, schema: {type: object}}
+        - {name: X-Request-Id, in: header, schema: {type: string}}
+        - {name: Authorization, in: header, required: true, schema: {type: string}}
+    post:
+      operationId: createItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewItem"}
+  /items/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/Id"}
+    get: {operationId: getItem}
+    delete: {}
+    patch:
+      operationId: updateItem
+      requestBody:
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              properties: {id: {type: string}, enabled: {type: [boolean, "null"]}}
+  /upload:
+    post:
+      operationId: upload
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                title: {type: string}
+                content: {type: string, format: binary}
+                others: {type: array, items: {type: string, format: binary}}
+                labels: {type: array, items: {type: string}}
+                options: {type: object}
+  /raw:
+    put:
+      operationId: putRaw
+      requestBody: {required: true, content: {application/octet-stream: {}}}
+    post:
+      operationId: postXml
+      requestBody: {required: true, content: {application/xml: {schema: {type: string}}}}
+  /form:
+    post:
+      operationId: postForm
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: {type: object, required: [pin], properties: {pin: {type: string, format: password}, tags: {type: array, items: {type: string}}}}
+  /list:
+    post:
+      operationId: postList
+      requestBody: {required: true, content: {application/json: {schema: {type: array, items: {type: integer}}}}}
+  /any:
+    post:
+      operationId: postAny
+      requestBody: {required: true, content: {application/json: {schema: {oneOf: [{type: object}, {type: array}]}}}}
+  /styles/{point}:
+    get:
+      operationId: getStyles
+      parameters:
+        - {name: point, in: path, required: true, explode: true, schema: {type: object}}
+        - {name: X-Point, in: header, schema: {type: object}}
+        - {name: X-Json, in: header, content: {application/json: {schema: {type: array}}}}
+        - {name: pipes, in: query, style: pipeDelimited, schema: {type: array}}
+        - {name: spaces, in: query, style: spaceDelimited, schema: {type: array}}
+  x-extension: text
+  /public:
+    get: {operationId: getPublic, security: [], servers: [{url: "https://{host}/public"}]}
+components:
+  parameters:
+    Id: {name: id, in: path, required: true, description: Identifier., schema: {type: string}}
+  schemas:
+    NewItem:
+      allOf:
+        - {$ref: "#/components/schemas/Base"}
+        - type: object
+          required: [name]
+          properties:
+            size: {type: number}
+            attributes: {type: object, additionalProperties: {type: string}}
+            value: {description: Any value.}
+    Base:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, readOnly: true}
+        name: {type: string, description: Name of the item}
+        parent: {$ref: "#/components/schemas/Base"}
+  securitySchemes:
+    oauth: {type: oauth2, flows: {clientCredentials: {tokenUrl: https://api.example.com/oauth/token, scopes: {read: Read, write: Write}}}}
+    key: {type: apiKey, in: header, name: X-Api-Key}
+    query: {type: apiKey, in: query, name: key}

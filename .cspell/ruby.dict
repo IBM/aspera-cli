@@ -110,6 +110,7 @@ Protobuf
 psym
 pwrite
 rakelib
+rbuf
 rdonly
 rdwr
 readlines
