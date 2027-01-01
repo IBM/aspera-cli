@@ -109,7 +109,7 @@ RSpec.describe(Aspera::Rest::SessionSettings) do
   end
 
   [
-    {verify_mode: 0}, {read_timeout: 'x'}, {read_timeout: -1}, {tls: {insecure: 'yes'}}, {tls: {ignore: []}}, {tls: {trusted_certs: []}},
+    {verify_mode: 0}, {read_timeout: 'x'}, {read_timeout: -1}, {retry_max: -1}, {retry_max: 1.5}, {retry_max: '1'}, {tls: {insecure: 'yes'}}, {tls: {ignore: []}}, {tls: {trusted_certs: []}},
     {tls: {trusted_certs: ['/not/found']}}, {proxy: {pac: 'x'}}, {proxy: {url: 'ftp://proxy.example.com'}}, {proxy: 'http://proxy.example.com'}
   ].each do |settings|
     it "refuses #{settings}" do

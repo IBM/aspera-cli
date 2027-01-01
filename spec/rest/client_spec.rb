@@ -712,8 +712,9 @@ RSpec.describe(Aspera::Rest) do
     # Server that answers with the given text, or not at all, one answer for each connection
     describe 'connection with a server that does not answer, or not completely' do
       # @param answers [Array<String, Symbol>] For each connection: text sent before closing it, or `:wait`: nothing is sent. The last one is for all the next ones.
+      # @param params  [Hash] Other parameters of the client
       # @return [Aspera::Rest::Client] Client of this server, `@requests` has the first line of each request received
-      def client_of(*answers)
+      def client_of(*answers, **params)
         server = TCPServer.new('127.0.0.1', 0)
         @requests = []
         @sockets.push(server)
@@ -734,7 +735,7 @@ RSpec.describe(Aspera::Rest) do
         rescue IOError, SystemCallError
           # Server closed at the end of the example
         end)
-        Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{server.local_address.ip_port}")
+        Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{server.local_address.ip_port}", **params)
       end
 
       before { @sockets = [] }
@@ -752,6 +753,23 @@ RSpec.describe(Aspera::Rest) do
             expect { client_of(:wait).read('x') }.to(raise_error(Net::ReadTimeout))
             expect(@requests.tally).to(eq('GET' => max + 1))
           end
+        end
+
+        it 'sends a GET again as many times as the settings of this client say, else the common ones' do
+          @params.retry_max = 2
+          {0 => 1, 1 => 2, nil => 3}.each do |max, sent|
+            expect { client_of(:wait, session: {retry_max: max}).read('x') }.to(raise_error(Net::ReadTimeout))
+            expect(@requests.size).to(eq(sent), "retry_max: #{max.inspect}")
+          end
+        end
+
+        it 'asks for a token as many times as the settings of this client say' do
+          @params.retry_max = 2
+          @params.retry_on_timeout = %w[GET POST]
+          login = client_of(:wait).base_url
+          auth = {type: :oauth2, grant_method: :generic, grant_type: 'client_credentials', base_url: login}
+          expect { Aspera::Rest::Client.new(base_url: login, auth: auth, session: {retry_max: 0}).read('x') }.to(raise_error(Net::ReadTimeout))
+          expect(@requests).to(eq(%w[POST]))
         end
 
         it 'does not send again a request that retry_on_timeout does not have' do

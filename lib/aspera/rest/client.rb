@@ -49,6 +49,9 @@ module Aspera
       # @return [Net::HTTP] Started HTTP session
       def http_session = @http_session ||= Rest.start_http_session(@base_url, session: @session_settings)
 
+      # @return [Integer] Times that a request is sent again on error: setting of this client, else the common one
+      def retry_max = @session_settings&.retry_max || Parameters.instance.retry_max
+
       public
 
       # All original constructor parameters
@@ -98,7 +101,7 @@ module Aspera
       # @param pace           [Numeric, nil] Minimum seconds between the starts of two requests to the host of `base_url`, by all clients
       #   with a pace (see `Pacer`), e.g. for a site used with the session of a user; `nil`: no wait
       # @param paging         [Paging::Page, Paging::Offset, nil] Paging protocol of the lists of the API, see `read_list`; `nil`: none
-      # @param session        [Hash, SessionSettings, nil] Settings of the HTTP sessions of this client (and of its login): `tls`, `proxy` and timeouts, e.g.
+      # @param session        [Hash, SessionSettings, nil] Settings of the HTTP sessions of this client (and of its login): `tls`, `proxy`, `retry_max` and timeouts, e.g.
       #   `{tls: {trusted_certs: ['DEF', '/path/ca.pem']}, read_timeout: 30}`, see `SessionSettings#initialize`; `nil`: common settings only
       # @param max_retry_delay [Numeric, nil] Longest delay in seconds asked by a server (header `Retry-After`) that this client (and its login) waits before
       #   it sends a request again: beyond, the error is given at once; `nil`: no limit but the common one (`Parameters#retry_delay_cb`)
@@ -227,7 +230,7 @@ module Aspera
         result_http = nil
         result_data = nil
         # number of tries on error (first call included)
-        error_tries = 1 + Parameters.instance.retry_max
+        error_tries = 1 + retry_max
         # OAuth token is renewed only once, independently of error retries
         token_renewed = false
         # start a block to be able to retry the actual HTTP request in case of OAuth token expiration

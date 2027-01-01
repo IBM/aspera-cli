@@ -41,22 +41,29 @@ module Aspera
         end
       end
 
+      # @return [Integer, nil] See {#initialize}
+      attr_reader :retry_max
+
       # @param url      [String] URL of the server that the settings are for
       # @param tls      [Hash]   `insecure`: `true` to not validate the certificate of the server of `url`, and only this one:
       #   the certificate of another server (redirect, login server, node found with an API) is validated; `false`: validate it, whatever the common settings.
       #   `trusted_certs`: files and folders of the trusted certificates (Array), `DEF` for those of the system (default: only the system)
       # @param proxy    [Hash]   `url` of the proxy (`nil`: no proxy, also if one is set in the environment), and its credentials `username` and `password`
+      # @param retry_max [Integer, nil] Times that a request without answer, or refused for a time (e.g. HTTP 503), is sent again: `0` for an application
+      #   that has its own retries; `nil`: the common setting (`Rest::Parameters#retry_max`)
       # @param timeouts [Hash]   Seconds: `open_timeout`, `read_timeout`, `write_timeout`, `ssl_timeout`, `keep_alive_timeout`
       # @raise [ParameterError] If a key is unknown, or a value is not valid
-      def initialize(url:, tls: {}, proxy: nil, **timeouts)
+      def initialize(url:, tls: {}, proxy: nil, retry_max: nil, **timeouts)
         check_keys(tls, TLS_KEYS, 'session tls')
         check_keys(timeouts, TIMEOUTS, 'session')
         timeouts.each { |key, value| Aspera.assert(value.nil? || (value.is_a?(Numeric) && !value.negative?), type: ParameterError) { "session #{key}: expecting seconds, not #{value.inspect}" } }
         Aspera.assert_values(tls[:insecure], [nil, true, false], type: ParameterError) { 'session tls insecure' }
+        Aspera.assert(retry_max.nil? || (retry_max.is_a?(Integer) && !retry_max.negative?), type: ParameterError) { "session retry_max: expecting a number of times, not #{retry_max.inspect}" }
         @server = server_of(URI.parse(url))
         @insecure = tls[:insecure]
         @certificate_store = certificate_store(tls[:trusted_certs]) unless tls[:trusted_certs].nil?
         @proxy = proxy_settings(proxy) unless proxy.nil?
+        @retry_max = retry_max
         @timeouts = timeouts.dup.freeze
         freeze
       end
