@@ -22,8 +22,9 @@ RSpec.describe(Aspera::Rest::ExpectContinue) do
   let(:client) { Aspera::Rest::Client.new(base_url: "http://127.0.0.1:#{tcp.addr[1]}", session: {read_timeout: 10}) }
 
   after do
-    @thread&.kill
     tcp.close
+    # Waited for: JRuby does not exit while a thread runs
+    @thread&.kill&.join(10)
     file.close
     File.unlink(file.path)
   end
@@ -33,9 +34,12 @@ RSpec.describe(Aspera::Rest::ExpectContinue) do
   # @yieldparam head       [String] Request, without its body
   # @yieldreturn [void] The connection is then closed
   def serve
+    # Read here: after the example, `server` in the thread would be a new server, without any client
+    listener = server
     @thread = Thread.new do
       loop do
-        connection = server.accept
+        break if listener.closed?
+        connection = listener.accept
         head = connection.gets("\r\n\r\n")
         yield(connection, head)
       rescue SystemCallError, IOError, OpenSSL::SSL::SSLError
