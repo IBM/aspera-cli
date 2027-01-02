@@ -133,8 +133,10 @@ module Aspera
         # @param ca_file [String, nil] Certificate authority (PEM file) of an external daemon with `tls` enabled
         # @param ascp_args            [Array<String>] Native `ascp` options, one per element: transfer spec parameter `extra_opts`
         # @param report_skipped_files [Boolean, nil]  Transfer spec parameter `report_skipped_files`, if not `nil`
+        # @param timeout [Numeric, nil] Seconds to wait for the answer of an existing daemon, to the connection, then to the start of a transfer, `nil`: no limit
         # @param base  [Hash]    Base class options
         # @raise [Aspera::Transfer::Error] The daemon started here does not answer within `START_TIMEOUT_SEC`
+        # @raise [GRPC::DeadlineExceeded] An existing daemon does not answer within `timeout`
         def initialize(
           url:                  AUTO_LOCAL_TCP_PORT,
           start:                true,
@@ -143,10 +145,12 @@ module Aspera
           ca_file:              nil,
           ascp_args:            [],
           report_skipped_files: nil,
+          timeout:              nil,
           **base
         )
           super(**base)
           @transfer_id = nil
+          @timeout = timeout
           @url = url
           @stop = stop
           # Parameters of the transfer spec set by options of the agent, checked before the daemon is started
@@ -167,7 +171,7 @@ module Aspera
           # A remote daemon is connected to at the address checked, not at its name
           @connect_endpoint = Product.pinned_endpoint(@daemon_endpoint, addresses) unless local
           begin
-            connect(api_key, ca_file)
+            connect(api_key, ca_file, deadline: call_deadline)
             Log.log.warn('Attached to existing daemon') if start && @stop
             # `shutdown` is registered with `at_exit` only when the daemon is started here:
             # a long-running process (e.g. Orchestrator) that attaches to an external daemon for each transfer would accumulate them
@@ -202,6 +206,7 @@ module Aspera
         end
 
         # :reek:UnusedParameters token_regenerator
+        # @raise [GRPC::DeadlineExceeded] The daemon does not answer within `timeout` (see `initialize`): it may have started the transfer
         def start_transfer(transfer_spec, token_regenerator: nil)
           transfer_spec.merge!(@spec_parameters)
           Aspera::Transfer::Spec.for_agent(transfer_spec, :transferd)
@@ -214,7 +219,7 @@ module Aspera
             transferSpec: transfer_spec.to_json
           ) # transfer definition
           # send start transfer request to the transfer manager daemon
-          start_response = @transfer_client.start_transfer(transfer_request)
+          start_response = @transfer_client.start_transfer(transfer_request, deadline: call_deadline)
           # The daemon repeats the transfer spec before the reason (`'<JSON>': <reason>`): not in the message, it has the token or the password
           Aspera.assert(!start_response.status.eql?(:FAILED), type: Aspera::Transfer::Error) { start_response.error.description.sub(/\A'\{.*\}': /m, '') }
           Log.log.debug { "start transfer response #{start_response}" }
@@ -235,6 +240,11 @@ module Aspera
         end
 
         private
+
+        # @return [Time, nil] Time limit of a call made now, `nil`: none
+        def call_deadline
+          Time.now + @timeout unless @timeout.nil?
+        end
 
         # @param response [Transferd::Api::TransferResponse] Message of the daemon
         # @return [Aspera::Agent::Status]

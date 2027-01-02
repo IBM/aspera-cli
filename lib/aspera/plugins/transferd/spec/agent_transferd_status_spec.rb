@@ -288,6 +288,33 @@ RSpec.describe(Aspera::Plugins::Transferd::Agent) do
     end
   end
 
+  describe 'parameter timeout' do
+    # Time limits of the calls: connection, then start of the transfer
+    let(:limits) { [] }
+
+    before do
+      allow(Transferd::Api::TransferService::Stub).to(receive(:new).with('127.0.0.1:55002', :this_channel_is_insecure).and_return(stub))
+      allow(stub).to(receive(:get_info)) { |_request, deadline:| limits.push(deadline) && api::InstanceInfoResponse.new(apiVersion: 'v1') }
+      allow(stub).to(receive(:start_transfer)) { |_request, deadline:| limits.push(deadline) && api::StartTransferResponse.new(transferId: 'tid') }
+    end
+
+    it 'limits the connection to an existing daemon, and the start of a transfer' do
+      described_class.new(url: ':55002', start: false, stop: false, timeout: 30).start_transfer({})
+      expect(limits).to(match([be_within(2).of(Time.now + 30), be_within(2).of(Time.now + 30)]))
+    end
+
+    it 'has no limit by default' do
+      described_class.new(url: ':55002', start: false, stop: false).start_transfer({})
+      expect(limits).to(eq([nil, nil]))
+    end
+
+    it 'gives the error of a daemon that does not answer in time, and does not start another one' do
+      allow(stub).to(receive(:get_info).and_raise(GRPC::DeadlineExceeded))
+      expect(Aspera::Plugins::Transferd::Product).not_to(receive(:new))
+      expect { described_class.new(url: ':55002', timeout: 30) }.to(raise_error(GRPC::DeadlineExceeded))
+    end
+  end
+
   it 'does not give the transfer spec, with its secrets, in the error when the daemon refuses it' do
     allow(stub).to(receive(:start_transfer)) do |request|
       api::StartTransferResponse.new(status: :FAILED, error: api::Error.new(description: %Q('#{request.transferSpec}': version: (1), error: (["should have paths field"]))))

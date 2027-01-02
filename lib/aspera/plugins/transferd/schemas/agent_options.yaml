@@ -47,3 +47,9 @@ properties:
     description: >-
       Sets transfer spec parameter `report_skipped_files`: the daemon reports the files that `ascp` skips (management option `-Ms`).
       Not set: as in the transfer spec, else not reported.
+  timeout:
+    type: number
+    description: >-
+      Seconds to wait for the answer of an existing daemon, to the connection, then to the start of the transfer. Not the duration of the transfer.
+      After a timeout at the start, the daemon may have started the transfer.
+      Not set: no limit.

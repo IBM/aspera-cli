@@ -6299,6 +6299,7 @@ Options for `transfer` are:
 | `report_skipped_files` | `Bool` | Sets transfer spec parameter `report_skipped_files`: the daemon reports the files that `ascp` skips (management option `-Ms`). Not set: as in the transfer spec, else not reported. |
 | `start` | `Bool` | Start a new daemon instance.<br/>Default: `true`. |
 | `stop` | `Bool` | Stop the daemon when `ascli` exits.<br/>Default: `true`. |
+| `timeout` | `Number` | Seconds to wait for the answer of an existing daemon, to the connection, then to the start of the transfer. Not the duration of the transfer. After a timeout at the start, the daemon may have started the transfer. Not set: no limit. |
 | `url` | `String` | Address and port listened by the daemon (e.g. `:55002`). If port is `0`, the daemon listens on a random available port. If no address is given, `127.0.0.1` is used.<br/>Default: `:0`. |
 
 > [!NOTE]
